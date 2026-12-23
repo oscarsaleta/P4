@@ -73,7 +73,7 @@ dependencies = [
 
 [[package]]
 name = "p4-analysis"
-version = "0.1.0"
+version = "7.0.1"
 dependencies = [
  "dashu-ratio",
  "p4-poly",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "p4-poly"
-version = "0.1.0"
+version = "7.0.1"
 dependencies = [
  "dashu-base",
  "dashu-float",
@@ -93,7 +93,7 @@ dependencies = [
 
 [[package]]
 name = "p4-tools"
-version = "0.1.0"
+version = "7.0.1"
 dependencies = [
  "p4-analysis",
 ]
