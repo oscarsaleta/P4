@@ -2,7 +2,7 @@
 
 P4 (**v8.0.1-beta**, LGPLv3+) is a legacy (1996–2018) hybrid **C++/Qt5 + Maple** desktop application for computing and plotting qualitative planar phase portraits of polynomial ODEs (and in-progress P5 piecewise polynomial systems) on Poincaré and Poincaré–Lyapunov $(p,q)$ compactifications.
 
-**Mission:** Modernize P4 — port cleanly to macOS (Apple Silicon) and Qt 6, eliminate critical math/memory bugs, establish automated mathematical regression tests, and evaluate/build a Maple-free **Rust** core.
+**Mission:** Transform P4 into a **Maple-free, pure-Rust** cross-platform application (`p4-core`) with zero external CAS or native C math dependencies (pure-Rust `dashu`, `#![forbid(unsafe_code)]`, automated golden mathematical tests). Build the Maple-free pure-Rust core first; defer porting the legacy C++/Qt 5 GUI (`src-gui/p4/`) unless explicitly requested. See [`docs/modernization-and-rust-roadmap.md`](docs/modernization-and-rust-roadmap.md) for confirmed decisions and ordered milestones.
 
 ---
 
@@ -40,7 +40,7 @@ Read **only** the docs relevant to your task before editing code:
 | `.inp`, `.conf`, `.tab`, `.res`, generated Maple scripts, `P4LYP_*`/`P4SEP_*` IPC schemas | [`docs/file-formats-and-ipc.md`](docs/file-formats-and-ipc.md) |
 | Building, packaging, Qt 5 → Qt 6 migration, macOS / Apple Silicon / Retina / `.app` port | [`docs/build-and-macos-porting.md`](docs/build-and-macos-porting.md) |
 | Bug hunting, audit of P0/P1/P2 defects, GitHub issues `#7/#28/#40/#47/#75/#76`, tech debt | [`docs/known-bugs-and-debt.md`](docs/known-bugs-and-debt.md) |
-| Phased rewrite strategy, Rust `p4-core` crate design, replacing Maple & `plots[implicitplot]` | [`docs/modernization-and-rust-roadmap.md`](docs/modernization-and-rust-roadmap.md) |
+| Confirmed project direction, Rust-first roadmap, `p4-core` crate design, replacing Maple & `plots[implicitplot]` | [`docs/modernization-and-rust-roadmap.md`](docs/modernization-and-rust-roadmap.md) |
 | Numerical rigor, perf rules, C++/Rust hygiene, canonical ODE benchmark suite, PR workflow | [`docs/engineering-standards.md`](docs/engineering-standards.md) |
 
 ---
