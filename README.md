@@ -20,8 +20,6 @@
 
 # P4 (Polynomial Planar Phase Portraits) version 8.0.1 - beta
 
-[![Build Status](https://travis-ci.org/oscarsaleta/P4.svg?branch=develop_p5)](https://travis-ci.org/oscarsaleta/P4)
-
 ## Description
 
 P4 is a software that is able to draw the planar phase portrait for any polynomial differential system on the Poincaré or Poincaré-Lyapunov compactified planes.
@@ -76,12 +74,6 @@ Check [release page][latest_release] to see more detailed instructions and downl
         + Debian-based (Debian/Ubuntu/Mint): `sudo apt-get install libmpfr-dev`
         + Fedora-based (Fedora/Kokora/Arquetype): `sudo dnf install mpfr-devel`
         + Arch-based (Archlinux/Angergos): `sudo pacman -S gmp mpfr`
-* **Compilation from source using Qt Creator:**
-    - Dependencies itemized above,
-	- Qt Creator IDE:
-        + Debian-based (Debian/Ubuntu/Mint): `sudo apt-get install qtcreator`
-        + Fedora-based (Fedora/Kokora/Arquetype): `sudo dnf install qt-creator`
-        + Arch-based (Archlinux/Antergos): `sudo pacman -S qtcreator`
 
 
 ## Windows
@@ -100,7 +92,7 @@ Check [release page][latest_release] to see more detailed instructions and downl
 
 * **Installation using `P4setup.exe`**:
 	- Dependencies are taken care of.
-* **Compilation from source using Qt Creator:**
+* **Compilation from source (via `P4.pro` in Qt Creator or `qmake`):**
 	- Qt modules *QtCore*, *QtGui*, *QtWidgets*, *QtPrintSupport* (minimum required version 5.2.1, could work for 4.6.0 but it has not been tested).
         + Download from [Qt website](https://www.qt.io/ "Qt official website"),
 	- C++ compiler: Microsoft Visual C++ Compiler (tested with versions 14.0 and 15.0).
@@ -170,13 +162,9 @@ Qt's `qmake` makes it easy to compile the whole project with two commands.
 * From the root directory of the project, run `make install` to generate a *p4* folder with the layout explained [here][binary_tree]. This directory can be placed anywhere in the system and P4 can be executed using `/path/to/p4/bin/p4`.
 * It is advisable that you set the environment variable `P4_DIR=/path/to/p4` to the correct path of the P4 directory in your shell configuration script (_.bashrc_, _.zshrc_, etc.).
 
-### Build using Qt Creator
-
-Check [here](QtCreator/README.md#manually-build-p4-from-source-using-qt-creator "Build P4 from source with Qt Creator") for instructions on how to build this project using Qt Creator.
-
 ## Binary tree
 
-Check [here][binary_tree] for instructions of how to create a correct file tree for P4 to work after each of its parts has been compiled.
+Check [here][binary_tree] for instructions on how to create a correct file tree for P4 to work after each of its parts has been compiled.
 
 
 ## Files
@@ -185,7 +173,6 @@ Check [here][binary_tree] for instructions of how to create a correct file tree 
 * **help**: Help files in *.html* format and supporting images.
 * **mpir**: *(relevant to Windows only)* copy of [MPIR repository](https://github.com/wbhart/mpir "MPIR GitHub repository"), a fork of GMP (GNU Multiprecision library), for multiprecision integer computations.
 * **mpfr**: *(relevant to Windows only)* copy of [MPFR repository](https://github.com/BrianGladman/mpfr "MPFR GitHub repository"), the GNU MPFR library, for multiprecision floating point computations.
-* **QtCreator**: files and projects for building P4 using Qt Creator.
 * **src-gui**:
     * **lyapunov**: C++ code for numerical computation of Lyapunov constants
     * **lyapunov_mpf**: C++ code for numerical computation of Lyapunov constants (multiprecision version)
@@ -226,7 +213,7 @@ Check [here][binary_tree] for instructions of how to create a correct file tree 
 
 
 [latest_release]: https://github.com/oscarsaleta/P4/releases/latest "Latest P4 release"
-[binary_tree]: QtCreator/README.md#binary-tree "Binary tree section"
+[binary_tree]: docs/build-and-macos-porting.md#1-current-build-systems--layout "Build layout section"
 [linux_install]: #linux
 [windows_install]: #windows
 [macos_install]: #macos

@@ -159,7 +159,6 @@ HEADERS +=  ../version.h \
     print_points.hpp \
     print_postscript.hpp \
     print_xfig.hpp \
-    structures.hpp \
-    tables.hpp
+    structures.hpp
 
 RC_FILE = p4.rc

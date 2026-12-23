@@ -2,7 +2,7 @@
 
 > **Read this when:** fixing bugs, triaging open GitHub issues, auditing mathematical correctness, or deciding what must be fixed before/during a rewrite.
 
-All bugs below were verified directly against `master` (`054303b8`, v8.0.1-beta).
+All bugs below were verified directly against `main` (`054303b8`, v8.0.1-beta).
 
 ---
 
@@ -88,7 +88,7 @@ All bugs below were verified directly against `master` (`054303b8`, v8.0.1-beta)
 1. **Pervasive global mutable state:** `gVFResults`, `gThisVF`, `gP4app`, `gP4startDlg`, `gVFResults.K_`, `MATHFUNC` pointers, static `sU/sA/sB`/`sVecField` — blocks unit testing and parallelism.
 2. **Manual linked lists & recursive destructors:** Cache-hostile pointer chasing, stack overflow on long orbits, pervasive leaks & double-frees.
 3. **UI coupled into numerical inner loops:** `math_orbits`, `math_separatrice`, `math_desep`, `math_limitcycles` call Qt widget callbacks directly.
-4. **Repository duplication:** `src-gui/` vs. drifted `QtCreator/` + committed binaries + dead `tables.hpp`.
+4. **Repository duplication (resolved in Phase 0):** Drifted `QtCreator/` copy, committed ELF binaries, dead `tables.hpp`, and obsolete `.travis.yml` were removed.
 5. **External Maple dependency:** Fragile `M7R0` `.m` binaries, slow `solve`/`allvalues` in "numeric" mode, brittle `plots[implicitplot]` scraping.
 
 ---

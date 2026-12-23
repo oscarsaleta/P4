@@ -218,7 +218,7 @@ function error_p4m {
     echo ""
     echo "- If you downloaded this repository using git, refresh it running the following in a"
     echo "  terminal:"
-    echo "    git stash; git checkout master; git pull"
+    echo "    git stash; git checkout main; git pull"
     echo ""
     if [[ "${platform}" == 'linux' ]]; then
         echo "- If you downloaded the .tar.gz archive, go to https://github.com/oscarsaleta/P4/releases/latest"

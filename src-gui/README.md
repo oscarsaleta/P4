@@ -29,6 +29,7 @@ P4 is a software that is able to draw the planar phase portrait for any polynomi
 * **src-gui**:
     * **p4**: C++/Qt source code for the GUI of P4,
     * **lyapunov**: C++ code for numerical computation of Lyapunov constants
+    * **lyapunov_mpf**: C++ code for numerical computation of Lyapunov constants (multiprecision version)
     * **separatrice**: C++ code for numerical computation of separatrices
 
 ## Build from source

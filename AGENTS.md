@@ -15,7 +15,6 @@ P4 (**v8.0.1-beta**, LGPLv3+) is a legacy (1996–2018) hybrid **C++/Qt5 + Maple
 | `src-gui/lyapunov_mpf/` | GMP/MPFR multiprecision Lyapunov constant CLI | **Canonical**; reads `sum_tables/` |
 | `src-gui/separatrice/` | Numerical separatrix tangency/orientation validator CLI | **Canonical**; called by Maple |
 | `src-mpl/` | Literate Maple engine (`*.tex` → `mplstrip` → `*.mpl` → `*.m`) | Produces `p4.m` & `p4gcf.m` |
-| `QtCreator/` | Manual duplicate of `src-gui/` + `mplstrip/` | **Drifted copy** — contains stale autotools files & committed Linux ELF binaries |
 | `help/` | HTML help pages and screenshot/icon assets | Installed to `p4/help/` |
 | `binaries/` | Linux tarball & Windows Inno Setup packaging scripts | Contains stale hardcoded paths |
 | `macOS-install-tools/` | Legacy Homebrew/Qt/MPFR install scripts | Dead Ruby Homebrew URL |
@@ -45,12 +44,10 @@ Read **only** the docs relevant to your task before editing code:
 
 ## Critical Codebase Landmines
 
-1. **`src-gui/` vs `QtCreator/` drift:** `P4.pro` builds `src-gui/`. `QtCreator/` is a diverged manual copy with committed x86-64 Linux ELF binaries (`QtCreator/lyapunov/lyapunov`, `QtCreator/separatrice/separatrice`). Never silently fix only one copy without noting or consolidating it.
-2. **Maple `.m` fragility:** `src-mpl/*.tex` are the real sources; `p4.m` and `p4gcf.m` are raw Maple 2015 kernel DAG binaries (`M7R0`) that fail across Maple versions. Always keep `.tex`, `.mpl`, and `.m` consistent (note `src-mpl.pro` omits `separatingcurves.tex`).
-3. **Dead file:** `src-gui/p4/tables.hpp` is an unused, abandoned `std::vector` rewrite. Live code uses `src-gui/p4/structures.hpp`.
-4. **Global state & unsafe ownership:** Integration/rendering loops depend on `gVFResults`, `gThisVF`, `gP4app`, `gP4startDlg`, `gVFResults.K_`, and 19 `MATHFUNC` function pointers. Linked lists use recursive destructors and shared dummy pointers (`notadummy`) with live double-free bugs.
-5. **`sumtables` vs `sum_tables` mismatch:** `lyapunov` reads `$P4_DIR/sumtables/`, while `lyapunov_mpf` reads `$P4_DIR/sum_tables/`. `P4.pro` only creates `sumtables/`, so `lyapunov_mpf` fails unless symlinked.
-6. **No automated test suite exists yet:** Any mathematical, solver, chart, or parser change must be validated against the canonical ODE benchmarks in [`docs/engineering-standards.md`](docs/engineering-standards.md).
+1. **Maple `.m` fragility:** `src-mpl/*.tex` are the real sources; `p4.m` and `p4gcf.m` are raw Maple 2015 kernel DAG binaries (`M7R0`) that fail across Maple versions. Always keep `.tex`, `.mpl`, and `.m` consistent (note `src-mpl.pro` omits `separatingcurves.tex`).
+2. **Global state & unsafe ownership:** Integration/rendering loops depend on `gVFResults`, `gThisVF`, `gP4app`, `gP4startDlg`, `gVFResults.K_`, and 19 `MATHFUNC` function pointers. Linked lists use recursive destructors and shared dummy pointers (`notadummy`) with live double-free bugs.
+3. **`sumtables` vs `sum_tables` mismatch:** `lyapunov` reads `$P4_DIR/sumtables/`, while `lyapunov_mpf` reads `$P4_DIR/sum_tables/`. `P4.pro` only creates `sumtables/`, so `lyapunov_mpf` fails unless symlinked.
+4. **No automated test suite exists yet:** Any mathematical, solver, chart, or parser change must be validated against the canonical ODE benchmarks in [`docs/engineering-standards.md`](docs/engineering-standards.md).
 
 ---
 
@@ -61,4 +58,4 @@ Read **only** the docs relevant to your task before editing code:
 - **Prioritize safety & performance:** Prefer contiguous storage, Horner evaluation, RAII, bounded I/O, and zero global mutable state in new code (see [`docs/engineering-standards.md`](docs/engineering-standards.md)).
 - **Don't bloat `AGENTS.md`:** Put deep technical details, equations, and issue logs in `docs/*.md`, updating the relevant doc in the same PR when architecture or contracts change.
 - **Check before assuming:** Many legacy comments and function names are misleading (e.g., `separatrice` only validates tangency; `find_real_roots_numeric` still calls symbolic `solve`; `plweights_ == true` uses `pcoord[0] == 0` for finite $R^2$). Trust source + `docs/`.
-- **Keep PRs focused:** Work on feature branches against `master`, document what you verified, and clearly separate bug fixes from refactors or formatting churn.
+- **Keep PRs focused:** Work on feature branches against `main`, document what you verified, and clearly separate bug fixes from refactors or formatting churn.
