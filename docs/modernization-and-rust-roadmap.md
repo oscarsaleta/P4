@@ -40,7 +40,7 @@ flowchart LR
 
 ### Phase 2 — Maple-Free Symbolic & Curve Engine *(Next Priority)*
 Ordered backlog to replace `p4.m` and `p4gcf.m` completely in pure Rust:
-1. **Extend `p4-poly`:** Equation/parameter expression parser, bivariate $\gcd(P,Q)$ over $\mathbb{Q}[x,y]$ & square-free factorization (`gcd.mpl`), Hamiltonian divergence check, and Poincaré / PL $(p,q)$ chart substitutions.
+1. **[x] Extend `p4-poly`:** Equation/parameter expression parser, bivariate $\gcd(P,Q)$ over $\mathbb{Q}[x,y]$ & square-free factorization (`gcd.mpl`), Sylvester resultant, Hamiltonian divergence check, and Poincaré / PL $(p,q)$ chart substitutions & `PolyBundle`.
 2. **Build `p4-roots`:** Univariate Sturm / VCA real root isolation + Aberth–Ehrlich / Newton / `MpFloat` polishing; bivariate Sylvester resultant $\operatorname{Res}_y(P,Q)$ + interval Newton subdivision (`realroot.mpl`).
 3. **Extend `p4-analysis`:** Elementary & semi-elementary classification, invariant/center manifold Taylor jets (`type.mpl`), $O(N \log N)$ monotone-chain Newton polygon + quasi-homogeneous directional blow-up tree & Poincaré–Bendixson index (`blowup.mpl`), and infinite singularities (`infinity.mpl`).
 4. **Build `p4-curves`:** Native adaptive quadtree + Marching Squares + exact-gradient Newton projection for GCFs, separating curves, arbitrary curves, and isoclines (`p4gcf.m`, `separatingcurves.mpl`, eliminating `plots[implicitplot]`).

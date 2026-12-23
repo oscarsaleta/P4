@@ -165,6 +165,208 @@ impl<T: RealScalar> Poly2<T> {
             .collect();
         Self::from_terms(out)
     }
+
+    /// Construct a constant polynomial `c`.
+    pub fn from_scalar(c: T) -> Self {
+        if c.is_zero() {
+            Self::zero()
+        } else {
+            Self {
+                terms: vec![(0, 0, c)],
+            }
+        }
+    }
+
+    /// Construct the monomial `x`.
+    pub fn var_x(proto: &T) -> Self {
+        Self {
+            terms: vec![(1, 0, proto.one_like())],
+        }
+    }
+
+    /// Construct the monomial `y`.
+    pub fn var_y(proto: &T) -> Self {
+        Self {
+            terms: vec![(0, 1, proto.one_like())],
+        }
+    }
+
+    /// Return `-self`.
+    pub fn neg_val(&self) -> Self {
+        Self {
+            terms: self
+                .terms
+                .iter()
+                .map(|(ex, ey, c)| (*ex, *ey, c.neg_val()))
+                .collect(),
+        }
+    }
+
+    /// Multiply two bivariate polynomials.
+    pub fn mul_ref(&self, rhs: &Self) -> Self {
+        if self.is_zero() || rhs.is_zero() {
+            return Self::zero();
+        }
+        let mut out = Vec::with_capacity(self.terms.len() * rhs.terms.len());
+        for (ax, ay, ac) in &self.terms {
+            for (bx, by, bc) in &rhs.terms {
+                out.push((ax + bx, ay + by, ac.mul_ref(bc)));
+            }
+        }
+        Self::from_terms(out)
+    }
+
+    /// Raise `self` to a non-negative integer power.
+    pub fn pow(&self, mut exp: usize, proto: &T) -> Self {
+        let mut result = Self::from_scalar(proto.one_like());
+        let mut base = self.clone();
+        while exp > 0 {
+            if exp & 1 == 1 {
+                result = result.mul_ref(&base);
+            }
+            exp >>= 1;
+            if exp > 0 {
+                base = base.mul_ref(&base);
+            }
+        }
+        result
+    }
+
+    /// Degree in `x`, or `None` for the zero polynomial.
+    pub fn degree_x(&self) -> Option<usize> {
+        self.terms.iter().map(|(ex, _, _)| *ex).max()
+    }
+
+    /// Degree in `y`, or `None` for the zero polynomial.
+    pub fn degree_y(&self) -> Option<usize> {
+        self.terms.iter().map(|(_, ey, _)| *ey).max()
+    }
+
+    /// Quasi-homogeneous degree `max(i*p + j*q)`, or `None` for the zero polynomial.
+    pub fn quasihom_degree(&self, p: usize, q: usize) -> Option<usize> {
+        self.terms.iter().map(|(ex, ey, _)| ex * p + ey * q).max()
+    }
+
+    /// Extract the homogeneous part of total degree `d`.
+    pub fn homogeneous_part(&self, d: usize) -> Self {
+        Self::from_terms(
+            self.terms
+                .iter()
+                .filter(|(ex, ey, _)| ex + ey == d)
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// Evaluate `self(x, y)` partially at fixed `x`, returning a univariate polynomial in `y`.
+    pub fn eval_at_x(&self, x: &T) -> crate::Poly1<T> {
+        let Some(max_y) = self.degree_y() else {
+            return crate::Poly1::zero();
+        };
+        let mut coeffs = vec![x.zero_like(); max_y + 1];
+        for (ex, ey, c) in &self.terms {
+            let term = c.mul_ref(&x.pow_usize(*ex));
+            coeffs[*ey] = coeffs[*ey].add_ref(&term);
+        }
+        crate::Poly1::from_dense(coeffs)
+    }
+
+    /// Evaluate `self(x, y)` partially at fixed `y`, returning a univariate polynomial in `x`.
+    pub fn eval_at_y(&self, y: &T) -> crate::Poly1<T> {
+        let Some(max_x) = self.degree_x() else {
+            return crate::Poly1::zero();
+        };
+        let mut coeffs = vec![y.zero_like(); max_x + 1];
+        for (ex, ey, c) in &self.terms {
+            let term = c.mul_ref(&y.pow_usize(*ey));
+            coeffs[*ex] = coeffs[*ex].add_ref(&term);
+        }
+        crate::Poly1::from_dense(coeffs)
+    }
+
+    /// Substitute `x -> fx(x, y)` and `y -> fy(x, y)`.
+    pub fn compose(&self, fx: &Self, fy: &Self, proto: &T) -> Self {
+        let mut acc = Self::zero();
+        // Cache powers to avoid recomputing
+        let max_x = self.degree_x().unwrap_or(0);
+        let max_y = self.degree_y().unwrap_or(0);
+        let mut xpows = Vec::with_capacity(max_x + 1);
+        xpows.push(Self::from_scalar(proto.one_like()));
+        for _ in 0..max_x {
+            let next = xpows
+                .last()
+                .map(|p| p.mul_ref(fx))
+                .unwrap_or_else(Self::zero);
+            xpows.push(next);
+        }
+        let mut ypows = Vec::with_capacity(max_y + 1);
+        ypows.push(Self::from_scalar(proto.one_like()));
+        for _ in 0..max_y {
+            let next = ypows
+                .last()
+                .map(|p| p.mul_ref(fy))
+                .unwrap_or_else(Self::zero);
+            ypows.push(next);
+        }
+        for (ex, ey, c) in &self.terms {
+            let term = xpows[*ex].mul_ref(&ypows[*ey]).scale(c);
+            acc = acc.add_ref(&term);
+        }
+        acc
+    }
+
+    /// Check if `P(x, y), Q(x, y)` is Hamiltonian (`∂P/∂x + ∂Q/∂y == 0`).
+    pub fn is_hamiltonian(p: &Self, q: &Self) -> bool {
+        p.partial_x().add_ref(&q.partial_y()).is_zero()
+    }
+
+    /// Normalize a vector field `(P, Q)` so the maximum coefficient magnitude is `<= 1000`
+    /// (matching P4's `normalization` procedure in `type.mpl`). If all coefficients are already
+    /// zero, returns clones unchanged.
+    pub fn constant_term(&self, proto: &T) -> T {
+        self.terms
+            .iter()
+            .find(|(ex, ey, _)| *ex == 0 && *ey == 0)
+            .map(|(_, _, c)| c.clone())
+            .unwrap_or_else(|| proto.zero_like())
+    }
+}
+
+impl Poly2<crate::RBig> {
+    /// Convert an exact rational polynomial to `f64` coefficients.
+    pub fn to_f64(&self) -> Poly2<f64> {
+        Poly2::from_terms(
+            self.terms
+                .iter()
+                .map(|(ex, ey, c)| {
+                    let m = crate::MpFloat::from_rbig(c, 20);
+                    (*ex, *ey, m.to_f64_lossy())
+                })
+                .collect(),
+        )
+    }
+
+    /// Convert an exact rational polynomial to `MpFloat` coefficients at `prec_digits`.
+    pub fn to_mpf(&self, prec_digits: usize) -> Poly2<crate::MpFloat> {
+        Poly2::from_terms(
+            self.terms
+                .iter()
+                .map(|(ex, ey, c)| (*ex, *ey, crate::MpFloat::from_rbig(c, prec_digits)))
+                .collect(),
+        )
+    }
+}
+
+impl Poly2<crate::MpFloat> {
+    /// Convert an `MpFloat` polynomial to `f64` coefficients.
+    pub fn to_f64(&self) -> Poly2<f64> {
+        Poly2::from_terms(
+            self.terms
+                .iter()
+                .map(|(ex, ey, c)| (*ex, *ey, c.to_f64_lossy()))
+                .collect(),
+        )
+    }
 }
 
 #[cfg(test)]
