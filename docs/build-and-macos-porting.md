@@ -13,8 +13,8 @@
   - `p4/help/`: contents of `help/`
   - `p4/sumtables/`: empty dir (`chmod 777`) — **missing `sum_tables` symlink needed by `lyapunov_mpf`!**
   - **Icon bug:** `P4.pro:34` installs `p4smallicon.png`, while `main.cpp:164` loads `p4smallicon.ico`.
-- **Phase 0 cleanup completed:** The drifted `QtCreator/` duplicate (along with its committed x86-64 Linux ELF binaries, stale autotools files, and `texput.log`), dead `src-gui/p4/tables.hpp`, and obsolete `.travis.yml` have been removed. The working Windows `$$PWD/../../mpir` and `$$PWD/../../mpfr` paths were preserved in `src-gui/lyapunov_mpf/lyapunov_mpf.pro`.
-- **Vendored Windows deps:** `mpfr/` and `mpir/` contain full upstream trees + prebuilt MSVC x64 Release DLLs (`mpfr/dll/x64/Release/`, `mpir/dll/x64/Release/`). Unix builds link system GMP/MPFR (`-lgmp -lmpfr`).
+- **Phase 0 cleanup completed:** The drifted `QtCreator/` duplicate (along with its committed x86-64 Linux ELF binaries, stale autotools files, and `texput.log`), leftover `src-mpl/mplstrip/mplstrip.exe` and `src-gui/Makefile.in`, dead `src-gui/p4/tables.hpp`, and obsolete `.travis.yml` have been removed. The working Windows `$$PWD/../../mpir` and `$$PWD/../../mpfr` paths were preserved in `src-gui/lyapunov_mpf/lyapunov_mpf.pro`, and `src-gui/p4/p4.rc` was converted from `#` comments to C-style `/* ... */` comments for Windows `rc.exe`.
+- **Vendored Windows deps:** `mpfr/` and `mpir/` contain full upstream trees + prebuilt MSVC x64 Release DLLs (`mpfr/dll/x64/Release/`, `mpir/dll/x64/Release/`). Unix builds link system GMP/MPFR (`-lgmp -lmpfr`). (Note: `mpfr/dll/x64/Release/mpfr.h` omits `#include <gmp.h>` because `lyapunov_mpf.h` includes `gmp.h` directly; Windows deployment bundles `mpfr.dll`, `mpir.dll`, and `windeployqt.exe` output in `p4\bin\`.)
 - **Packaging scripts (`binaries/`):**
   - `binaries/Linux/tarballs/mk_p4_lnx.sh` & `mk_p4_dbg.sh`: stale hardcoded Qt 5.5.1 paths, missing `lyapunov_mpf` and `newp4icon.png`.
   - `binaries/Windows/mk_p4_win.sh`: hardcoded `D:\Oscar\git\P4`, Qt 5.11.1 MSVC 2017, Inno Setup 5 (paths updated from `QtCreator/` to `src-gui/` / `build/` in Phase 0).

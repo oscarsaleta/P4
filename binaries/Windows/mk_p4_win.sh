@@ -37,8 +37,6 @@ rm -r $DIR
 mkdir -p $DIR/bin $DIR/help $DIR/sum_tables $DIR/sumtables
 chmod 777 $DIR/sumtables
 
-BUILDDIRNAME="Desktop_Qt_5_11_1_MSVC2017_64bit2"
-
 cp ../../src-mpl/p4*m $DIR/bin/
 cp ../../build/p4/p4.exe $DIR/bin/
 cp ../../build/lyapunov/lyapunov.exe $DIR/bin/

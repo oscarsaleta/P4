@@ -74,12 +74,6 @@ Check [release page][latest_release] to see more detailed instructions and downl
         + Debian-based (Debian/Ubuntu/Mint): `sudo apt-get install libmpfr-dev`
         + Fedora-based (Fedora/Kokora/Arquetype): `sudo dnf install mpfr-devel`
         + Arch-based (Archlinux/Angergos): `sudo pacman -S gmp mpfr`
-* **Compilation from source using Qt Creator:**
-    - Dependencies itemized above,
-	- Qt Creator IDE:
-        + Debian-based (Debian/Ubuntu/Mint): `sudo apt-get install qtcreator`
-        + Fedora-based (Fedora/Kokora/Arquetype): `sudo dnf install qt-creator`
-        + Arch-based (Archlinux/Antergos): `sudo pacman -S qtcreator`
 
 
 ## Windows
@@ -98,7 +92,7 @@ Check [release page][latest_release] to see more detailed instructions and downl
 
 * **Installation using `P4setup.exe`**:
 	- Dependencies are taken care of.
-* **Compilation from source using Qt Creator:**
+* **Compilation from source (via `P4.pro` in Qt Creator or `qmake`):**
 	- Qt modules *QtCore*, *QtGui*, *QtWidgets*, *QtPrintSupport* (minimum required version 5.2.1, could work for 4.6.0 but it has not been tested).
         + Download from [Qt website](https://www.qt.io/ "Qt official website"),
 	- C++ compiler: Microsoft Visual C++ Compiler (tested with versions 14.0 and 15.0).
