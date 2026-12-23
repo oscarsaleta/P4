@@ -1,6 +1,6 @@
 # Build System, Packaging & macOS (Apple Silicon) / Qt 6 Porting Guide
 
-> **Read this when:** compiling P4, packaging releases, migrating from qmake/Qt 5 to CMake/Qt 6, consolidating `src-gui/` vs. `QtCreator/`, or porting to macOS ARM64 / Retina displays.
+> **Read this when:** compiling P4, packaging releases, migrating from qmake/Qt 5 to CMake/Qt 6, or porting to macOS ARM64 / Retina displays.
 
 ---
 
@@ -13,15 +13,11 @@
   - `p4/help/`: contents of `help/`
   - `p4/sumtables/`: empty dir (`chmod 777`) — **missing `sum_tables` symlink needed by `lyapunov_mpf`!**
   - **Icon bug:** `P4.pro:34` installs `p4smallicon.png`, while `main.cpp:164` loads `p4smallicon.ico`.
-- **`src-gui/` vs. `QtCreator/` duplication:**
-  - `src-gui/p4/*.{hpp,cpp}` are byte-identical to `QtCreator/p4/`, except `tables.hpp` is only in `src-gui/`.
-  - `QtCreator/lyapunov*`, `separatrice`, and `mplstrip` have drifted `.pro`/pragma differences, obsolete autotools `Makefile.am`/`Makefile.in`, `texput.log`, and **committed x86-64 Linux ELF binaries** (`QtCreator/lyapunov/lyapunov`, `QtCreator/separatrice/separatrice`).
-  - **Goal:** Delete `QtCreator/` after migrating the canonical build to **CMake** (preserving the working `$$PWD/../../mpir` Windows paths from `QtCreator/lyapunov_mpf/lyapunov_mpf.pro`!).
+- **Phase 0 cleanup completed:** The drifted `QtCreator/` duplicate (along with its committed x86-64 Linux ELF binaries, stale autotools files, and `texput.log`), dead `src-gui/p4/tables.hpp`, and obsolete `.travis.yml` have been removed. The working Windows `$$PWD/../../mpir` and `$$PWD/../../mpfr` paths were preserved in `src-gui/lyapunov_mpf/lyapunov_mpf.pro`.
 - **Vendored Windows deps:** `mpfr/` and `mpir/` contain full upstream trees + prebuilt MSVC x64 Release DLLs (`mpfr/dll/x64/Release/`, `mpir/dll/x64/Release/`). Unix builds link system GMP/MPFR (`-lgmp -lmpfr`).
 - **Packaging scripts (`binaries/`):**
   - `binaries/Linux/tarballs/mk_p4_lnx.sh` & `mk_p4_dbg.sh`: stale hardcoded Qt 5.5.1 paths, missing `lyapunov_mpf` and `newp4icon.png`.
-  - `binaries/Windows/mk_p4_win.sh`: hardcoded `D:\Oscar\git\P4`, Qt 5.11.1 MSVC 2017, Inno Setup 5.
-  - `.travis.yml`: obsolete Travis CI config referencing `xcode8`, `gcc-8`, `/usr/local/opt/qt`.
+  - `binaries/Windows/mk_p4_win.sh`: hardcoded `D:\Oscar\git\P4`, Qt 5.11.1 MSVC 2017, Inno Setup 5 (paths updated from `QtCreator/` to `src-gui/` / `build/` in Phase 0).
 
 ---
 
@@ -88,7 +84,7 @@ All 5 `.pro` files and `compile_install_p4` assume **Intel macOS** with Homebrew
 
 ## 5. Recommended CMake Migration Target
 
-Replace qmake + `QtCreator/` + `compile_install_p4` with a single `CMakeLists.txt`:
+Replace qmake + `compile_install_p4` with a single `CMakeLists.txt`:
 - Targets: `p4` (Qt6::Core, Widgets, PrintSupport, C++17, `MACOSX_BUNDLE` on macOS), plus pure-C++17 targets `lyapunov`, `lyapunov_mpf` (via `pkg-config` / `find_package` for GMP/MPFR on Unix, vendored on Windows), `separatrice`, and `mplstrip`.
 - CI via **GitHub Actions** matrix: `macos-latest` (ARM64), `ubuntu-latest`, `windows-latest` with unit tests + ASan/UBSan on Linux/macOS.
 

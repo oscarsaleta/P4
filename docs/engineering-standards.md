@@ -64,8 +64,8 @@ Because P4 currently has **no automated test suite**, every solver, chart, parse
 ## 5. AI Agent & Pull Request Workflow
 
 1. **Read routed docs first:** Check `AGENTS.md` and read the relevant `docs/*.md` files before editing.
-2. **Respect IPC & duplication:** Update both sides of any file format/IPC change; explicitly note whether `QtCreator/` is affected (until it is removed).
-3. **Keep PRs focused:** Branch from `master`; separate bug fixes, refactors, and formatting churn.
+2. **Respect IPC contracts:** Update both sides of any file format/IPC change in lockstep.
+3. **Keep PRs focused:** Branch from `main`; separate bug fixes, refactors, and formatting churn.
 4. **Verify and report evidence:** List exact build/test commands run and numerical results observed (never claim tests passed without running them).
 5. **Maintain documentation:** Update the affected `docs/*.md` in the same PR whenever architecture, schemas, or bugs change. Keep `AGENTS.md` short and strictly a router.
 

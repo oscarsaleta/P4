@@ -27,7 +27,8 @@ INNOSETUPEXE="D:\Program Files (x86)\Inno Setup 5\ISCC.exe"
 VCINSTALLDIR="C:\Program Files (x86)\Microsoft Visual Studio\2017\Community\VC"
 export VCINSTALLDIR
 
-VERSION="$(awk '/VERSION.*".*"/{print $NF}' ../../QtCreator/version.h | awk -F'"' '$0=$2')"
+# Consolidated into src-gui/ and P4.pri (BUILD_DIR = $$PROJECT_ROOT/build)
+VERSION="$(awk '/VERSION.*".*"/{print $NF}' ../../src-gui/version.h | awk -F'"' '$0=$2')"
 DIR=p4_windows_$VERSION/p4
 DIRWIN="p4_windows_$VERSION\p4"
 
@@ -39,12 +40,12 @@ chmod 777 $DIR/sumtables
 BUILDDIRNAME="Desktop_Qt_5_11_1_MSVC2017_64bit2"
 
 cp ../../src-mpl/p4*m $DIR/bin/
-cp ../../QtCreator/build-p4-$BUILDDIRNAME-Release/release/p4.exe $DIR/bin/
-cp ../../QtCreator/build-lyapunov-$BUILDDIRNAME-Release/release/lyapunov.exe $DIR/bin/
-cp ../../QtCreator/build-lyapunov_mpf-$BUILDDIRNAME-Release/release/lyapunov_mpf.exe $DIR/bin/
+cp ../../build/p4/p4.exe $DIR/bin/
+cp ../../build/lyapunov/lyapunov.exe $DIR/bin/
+cp ../../build/lyapunov_mpf/lyapunov_mpf.exe $DIR/bin/
 cp ../../mpfr/dll/x64/Release/mpfr.dll $DIR/bin/
 cp ../../mpir/dll/x64/Release/mpir.dll $DIR/bin/
-cp ../../QtCreator/build-separatrice-$BUILDDIRNAME-Release/separatrice.exe $DIR/bin/
+cp ../../build/separatrice/separatrice.exe $DIR/bin/
 cp ../../help/*.* $DIR/help/
 cp -r ../../help/screenshots/ $DIR/help/
 cp ../../help/p4_flag.png $DIR/bin/portrait.png

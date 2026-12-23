@@ -56,10 +56,10 @@ Maple calls: `<exeprefix><bindir><lyapunov|lyapunov_mpf> "<in>" "<out>" MAPLE <p
 - `create_sum`: `char s2[10]` stack overflow + unbounded `sprintf` + unquoted `system("mv ...")` shell injection.
 - `malloc`/`delete` mismatch on `f` and `vec_field`; `argc == 2` segfault; `feof(fp)` skips final line lacking newline.
 
-### `src-gui/` vs. `QtCreator/` Drift
-- `QtCreator/lyapunov/` adds stale `Makefile.am`/`Makefile.in` and a **committed 82 KB x86-64 Linux ELF binary**.
-- `src-gui/lyapunov_mpf/lyapunov_mpf.pro` has **broken Windows paths** (`$$PWD/mpir/...` missing `../../`), whereas `QtCreator/lyapunov_mpf/lyapunov_mpf.pro` has the working `$$PWD/../../mpir/...`.
-- `src-gui/*.pro` set `CONFIG -= app_bundle` on macOS and hardcode Intel `/usr/local/opt/qt` + `/usr/local/lib`; `QtCreator/*.pro` omit `CONFIG -= app_bundle`. Neither sets `QT -= core gui`, needlessly linking Qt.
+### Legacy Build Notes (`QtCreator/` Removed in Phase 0)
+- The drifted `QtCreator/` duplicate (stale autotools files and committed Linux ELF binaries) was removed in Phase 0.
+- `src-gui/lyapunov_mpf/lyapunov_mpf.pro` Windows paths were fixed to `$$PWD/../../mpir/...` and `$$PWD/../../mpfr/...`.
+- `src-gui/*.pro` still set `CONFIG -= app_bundle` on macOS, hardcode Intel `/usr/local/opt/qt` + `/usr/local/lib`, and omit `QT -= core gui` (needlessly linking Qt).
 
 ---
 
@@ -89,7 +89,6 @@ Invocation: `separatrice <inputfile>` (no output file; exit status only).
 - `diff_slope[i] > MAX_ERROR` is `false` for `NaN`, silently returning `1` (pass).
 - `atan2(0, 0)` returns `0` without checking zero vector field magnitude.
 - `#ifdef LOGACTIVITY` debug block won't compile under C++11+ (`char*` string literals).
-- `separatrice.cpp` is byte-identical in `QtCreator/separatrice/`, which adds stale autotools files and a **committed 13.5 KB x86-64 Linux ELF binary**.
 
 ---
 
@@ -97,7 +96,7 @@ Invocation: `separatrice <inputfile>` (no output file; exit status only).
 
 Build-time C++ utility extracting Maple code blocks from literate `.tex` files into `.mpl` files and optionally invoking Maple.
 - Flags: `-e=<env>` (LaTeX env name, default `lstlisting`), `-M=<cmd>` (Maple binary, default `cmaple9`), `-head` (prepend generated header), `-x` (skip running Maple).
-- Built by `src-mpl/src-mpl.pro` (also duplicated in `QtCreator/mplstrip/` with committed `mplstrip`, `mplstrip.exe`, and `texput.log`).
+- Built by `src-mpl/src-mpl.pro`.
 
 ---
 

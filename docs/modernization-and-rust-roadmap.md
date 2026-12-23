@@ -22,7 +22,7 @@ flowchart LR
 ```
 
 ### Phase 0 — Stabilize & Establish Ground Truth
-- Delete drifted `QtCreator/` duplicate (after keeping the fixed Windows `$$PWD/../../mpir` paths), remove committed ELF binaries and dead `tables.hpp`.
+- **[x]** Delete drifted `QtCreator/` duplicate (after keeping the fixed Windows `$$PWD/../../mpir` paths), remove committed ELF binaries, dead `tables.hpp`, and obsolete `.travis.yml`.
 - Build a **headless golden mathematical test suite** (canonical ODEs in [`docs/engineering-standards.md`](engineering-standards.md)) against known exact analytical results (eigenvalues, Lyapunov constants $V_1\dots V_5$, blow-up indices, limit cycle radii/stability).
 - Fix P0 silent-wrong-math and crash bugs if keeping the C++ code alive during migration (especially `lyapunov_mpf` precision overwrite/UAF, `part_lyapunov_coeff` NUL termination, `plot_sep_blow_up` `t += h`, `eval_r/U1_vec_field` `.back()`).
 

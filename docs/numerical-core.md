@@ -21,7 +21,7 @@ All active numerical polynomials, orbits, separatrices, and singularities are **
 - **`P4Singularities`** (`structures.hpp:348-563`): `genericsingularity` (`x0, y0, chart, position`) base for `saddle`, `semi_elementary`, `degenerate`, `node`, `strong_focus`, `weak_focus`.
 - **Piecewise regions** (`structures.hpp:566-587`): `vfRegionResult`, `curveRegionResult` storing sign vectors.
 
-> **Dead file warning:** `src-gui/p4/tables.hpp` is an unused, un-included `std::vector` rewrite. Do not edit it expecting live behavior changes.
+> **Note:** An abandoned `src-gui/p4/tables.hpp` rewrite was removed in Phase 0; all live code uses `structures.hpp`.
 
 ### Key Defaults (`src-gui/p4/custom.hpp`)
 
