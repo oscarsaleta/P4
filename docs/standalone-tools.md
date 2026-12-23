@@ -1,0 +1,107 @@
+# Standalone C++ Numerical Tools (`lyapunov`, `lyapunov_mpf`, `separatrice`, `mplstrip`)
+
+> **Read this when:** building, debugging, fixing, or replacing any of the standalone CLI executables invoked by Maple or the build pipeline.
+
+---
+
+## 1. `lyapunov` & `lyapunov_mpf`
+
+Canonical sources: `src-gui/lyapunov/` (IEEE `double`) and `src-gui/lyapunov_mpf/` (GMP/MPFR).
+
+### Algorithm & Modules
+Both compute Poincaré–Lyapunov focal values for $\dot{z} = iz + F(z,\bar{z})$ using the complexified formal integrating factor recurrence (see [`docs/mathematics.md`](mathematics.md#6-weak-focus--poincaré–lyapunov-constants-weakfocusmpl-lyapunov)):
+
+| File (`*_mpf` mirrors) | Responsibility |
+|---|---|
+| `lyapunov.cpp` | CLI parsing, outer loop $k = 1 \dots \text{weakness\_level}$, streams `sum<2k>.tab`, accumulates `V -= w`, writes `.OUT` |
+| `lypcoeff.cpp` | `find_poly`, `diff` ($\partial_z$), `G`, `Imgz`, `Regz`, `LL`, `part_lyapunov_coeff` |
+| `polynom.cpp` | Dummy-head singly linked list arithmetic over $\mathbb{C}[z,\bar{z}]$ |
+| `readvf.cpp` | Parses `.INP` header & monomials into global `vec_field`; `readvf_mpf.cpp` also holds `SetMPFPrecision` |
+| `checktbl.cpp` | Resolves `sum<k>.tab` path, checks existence, calls `create_sum(k)` if missing |
+| `createtbl.cpp` | Recursively builds `sum<k>.tab` via prefixes of `sum<k-i>.tab` + `system("mv ...")` / `chmod` |
+
+- **`Imgz` & `Regz` equivalence:** Both compute the exact same operator $\operatorname{Im}(G(\partial_z(fg)))$ (`Imgz` via $(h-\bar{h})/2i$, `Regz` via $\operatorname{Re}(-ih)$).
+- **Exponential `sum<2k>.tab` cost:** Each file stores all $2^{2k-1}$ ordered integer compositions of $2k$ (e.g., `sum20.tab` has **524,288 lines**). Instead of memoizing $M_1, \dots, M_{2k-1}$ in $O(k^2)$ polynomial ops, P4 recomputes shared prefixes from scratch for every line, only skipping compositions where a homogeneous degree $F_{a_i+1} \equiv 0$.
+
+### CLI Modes & Arguments
+1. `lyapunov <inputfile> <outputfile>` — REDUCE/Linux mode.
+2. `lyapunov <inputfile> <outputfile> MAPLE` — MAPLE/Linux mode.
+3. `lyapunov <inputfile> <outputfile> MAPLE WINDOWS [sumtablepath]` — MAPLE/Windows mode (`argv[5]` overrides `win_sumtablepath`).
+
+Maple calls: `<exeprefix><bindir><lyapunov|lyapunov_mpf> "<in>" "<out>" MAPLE <platform> "<sumtablepath>"`.
+- **Bug:** On Linux/macOS, `USERPLATFORM` is `"LINUX"`, so `if (!strcmp(argv[4], "WINDOWS"))` is false and **`argv[5]` (`user_sumtablepath` from P4 Settings) is completely ignored**!
+
+### Exit Codes
+| Code | POSIX byte | Meaning |
+|---|---|---|
+| `0` | `0` | Normal completion |
+| `-2` | `254` | `create_sum` failed to reopen `sum<k-i>.tab` |
+| `-3` | `253` | `argc <= 1`, or `main` failed to open `sum<2k>.tab` |
+| `-4` | `252` | Failed to open `<outputfile>` |
+| `-5` | `251` | Failed to open or parse `<inputfile>` (`lyapunov` only) |
+| `-6` | `250` | `create_sum` failed to open `sum<k>.tab` for writing |
+| `1` | `1` | `lyapunov_mpf` only: `SetMPFPrecision` reached `k >= 10000` bits |
+
+### Key Differences: `lyapunov` vs. `lyapunov_mpf`
+1. **Arithmetic:** `double` vs. `mpfr_t` (MPFR + GMP/MPIR).
+2. **`sumtables` vs. `sum_tables` mismatch:** `lyapunov` reads `$P4_DIR/sumtables/` (`checktbl.cpp:44`); `lyapunov_mpf` reads `$P4_DIR/sum_tables/` (`checktbl_mpf.cpp:44`). `compile_install_p4` creates a symlink, but `P4.pro` does not.
+3. **`volatile` misuse:** `lyapunov` qualifies `poly volatile *` / `hom_poly volatile *` on params and `vec_field` while struct `next_*` fields are non-volatile (casts away/re-adds `volatile`, defeats optimization, adds zero thread safety). `lyapunov_mpf` removed `volatile`.
+4. **Input validation:** `readvf.cpp` checks `fscanf` return values; `readvf_mpf.cpp` ignores them via `#pragma GCC diagnostic ignored "-Wunused-result"`.
+5. **UAF & precision overwrite (`lyapunov_mpf` only):** `readvf_mpf.cpp:95` immediately calls `mpfr_set_default_prec(200)` **overwriting** `SetMPFPrecision(prec0)`; `lypcoeff_mpf.cpp:118-120,155-157` contain a fatal use-after-free in `diff()`/`G()`.
+6. **Silent underflow (`lyapunov_mpf`):** casts `mpfr_t` `V` to `double` (`%e`, 6 digits), so nonzero $|V| < 5 \times 10^{-324}$ prints `0.000000e+00` alongside `ok = 1`, making Maple misclassify weak foci as centers.
+
+### Critical Shared Bugs (Summary — see [`docs/known-bugs-and-debt.md`](known-bugs-and-debt.md))
+- `part_lyapunov_coeff`: uninitialized, **unterminated** `char a[DIM1]` before `atoi(a)` — corrupts 1-digit tokens following 2-digit tokens (breaks whenever $2k \ge 10$, i.e. `weakness_level >= 5`!).
+- `prod_poly`: frees by-value parameter `f` on zero operand, leaving dangling pointer + leak in caller.
+- `create_sum`: `char s2[10]` stack overflow + unbounded `sprintf` + unquoted `system("mv ...")` shell injection.
+- `malloc`/`delete` mismatch on `f` and `vec_field`; `argc == 2` segfault; `feof(fp)` skips final line lacking newline.
+
+### `src-gui/` vs. `QtCreator/` Drift
+- `QtCreator/lyapunov/` adds stale `Makefile.am`/`Makefile.in` and a **committed 82 KB x86-64 Linux ELF binary**.
+- `src-gui/lyapunov_mpf/lyapunov_mpf.pro` has **broken Windows paths** (`$$PWD/mpir/...` missing `../../`), whereas `QtCreator/lyapunov_mpf/lyapunov_mpf.pro` has the working `$$PWD/../../mpir/...`.
+- `src-gui/*.pro` set `CONFIG -= app_bundle` on macOS and hardcode Intel `/usr/local/opt/qt` + `/usr/local/lib`; `QtCreator/*.pro` omit `CONFIG -= app_bundle`. Neither sets `QT -= core gui`, needlessly linking Qt.
+
+---
+
+## 2. `separatrice` (`src-gui/separatrice/separatrice.cpp`)
+
+### What It Actually Does
+**Common misconception:** `separatrice` does **not** compute Taylor/Puiseux series and does **not** integrate ODEs. Maple (`src-mpl/type.mpl:manifold` / `center_manifold`) computes the polynomial $y = S(x) = \sum_{k=2}^n c_k x^k$; `separatrice` is strictly a **numerical tangency & orientation validator**:
+
+1. **`find_step(separatrice, 1.5 * epsilon)` (`:324-386`):** Doubles/halves and bisects to find $t^*$ with $\operatorname{sign}(t^*) = \text{direction}$ inside the $\pm 1\%$ annulus around $R = 1.5\varepsilon$: $(0.99R)^2 < (t^*)^2 + S(t^*)^2 < (1.01R)^2$.
+2. **`find_slopes` (`:392-429`):** Samples $t_i = (i+1) t^* / 100$ (`NUMBER = 100`), computes $\theta_{\text{vec},i} = \operatorname{atan2}(Q, P)$ and oriented $\theta_{\text{sep},i} = \operatorname{atan2}(S'(t_i), 1) + c$ ($c = \pi$ if `(stable && dir == 1) || (!stable && dir == -1)` else `0`), and takes shortest circular angle difference $\Delta\theta_i \in [0, \pi]$.
+3. **`relative_error_test` (`:208-231`):** Despite the name, checks an **absolute** bound: $\Delta\theta_i \le \text{MAX\_ERROR} = 10^{-6}\text{ rad}$ for all 100 points.
+
+### CLI & Exit Codes
+Invocation: `separatrice <inputfile>` (no output file; exit status only).
+
+| Exit code | Meaning | Critical Hazard |
+|---|---|---|
+| `1` | Valid separatrix (passed) | **Collides with `fscanf` parse errors (`exit(1)`)!** |
+| `0` | Bad approximation (failed) | Only value Maple treats as failure (`if ok[1] = 0 then false else true`) |
+| `-1` (`255`) | `argc <= 1` or `epsilon < 0` | Maple treats as `true` (valid)! |
+| `127` / `139` | Missing binary / segfault | Maple treats as `true` (valid)! |
+
+### Key Bugs & Drift
+- Missing `fp == nullptr` check in `read_sep` (`:484-485`) → immediate segfault.
+- `l == 0` underflows past EOF and calls `exit(1)` ("ok").
+- Unbounded `for (;;)` loops in `find_step` hang forever on non-monotonic $r(t)$, `epsilon == 0`, `direction == 0`, $S(0)^2 \ge b$, or `Inf`/`NaN`.
+- `diff_slope[i] > MAX_ERROR` is `false` for `NaN`, silently returning `1` (pass).
+- `atan2(0, 0)` returns `0` without checking zero vector field magnitude.
+- `#ifdef LOGACTIVITY` debug block won't compile under C++11+ (`char*` string literals).
+- `separatrice.cpp` is byte-identical in `QtCreator/separatrice/`, which adds stale autotools files and a **committed 13.5 KB x86-64 Linux ELF binary**.
+
+---
+
+## 3. `mplstrip` (`src-mpl/mplstrip/mplstrip.cpp`)
+
+Build-time C++ utility extracting Maple code blocks from literate `.tex` files into `.mpl` files and optionally invoking Maple.
+- Flags: `-e=<env>` (LaTeX env name, default `lstlisting`), `-M=<cmd>` (Maple binary, default `cmaple9`), `-head` (prepend generated header), `-x` (skip running Maple).
+- Built by `src-mpl/src-mpl.pro` (also duplicated in `QtCreator/mplstrip/` with committed `mplstrip`, `mplstrip.exe`, and `texput.log`).
+
+---
+
+## Related Docs
+- [`docs/file-formats-and-ipc.md`](file-formats-and-ipc.md) — exact `P4LYP_*.INP/.OUT` and `P4SEP_*.TMP` schemas.
+- [`docs/symbolic-maple.md`](symbolic-maple.md) — Maple callers (`weakfocus.mpl`, `type.mpl`).
+- [`docs/modernization-and-rust-roadmap.md`](modernization-and-rust-roadmap.md) — replacing all three helpers with safe $O(k^2)$ Rust code.
