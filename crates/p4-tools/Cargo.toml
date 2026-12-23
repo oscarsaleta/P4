@@ -12,4 +12,3 @@ workspace = true
 
 [dependencies]
 p4-analysis.workspace = true
-p4-poly.workspace = true

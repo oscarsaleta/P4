@@ -49,6 +49,18 @@ pub fn parse_lyapunov_args(args: &[String], allow_digits: bool) -> Result<Lyapun
             }
             digits = Some(parsed);
             idx += 2;
+        } else if allow_digits && arg.starts_with("--digits=") {
+            let val = &arg["--digits=".len()..];
+            let parsed: usize = val
+                .parse()
+                .map_err(|_| format!("invalid integer for --digits: '{val}'"))?;
+            if parsed == 0 {
+                return Err("--digits must be >= 1".to_owned());
+            }
+            digits = Some(parsed);
+            idx += 1;
+        } else if arg.starts_with('-') {
+            return Err(format!("unknown option '{arg}'"));
         } else {
             positional.push(arg.clone());
             idx += 1;
@@ -57,6 +69,12 @@ pub fn parse_lyapunov_args(args: &[String], allow_digits: bool) -> Result<Lyapun
 
     if positional.len() < 2 {
         return Err("expected <inputfile> and <outputfile>".to_owned());
+    }
+    if positional.len() > 5 {
+        return Err(format!(
+            "expected at most 5 positional arguments, got {}",
+            positional.len()
+        ));
     }
 
     let input_path = strip_quotes(&positional[0]).to_owned();
@@ -67,7 +85,14 @@ pub fn parse_lyapunov_args(args: &[String], allow_digits: bool) -> Result<Lyapun
 
     // Legacy 3rd arg is "MAPLE"; optional 4th/5th args are platform and sumtablepath
     // (accepted and ignored on all platforms because the O(k^2) DP solver needs no disk tables).
-    let mode = if positional.get(2).map(String::as_str) == Some("MAPLE") {
+    // Matching legacy `lyapunov.cpp:158`, `WINDOWS` as the 4th arg also implies MAPLE mode.
+    let is_maple = positional
+        .get(2)
+        .is_some_and(|s| strip_quotes(s) == "MAPLE");
+    let is_windows = positional
+        .get(3)
+        .is_some_and(|s| strip_quotes(s) == "WINDOWS");
+    let mode = if is_maple || is_windows {
         OutputMode::Maple
     } else {
         OutputMode::Reduce

@@ -36,7 +36,7 @@ impl<T: RealScalar> HomPoly2<Complex<T>> {
     ) -> Result<Self, PolyError> {
         let mut out = Self::zero(degree, proto);
         for (deg_z, deg_w, c) in terms {
-            if deg_z + deg_w != degree {
+            if deg_z.checked_add(*deg_w) != Some(degree) {
                 return Err(PolyError::HomogeneousDegreeMismatch {
                     deg_z: *deg_z,
                     deg_w: *deg_w,
@@ -138,13 +138,13 @@ impl<T: RealScalar> HomPoly2<Complex<T>> {
     /// $$G(c\,z^p w^q) = \begin{cases} \frac{2}{p - q} c\,z^p w^q & p \neq q, \\ 0 & p = q. \end{cases}$$
     pub fn apply_g(&self, proto: &T) -> Self {
         let d = self.degree as i64;
+        let two = proto.i64_like(2);
         let mut coeffs = Vec::with_capacity(self.degree + 1);
         for (p, c) in self.coeffs.iter().enumerate() {
             let diff = 2 * (p as i64) - d;
             if diff == 0 || c.is_zero() {
                 coeffs.push(Complex::zero_like(proto));
             } else {
-                let two = proto.i64_like(2);
                 let factor = two.div_i64(diff);
                 coeffs.push(c.scale_real(&factor));
             }

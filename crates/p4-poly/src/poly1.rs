@@ -20,7 +20,8 @@ impl<T: RealScalar> Poly1<T> {
         let Some(max_deg) = terms.iter().map(|(e, _)| *e).max() else {
             return Self::zero();
         };
-        let mut coeffs = vec![prototype.zero_like(); max_deg + 1];
+        let len = max_deg.checked_add(1).expect("polynomial degree overflow");
+        let mut coeffs = vec![prototype.zero_like(); len];
         for (exp, coeff) in terms {
             coeffs[*exp] = coeffs[*exp].add_ref(coeff);
         }

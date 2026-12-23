@@ -14,6 +14,7 @@ mod poly2;
 mod scalar;
 
 pub use complex::Complex;
+pub use dashu_ratio::RBig;
 pub use error::PolyError;
 pub use hom_poly::HomPoly2;
 pub use poly1::Poly1;

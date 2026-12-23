@@ -9,9 +9,12 @@ pub const SAMPLE_COUNT: usize = 100;
 /// Maximum permitted angular mismatch in radians (matching legacy `MAX_ERROR = 1e-6`).
 pub const MAX_ANGLE_ERROR: f64 = 1e-6;
 /// Iteration cap for doubling/halving the step bracket.
-pub const MAX_BRACKET_ITERS: usize = 128;
+pub const MAX_BRACKET_ITERS: usize = 1024;
 /// Iteration cap for bisecting inside the annulus.
 pub const MAX_BISECT_ITERS: usize = 128;
+/// Maximum permitted polynomial degree when parsing IPC input files.
+pub const MAX_IPC_DEGREE: usize = 10_000;
+const MAX_PREALLOC: usize = 4096;
 
 /// Input describing a normalized vector field and candidate manifold Taylor series $y = S(x)$.
 #[derive(Clone, Debug)]
@@ -118,50 +121,59 @@ pub fn validate_separatrix(input: &SeparatrixInput) -> Result<SeparatrixReport, 
     })
 }
 
-fn radius_sq(series: &Poly1<f64>, t: f64) -> Result<f64, AnalysisError> {
-    let y = series.eval(&t);
-    let r2 = t * t + y * y;
-    if !t.is_finite() || !y.is_finite() || !r2.is_finite() {
-        return Err(AnalysisError::NonFinite(format!(
-            "non-finite radius at t={t}"
-        )));
+fn radius(series: &Poly1<f64>, t: f64) -> Result<f64, AnalysisError> {
+    if !t.is_finite() {
+        return Err(AnalysisError::NonFinite(format!("non-finite t={t}")));
     }
-    Ok(r2)
+    let y = series.eval(&t);
+    if y.is_nan() {
+        return Err(AnalysisError::NonFinite(format!("NaN S(t) at t={t}")));
+    }
+    // `hypot` avoids spurious overflow/underflow for very large or tiny `epsilon`.
+    // A `+Inf` radius from a steep high-degree polynomial is allowed so bracketing
+    // and bisection can halve back into the finite annulus.
+    Ok(t.hypot(y))
 }
 
-/// Find `t` with `sign(t) == direction` such that `(0.99 * r)^2 < t^2 + S(t)^2 < (1.01 * r)^2`.
+/// Find `t` with `sign(t) == direction` such that `0.99 * r < hypot(t, S(t)) < 1.01 * r`.
 fn find_step(series: &Poly1<f64>, r_target: f64, direction: i8) -> Result<f64, AnalysisError> {
     let r_low = 0.99 * r_target;
     let r_high = 1.01 * r_target;
-    let a = r_low * r_low;
-    let b = r_high * r_high;
+    if !(r_low > 0.0 && r_high.is_finite() && r_low < r_high) {
+        return Err(AnalysisError::InvalidInput(format!(
+            "degenerate target radius annulus for r_target={r_target}"
+        )));
+    }
 
     let s0 = series.eval(&0.0);
     if !s0.is_finite() {
         return Err(AnalysisError::NonFinite("S(0) is not finite".to_owned()));
     }
-    if s0 * s0 >= b {
+    if s0.abs() >= r_high {
         return Err(AnalysisError::StepSearchFailed(format!(
-            "S(0)^2 = {} >= upper annulus bound {b}",
-            s0 * s0
+            "|S(0)| = {} >= upper annulus bound {r_high}",
+            s0.abs()
         )));
     }
 
     let mut t = r_target * f64::from(direction);
-    let r0 = radius_sq(series, t)?;
-    if r0 > a && r0 < b {
+    let r0 = radius(series, t)?;
+    if r0 > r_low && r0 < r_high {
         return Ok(t);
     }
 
-    if r0 <= a {
+    if r0 <= r_low {
         let mut converged_bracket = false;
         let mut prev_t = t;
         for _ in 0..MAX_BRACKET_ITERS {
             prev_t = t;
             t *= 2.0;
-            let r2 = radius_sq(series, t)?;
-            if r2 > a {
-                if r2 < b {
+            if !t.is_finite() {
+                break;
+            }
+            let r = radius(series, t)?;
+            if r > r_low {
+                if r < r_high {
                     return Ok(t);
                 }
                 converged_bracket = true;
@@ -173,16 +185,19 @@ fn find_step(series: &Poly1<f64>, r_target: f64, direction: i8) -> Result<f64, A
                 "failed to bracket outer annulus bound while doubling t".to_owned(),
             ));
         }
-        // `prev_t` has r^2 <= a, `t` has r^2 >= b
+        // `prev_t` has r <= r_low, `t` has r >= r_high (possibly +Inf)
         let mut lo = prev_t;
         let mut hi = t;
         for _ in 0..MAX_BISECT_ITERS {
-            let mid = 0.5 * (lo + hi);
-            let r2 = radius_sq(series, mid)?;
-            if r2 > a && r2 < b {
+            let mid = lo + 0.5 * (hi - lo);
+            if mid == lo || mid == hi {
+                break;
+            }
+            let r = radius(series, mid)?;
+            if r > r_low && r < r_high {
                 return Ok(mid);
             }
-            if r2 <= a {
+            if r <= r_low {
                 lo = mid;
             } else {
                 hi = mid;
@@ -197,9 +212,9 @@ fn find_step(series: &Poly1<f64>, r_target: f64, direction: i8) -> Result<f64, A
             if t == 0.0 {
                 break;
             }
-            let r2 = radius_sq(series, t)?;
-            if r2 < b {
-                if r2 > a {
+            let r = radius(series, t)?;
+            if r < r_high {
+                if r > r_low {
                     return Ok(t);
                 }
                 converged_bracket = true;
@@ -211,16 +226,19 @@ fn find_step(series: &Poly1<f64>, r_target: f64, direction: i8) -> Result<f64, A
                 "failed to bracket inner annulus bound while halving t".to_owned(),
             ));
         }
-        // `t` has r^2 <= a, `prev_t` has r^2 >= b
+        // `t` has r <= r_low, `prev_t` has r >= r_high (possibly +Inf)
         let mut lo = t;
         let mut hi = prev_t;
         for _ in 0..MAX_BISECT_ITERS {
-            let mid = 0.5 * (lo + hi);
-            let r2 = radius_sq(series, mid)?;
-            if r2 > a && r2 < b {
+            let mid = lo + 0.5 * (hi - lo);
+            if mid == lo || mid == hi {
+                break;
+            }
+            let r = radius(series, mid)?;
+            if r > r_low && r < r_high {
                 return Ok(mid);
             }
-            if r2 <= a {
+            if r <= r_low {
                 lo = mid;
             } else {
                 hi = mid;
@@ -295,7 +313,7 @@ fn parse_poly2(
         .ok_or_else(|| AnalysisError::Parse(format!("missing term count for {label}")))?
         .parse()
         .map_err(|_| AnalysisError::Parse(format!("invalid term count for {label}")))?;
-    let mut terms = Vec::with_capacity(count);
+    let mut terms = Vec::with_capacity(count.min(MAX_PREALLOC));
     for idx in 0..count {
         let ex: usize = tokens
             .next()
@@ -307,6 +325,11 @@ fn parse_poly2(
             .ok_or_else(|| AnalysisError::Parse(format!("missing exp_y[{idx}] in {label}")))?
             .parse()
             .map_err(|_| AnalysisError::Parse(format!("invalid exp_y[{idx}] in {label}")))?;
+        if ex > MAX_IPC_DEGREE || ey > MAX_IPC_DEGREE || ex.saturating_add(ey) > MAX_IPC_DEGREE {
+            return Err(AnalysisError::InvalidInput(format!(
+                "degree ({ex}, {ey}) at term {idx} in {label} exceeds limit {MAX_IPC_DEGREE}"
+            )));
+        }
         let c: f64 = tokens
             .next()
             .ok_or_else(|| AnalysisError::Parse(format!("missing coeff[{idx}] in {label}")))?
@@ -326,13 +349,18 @@ fn parse_poly1(
         .ok_or_else(|| AnalysisError::Parse(format!("missing term count for {label}")))?
         .parse()
         .map_err(|_| AnalysisError::Parse(format!("invalid term count for {label}")))?;
-    let mut terms = Vec::with_capacity(count);
+    let mut terms = Vec::with_capacity(count.min(MAX_PREALLOC));
     for idx in 0..count {
         let e: usize = tokens
             .next()
             .ok_or_else(|| AnalysisError::Parse(format!("missing exp[{idx}] in {label}")))?
             .parse()
             .map_err(|_| AnalysisError::Parse(format!("invalid exp[{idx}] in {label}")))?;
+        if e > MAX_IPC_DEGREE {
+            return Err(AnalysisError::InvalidInput(format!(
+                "degree {e} at term {idx} in {label} exceeds limit {MAX_IPC_DEGREE}"
+            )));
+        }
         let c: f64 = tokens
             .next()
             .ok_or_else(|| AnalysisError::Parse(format!("missing coeff[{idx}] in {label}")))?

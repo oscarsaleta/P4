@@ -222,6 +222,16 @@ impl MpFloat {
         }
     }
 
+    /// Construct a value from an exact [`RBig`] rational rounded to `prec_digits`
+    /// significant decimal digits.
+    pub fn from_rbig(r: &RBig, prec_digits: usize) -> Self {
+        let prec = prec_digits.max(1);
+        let num = DBig::from(r.numerator().clone());
+        let den = DBig::from(IBig::from(r.denominator().clone()));
+        let ctx = Context::<HalfAway>::new(prec);
+        Self::apply_ctx(ctx.div(num.repr(), den.repr()), prec)
+    }
+
     /// Construct a value from a decimal string (e.g. `"-1.25e-400"`) rounded to
     /// `prec_digits` significant decimal digits.
     pub fn parse_decimal(input: &str, prec_digits: usize) -> Result<Self, PolyError> {
@@ -411,5 +421,17 @@ mod tests {
         let zero = MpFloat::zero(40);
         let bad = one.div_ref(&zero);
         assert!(!bad.is_finite());
+    }
+
+    #[test]
+    fn mpfloat_from_rbig_preserves_precision() {
+        let third = RBig::from_parts(1.into(), 3u8.into());
+        let m = MpFloat::from_rbig(&third, 40);
+        assert_eq!(m.prec_digits(), 40);
+        let s = m.to_scientific_string();
+        assert!(
+            s.starts_with("3.333333333333333333333333333333333333333") && s.ends_with("e-1"),
+            "unexpected 1/3 formatting: {s}"
+        );
     }
 }

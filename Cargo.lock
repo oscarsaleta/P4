@@ -75,8 +75,6 @@ dependencies = [
 name = "p4-analysis"
 version = "0.1.0"
 dependencies = [
- "dashu-float",
- "dashu-int",
  "dashu-ratio",
  "p4-poly",
  "thiserror",
@@ -98,7 +96,6 @@ name = "p4-tools"
 version = "0.1.0"
 dependencies = [
  "p4-analysis",
- "p4-poly",
 ]
 
 [[package]]

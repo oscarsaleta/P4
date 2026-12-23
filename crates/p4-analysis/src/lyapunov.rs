@@ -8,6 +8,9 @@ use crate::AnalysisError;
 pub const DEFAULT_MPF_DIGITS: usize = 60;
 /// Guard digits added internally on top of requested decimal precision to absorb cancellation.
 pub const MPF_GUARD_DIGITS: usize = 20;
+/// Maximum permitted polynomial degree when parsing IPC input files.
+pub const MAX_IPC_DEGREE: usize = 10_000;
+const MAX_PREALLOC: usize = 4096;
 
 /// Complexified nonlinear part $F(z, \bar{z}) = \sum_{d \ge 2} F_d(z, \bar{z})$
 /// of a canonical weak-focus system $\dot{z} = i z + F(z, \bar{z})$.
@@ -33,20 +36,25 @@ impl<T: RealScalar> ComplexVectorField<T> {
     ) -> Result<Self, AnalysisError> {
         let mut grouped: BTreeMap<usize, Vec<(usize, usize, Complex<T>)>> = BTreeMap::new();
         for (dz, dw, c) in terms {
-            let deg = dz + dw;
-            if deg < 2 {
-                return Err(AnalysisError::InvalidInput(format!(
-                    "nonlinear term ({dz}, {dw}) has total degree {deg} < 2"
-                )));
-            }
             if !c.is_finite() {
                 return Err(AnalysisError::NonFinite(format!(
                     "coefficient for ({dz}, {dw}) is not finite"
                 )));
             }
-            if !c.is_zero() {
-                grouped.entry(deg).or_default().push((*dz, *dw, c.clone()));
+            // Skip exact zeros before checking degree so Maple's zero-polynomial
+            // sentinel `0 0 0 0` (from `coeff_degree2` on linear centers) is accepted.
+            if c.is_zero() {
+                continue;
             }
+            let deg = dz.checked_add(*dw).ok_or_else(|| {
+                AnalysisError::InvalidInput(format!("degree overflow for term ({dz}, {dw})"))
+            })?;
+            if deg < 2 {
+                return Err(AnalysisError::InvalidInput(format!(
+                    "nonlinear term ({dz}, {dw}) has total degree {deg} < 2"
+                )));
+            }
+            grouped.entry(deg).or_default().push((*dz, *dw, c.clone()));
         }
         let mut parts = BTreeMap::new();
         for (deg, group) in grouped {
@@ -116,11 +124,20 @@ pub fn compute_lyapunov_constants<T: RealScalar>(
             "tolerance must be finite".to_owned(),
         ));
     }
+    if *proto < proto.zero_like() {
+        return Err(AnalysisError::InvalidInput(
+            "tolerance must be non-negative".to_owned(),
+        ));
+    }
 
-    let mut m: Vec<HomPoly2<Complex<T>>> = Vec::with_capacity(2 * config.weakness_level);
+    let m_cap = config
+        .weakness_level
+        .checked_mul(2)
+        .ok_or_else(|| AnalysisError::InvalidInput("weakness_level overflow".to_owned()))?;
+    let mut m: Vec<HomPoly2<Complex<T>>> = Vec::with_capacity(m_cap.min(512));
     m.push(HomPoly2::one(proto));
 
-    let mut constants = Vec::with_capacity(config.weakness_level);
+    let mut constants = Vec::with_capacity(config.weakness_level.min(256));
     let mut first_nonzero = None;
 
     for k in 1..=config.weakness_level {
@@ -177,7 +194,7 @@ pub fn compute_lyapunov_constants<T: RealScalar>(
             )));
         }
 
-        let is_nonzero = v.abs() >= config.tolerance;
+        let is_nonzero = !v.is_zero() && v.abs() >= config.tolerance;
         constants.push((2 * k + 1, v.clone()));
         if is_nonzero && first_nonzero.is_none() {
             first_nonzero = Some((k, v));
@@ -286,7 +303,7 @@ pub fn parse_lyapunov_input(text: &str) -> Result<LyapunovInputRaw, AnalysisErro
         AnalysisError::Parse("invalid non-negative integer for num_terms".to_owned())
     })?;
 
-    let mut terms = Vec::with_capacity(num_terms);
+    let mut terms = Vec::with_capacity(num_terms.min(MAX_PREALLOC));
     for idx in 0..num_terms {
         let deg_z: usize = next_tok(&mut tokens, &format!("deg_z[{idx}]"))?
             .parse()
@@ -294,6 +311,14 @@ pub fn parse_lyapunov_input(text: &str) -> Result<LyapunovInputRaw, AnalysisErro
         let deg_w: usize = next_tok(&mut tokens, &format!("deg_w[{idx}]"))?
             .parse()
             .map_err(|_| AnalysisError::Parse(format!("invalid deg_w at term {idx}")))?;
+        if deg_z > MAX_IPC_DEGREE
+            || deg_w > MAX_IPC_DEGREE
+            || deg_z.saturating_add(deg_w) > MAX_IPC_DEGREE
+        {
+            return Err(AnalysisError::InvalidInput(format!(
+                "degree ({deg_z}, {deg_w}) at term {idx} exceeds limit {MAX_IPC_DEGREE}"
+            )));
+        }
         let re_str = next_tok(&mut tokens, &format!("re[{idx}]"))?.to_owned();
         let im_str = next_tok(&mut tokens, &format!("im[{idx}]"))?.to_owned();
         terms.push((deg_z, deg_w, re_str, im_str));
@@ -347,16 +372,22 @@ pub fn build_f64_problem(
 }
 
 /// Derive working decimal digits for `lyapunov_mpf` from `prec0` (which Maple writes as
-/// `2 * user_precision0 + 2`), clamped to at least [`DEFAULT_MPF_DIGITS`] plus [`MPF_GUARD_DIGITS`].
+/// `2 * user_precision0 + 2`) or an explicit `--digits` override, plus [`MPF_GUARD_DIGITS`].
+///
+/// When `explicit_digits` is `None`, the derived precision is clamped to at least
+/// [`DEFAULT_MPF_DIGITS`]. When `Some(d)` is passed, `d.max(1)` is honored directly.
 pub fn mpf_working_digits(prec0: i32, explicit_digits: Option<usize>) -> usize {
-    let requested = explicit_digits.unwrap_or_else(|| {
-        if prec0 > 2 {
-            ((prec0 - 2) / 2) as usize
-        } else {
-            DEFAULT_MPF_DIGITS
-        }
-    });
-    requested.max(DEFAULT_MPF_DIGITS) + MPF_GUARD_DIGITS
+    if let Some(d) = explicit_digits {
+        return d.max(1).saturating_add(MPF_GUARD_DIGITS);
+    }
+    let requested = if prec0 > 2 {
+        ((prec0 - 2) / 2) as usize
+    } else {
+        DEFAULT_MPF_DIGITS
+    };
+    requested
+        .max(DEFAULT_MPF_DIGITS)
+        .saturating_add(MPF_GUARD_DIGITS)
 }
 
 /// Convert raw parsed input into an arbitrary-precision [`MpFloat`] vector field and config.
@@ -430,6 +461,7 @@ pub fn format_lyapunov_output_reduce<T>(
 
 /// Standard scientific-notation formatter for `f64` values preserving full precision.
 pub fn format_f64_sci(v: &f64) -> String {
+    let v = if *v == 0.0 { 0.0 } else { *v };
     format!("{v:.15e}")
 }
 

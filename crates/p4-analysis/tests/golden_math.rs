@@ -2,7 +2,9 @@ use std::f64::consts::PI;
 
 use dashu_ratio::RBig;
 use p4_analysis::lyapunov::{
-    compute_lyapunov_constants, real_canonical_to_complex, ComplexVectorField, LyapunovConfig,
+    compute_lyapunov_constants, mpf_working_digits, parse_lyapunov_input,
+    real_canonical_to_complex, ComplexVectorField, LyapunovConfig, DEFAULT_MPF_DIGITS,
+    MPF_GUARD_DIGITS,
 };
 use p4_analysis::separatrice::{parse_separatrice_input, validate_separatrix, SeparatrixInput};
 use p4_analysis::AnalysisError;
@@ -415,15 +417,23 @@ fn cubic_weak_foci_and_centers_up_to_k5() {
     )
     .unwrap();
 
+    let tol_60 = MpFloat::parse_decimal("1e-60", prec).unwrap();
     for idx in 0..5 {
         let (ord, ref vr) = res_r.constants[idx];
         let (_, vf_val) = res_f.constants[idx];
         let (_, ref vm) = res_m.constants[idx];
-        let vr_f64 = vr.numerator().to_string().parse::<f64>().unwrap_or(0.0)
-            / vr.denominator().to_string().parse::<f64>().unwrap_or(1.0);
-        // For huge denominators use direct decimal formatting via MpFloat comparison
         assert!(!vr.is_zero(), "expected nonzero cubic V({ord})");
         assert!(vf_val.is_finite());
+
+        let vr_mpf = MpFloat::from_rbig(vr, prec);
+        let rel_mpf = vm.sub_ref(&vr_mpf).abs().div_ref(&vr_mpf.abs());
+        assert!(
+            rel_mpf < tol_60,
+            "k={} exact RBig vs MpFloat(80) mismatch: rel_err={}",
+            idx + 1,
+            rel_mpf.to_scientific_string()
+        );
+
         let vm_f64: f64 = vm.to_scientific_string().parse().unwrap();
         let rel_err = (vf_val - vm_f64).abs() / vm_f64.abs().max(1e-30);
         assert!(
@@ -431,7 +441,6 @@ fn cubic_weak_foci_and_centers_up_to_k5() {
             "k={} f64 ({vf_val:e}) vs mpf ({vm_f64:e}) mismatch: rel_err={rel_err:e}",
             idx + 1
         );
-        let _ = vr_f64;
     }
 }
 
@@ -591,5 +600,119 @@ fn separatrice_rejects_invalid_and_degenerate_inputs() {
     assert!(matches!(
         parse_separatrice_input("0.1 1 0 1 0"),
         Err(AnalysisError::Parse(_))
+    ));
+}
+
+#[test]
+fn lyapunov_zero_and_negative_tolerance_and_linear_center() {
+    // Exact center with tolerance = 0 must NOT be classified as a nonzero weak focus.
+    let center = bautin_vf_rational(1, 2, 0, 0, 3);
+    let res = compute_lyapunov_constants(
+        &center,
+        &LyapunovConfig {
+            weakness_level: 3,
+            tolerance: RBig::ZERO,
+            stop_on_first_nonzero: true,
+        },
+    )
+    .unwrap();
+    assert!(res.first_nonzero.is_none());
+
+    // Negative tolerance must be rejected.
+    let neg_tol = compute_lyapunov_constants(
+        &center,
+        &LyapunovConfig {
+            weakness_level: 1,
+            tolerance: RBig::from(-1),
+            stop_on_first_nonzero: true,
+        },
+    );
+    assert!(matches!(neg_tol, Err(AnalysisError::InvalidInput(_))));
+
+    // Maple's linear-center sentinel (0, 0, 0 + 0i) must be accepted as an empty nonlinear field.
+    let linear = ComplexVectorField::from_terms(
+        &[(0, 0, Complex::new(RBig::ZERO, RBig::ZERO))],
+        &RBig::ZERO,
+    )
+    .unwrap();
+    let linear_res = compute_lyapunov_constants(
+        &linear,
+        &LyapunovConfig {
+            weakness_level: 3,
+            tolerance: rat(1, 1_000_000),
+            stop_on_first_nonzero: true,
+        },
+    )
+    .unwrap();
+    assert!(linear_res.first_nonzero.is_none());
+    assert_eq!(linear_res.constants.len(), 3);
+}
+
+#[test]
+fn mpf_working_digits_honors_explicit_override() {
+    assert_eq!(
+        mpf_working_digits(0, None),
+        DEFAULT_MPF_DIGITS + MPF_GUARD_DIGITS
+    );
+    assert_eq!(mpf_working_digits(202, None), 100 + MPF_GUARD_DIGITS);
+    assert_eq!(mpf_working_digits(202, Some(10)), 10 + MPF_GUARD_DIGITS);
+    assert_eq!(mpf_working_digits(0, Some(0)), 1 + MPF_GUARD_DIGITS);
+}
+
+#[test]
+fn separatrice_handles_steep_overflow_and_tiny_epsilon() {
+    // S(1.5) = 1e305 * 1.5^20 (~3.3e308) overflows f64 to +Inf, yet find_step must halve
+    // cleanly to a finite t_star on the exact invariant manifold y = 1e305 * x^20
+    // of x' = x, y' = 20 y (note 20 * 1e305 = 2e306 remains finite in Horner eval_deriv).
+    let steep = SeparatrixInput {
+        epsilon: 1.0,
+        direction: 1,
+        stable: false,
+        vf_p: Poly2::from_terms(vec![(1, 0, 1.0)]),
+        vf_q: Poly2::from_terms(vec![(0, 1, 20.0)]),
+        series: Poly1::from_terms(&[(20, 1e305)], &0.0),
+    };
+    let steep_report = validate_separatrix(&steep).unwrap();
+    assert!(steep_report.t_star.is_finite() && steep_report.t_star > 0.0);
+    assert!(steep_report.passed);
+
+    // Tiny epsilon where epsilon^2 underflows to 0.0 must still validate cleanly with hypot().
+    let tiny = SeparatrixInput {
+        epsilon: 1e-200,
+        direction: 1,
+        stable: false,
+        vf_p: Poly2::from_terms(vec![(1, 0, 1.0)]),
+        vf_q: Poly2::from_terms(vec![(0, 1, -1.0)]),
+        series: Poly1::zero(),
+    };
+    let tiny_report = validate_separatrix(&tiny).unwrap();
+    assert!(tiny_report.t_star.is_finite() && tiny_report.t_star > 0.0);
+    assert!(tiny_report.passed);
+}
+
+#[test]
+fn ipc_parsers_reject_huge_counts_and_degrees_without_oom() {
+    // Huge term count must fail cleanly during parsing, never OOM.
+    let lyp_huge_count = "0\n3\n1e-10\n999999999999\n";
+    assert!(matches!(
+        parse_lyapunov_input(lyp_huge_count),
+        Err(AnalysisError::Parse(_))
+    ));
+    let sep_huge_count = "0.1\n1\n0\n999999999999\n";
+    assert!(matches!(
+        parse_separatrice_input(sep_huge_count),
+        Err(AnalysisError::Parse(_))
+    ));
+
+    // Huge polynomial degree must be rejected by both parsers.
+    let lyp_huge_deg = "0\n3\n1e-10\n1\n1000000000 0 1 0\n";
+    assert!(matches!(
+        parse_lyapunov_input(lyp_huge_deg),
+        Err(AnalysisError::InvalidInput(_))
+    ));
+    let sep_huge_deg = "0.1\n1\n0\n1\n1000000000 0 1\n0\n0\n";
+    assert!(matches!(
+        parse_separatrice_input(sep_huge_deg),
+        Err(AnalysisError::InvalidInput(_))
     ));
 }

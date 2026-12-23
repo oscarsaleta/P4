@@ -12,7 +12,9 @@ pub enum PolyError {
     InvalidPrecision(usize),
 
     /// A monomial's total degree did not match the homogeneous polynomial degree.
-    #[error("monomial degree ({deg_z}, {deg_w}) has total degree {} != expected {expected}", deg_z + deg_w)]
+    #[error(
+        "monomial degree ({deg_z}, {deg_w}) does not match expected homogeneous degree {expected}"
+    )]
     HomogeneousDegreeMismatch {
         deg_z: usize,
         deg_w: usize,

@@ -11,8 +11,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-dashu-float.workspace = true
-dashu-int.workspace = true
-dashu-ratio.workspace = true
 p4-poly.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+dashu-ratio.workspace = true
