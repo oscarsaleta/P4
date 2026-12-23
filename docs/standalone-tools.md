@@ -100,6 +100,21 @@ Build-time C++ utility extracting Maple code blocks from literate `.tex` files i
 
 ---
 
+## 4. Pure-Rust Drop-in Replacements (`crates/p4-tools/`)
+
+Pure-Rust, `#![forbid(unsafe_code)]` replacements built with `cargo build --release -p p4-tools` (zero C/GMP/MPFR dependencies; arbitrary precision backed by `dashu-float`):
+
+- **`lyapunov` / `lyapunov_mpf`:**
+  - Uses an **$O(k^2)$ dynamic-programming** recurrence in `crates/p4-analysis/src/lyapunov.rs`, completely eliminating `sumtables/` / `sum_tables/` disk files and the $2^{2k-1}$ composition blow-up.
+  - Accepts legacy syntax `<inputfile> <outputfile> [MAPLE [WINDOWS|LINUX [sumtablepath]]]` (plus optional `--digits <N>` on `lyapunov_mpf`).
+  - `lyapunov_mpf` carries precision on every `MpFloat` value (no global state, no 200-bit overwrite) and prints full decimal scientific notation (no `f64` subnormal underflow to `0.000000e+00`).
+  - Clean exit codes: `0` = ok, `2` = usage/CLI error, `3` = I/O or parse error, `4` = numerical/non-finite error.
+- **`separatrice`:**
+  - Uses Horner polynomial evaluation, strict bracket/bisection iteration caps, explicit finiteness checks, and zero-vector-field detection (`crates/p4-analysis/src/separatrice.rs`).
+  - Preserves Maple's pass/fail codes while fixing the legacy error collision: `0` = fail, `1` = pass, `2` = error (missing args, I/O/parse error, non-convergent search, `NaN`/Inf, or zero VF).
+
+---
+
 ## Related Docs
 - [`docs/file-formats-and-ipc.md`](file-formats-and-ipc.md) — exact `P4LYP_*.INP/.OUT` and `P4SEP_*.TMP` schemas.
 - [`docs/symbolic-maple.md`](symbolic-maple.md) — Maple callers (`weakfocus.mpl`, `type.mpl`).

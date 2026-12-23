@@ -47,7 +47,7 @@
 
 ## 4. Canonical Mathematical Benchmark Suite (Golden Tests)
 
-Because P4 currently has **no automated test suite**, every solver, chart, parser, or rewrite change should be validated against this benchmark suite:
+`cargo test --workspace` now executes the initial golden benchmarks for the Rust core (`crates/p4-analysis/tests/golden_math.rs` and `crates/p4-tools/tests/cli_ipc.rs`), covering categories 2–3 (Bautin quadratic orders 1–3 & all 4 center strata, cubic $V_1\dots V_5$, subnormal multiprecision) and separatrix tangency validation. Every solver, chart, parser, or rewrite change should be validated against this benchmark suite:
 
 | # | Category | Canonical System(s) | What to Assert |
 |---|---|---|---|

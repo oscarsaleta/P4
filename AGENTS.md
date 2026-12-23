@@ -10,6 +10,9 @@ P4 (**v8.0.1-beta**, LGPLv3+) is a legacy (1996–2018) hybrid **C++/Qt5 + Maple
 
 | Path | Role | Status / Notes |
 |---|---|---|
+| `crates/p4-poly/` | Pure-Rust polynomial, scalar (`f64`, `RBig`, `MpFloat`), and complex primitives | `#![forbid(unsafe_code)]`; Horner & `HomPoly2` |
+| `crates/p4-analysis/` | Pure-Rust $O(k^2)$ DP Lyapunov solver & bounded `separatrice` validator | IPC parsers + golden math tests |
+| `crates/p4-tools/` | Drop-in Rust CLIs (`lyapunov`, `lyapunov_mpf`, `separatrice`) | Pure Rust (`dashu`), zero `sumtables/` |
 | `src-gui/p4/` | Main Qt5 GUI, rendering, export, and C++ numerical/chart core | **Canonical** source built by `P4.pro` |
 | `src-gui/lyapunov/` | Double-precision weak-focus Lyapunov constant CLI | **Canonical**; reads `sumtables/` |
 | `src-gui/lyapunov_mpf/` | GMP/MPFR multiprecision Lyapunov constant CLI | **Canonical**; reads `sum_tables/` |
@@ -47,7 +50,7 @@ Read **only** the docs relevant to your task before editing code:
 1. **Maple `.m` fragility:** `src-mpl/*.tex` are the real sources; `p4.m` and `p4gcf.m` are raw Maple 2015 kernel DAG binaries (`M7R0`) that fail across Maple versions. Always keep `.tex`, `.mpl`, and `.m` consistent (note `src-mpl.pro` omits `separatingcurves.tex`).
 2. **Global state & unsafe ownership:** Integration/rendering loops depend on `gVFResults`, `gThisVF`, `gP4app`, `gP4startDlg`, `gVFResults.K_`, and 19 `MATHFUNC` function pointers. Linked lists use recursive destructors and shared dummy pointers (`notadummy`) with live double-free bugs.
 3. **`sumtables` vs `sum_tables` mismatch:** `lyapunov` reads `$P4_DIR/sumtables/`, while `lyapunov_mpf` reads `$P4_DIR/sum_tables/`. `P4.pro` only creates `sumtables/`, so `lyapunov_mpf` fails unless symlinked.
-4. **No automated test suite exists yet:** Any mathematical, solver, chart, or parser change must be validated against the canonical ODE benchmarks in [`docs/engineering-standards.md`](docs/engineering-standards.md).
+4. **Legacy C++/Qt5 lacks automated tests:** `cargo test --workspace` now covers the Rust core (`p4-poly`, `p4-analysis`, `p4-tools`) with golden mathematical benchmarks and CLI IPC tests; C++/Maple changes still require manual validation against [`docs/engineering-standards.md`](docs/engineering-standards.md).
 
 ---
 

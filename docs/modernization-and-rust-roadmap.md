@@ -23,19 +23,19 @@ flowchart LR
 
 ### Phase 0 — Stabilize & Establish Ground Truth
 - **[x]** Delete drifted `QtCreator/` duplicate (after keeping the fixed Windows `$$PWD/../../mpir` paths), remove committed ELF binaries, dead `tables.hpp`, and obsolete `.travis.yml`.
-- Build a **headless golden mathematical test suite** (canonical ODEs in [`docs/engineering-standards.md`](engineering-standards.md)) against known exact analytical results (eigenvalues, Lyapunov constants $V_1\dots V_5$, blow-up indices, limit cycle radii/stability).
+- **[x]** Build an initial **headless golden mathematical test suite** (`cargo test --workspace` in `crates/p4-analysis/tests/golden_math.rs` and `crates/p4-tools/tests/cli_ipc.rs`) covering exact Lyapunov composition cross-checks, Bautin quadratic weak foci ($V_1\dots V_3$) and 4 center strata, cubic $V_1\dots V_5$, subnormal multiprecision, and separatrix tangency edge cases. Expand as `p4-ode`/`p4-roots` land.
 - Fix P0 silent-wrong-math and crash bugs if keeping the C++ code alive during migration (especially `lyapunov_mpf` precision overwrite/UAF, `part_lyapunov_coeff` NUL termination, `plot_sep_blow_up` `t += h`, `eval_r/U1_vec_field` `.back()`).
 
 ### Phase 1 — Native macOS (Apple Silicon), Qt 6 & CI
 - Replace qmake + `compile_install_p4` with a single `CMakeLists.txt`.
 - Port `src-gui/p4/` to Qt 6 + C++17 (checklist in [`docs/build-and-macos-porting.md`](build-and-macos-porting.md)).
 - Ship a proper Retina-aware `P4.app` bundle (fixing GitHub `#7`, `#75`, `#76`).
-- Replace `.travis.yml` with **GitHub Actions** (macOS ARM64, Linux, Windows + ASan/UBSan).
+- **[x]** Add **GitHub Actions** CI (`.github/workflows/ci.yml`) for the Rust workspace across Ubuntu, macOS, and Windows (`rustfmt`, `clippy -D warnings`, `cargo test`); expand with C++/Qt 6 + ASan/UBSan during Phase 1.
 
 ### Phase 2 — Extract & Rewrite Core in Rust (`p4-core`)
 Deliver incremental value by replacing the worst subsystems **drop-in** first:
-1. **`lyapunov` + `lyapunov_mpf` → Rust (`p4-analysis`)**: Eliminate $2^{2k-1}$ `sumtables` explosion with **$O(k^2)$ dynamic programming** over generic scalar `T` (`f64`, `rug::Float`, exact `Complex<Rational>`). Instant 100×–10,000× speedup on high-order weak foci, zero temp-file leaks, zero UAFs.
-2. **`separatrice` → Rust (`p4-analysis`)**: Clean 100-line tangency validator with explicit error codes, `NaN`/zero-magnitude guards, and bounded bisection.
+1. **[x] `lyapunov` + `lyapunov_mpf` → Rust (`p4-poly`, `p4-analysis`, `p4-tools`)**: Eliminated $2^{2k-1}$ `sumtables` explosion with **$O(k^2)$ dynamic programming** over generic scalar `T` (`f64`, pure-Rust `MpFloat` via `dashu-float`, exact `dashu_ratio::RBig`). Zero native C library dependencies, zero temp-file leaks, zero UAFs, zero subnormal underflow.
+2. **[x] `separatrice` → Rust (`p4-analysis`, `p4-tools`)**: Clean tangency validator with Horner evaluation, explicit error codes (`0`=fail, `1`=pass, `2`=error), `NaN`/zero-magnitude guards, and bounded bracket/bisection.
 3. **`p4gcf.m` + `plots[implicitplot]` → Rust (`p4-curves`)**: Native adaptive quadtree + Marching Squares + exact-gradient Newton projection for GCFs, separating curves, arbitrary curves, and isoclines. Eliminates Maple round-trips for plotting!
 4. **`math_*` → Rust (`p4-ode`)**: Type-safe charts, `DOP853`/`Vern8` with dense output + event detection, Brent limit-cycle root-finding + Floquet stability, `rayon` parallelism. Bridge to Qt 6 temporarily via `cxx` or clean JSON/binary IPC.
 
@@ -55,7 +55,7 @@ Keep `#![forbid(unsafe_code)]` across all math crates and **zero global mutable 
 
 | Crate | Replaces | Key Design & Performance Choices |
 |---|---|---|
-| `p4-poly` | `term1/2/3`, `math_polynom`, `gcd.mpl`, `num_coeff.mpl`, Maple parser | Contiguous flat monomial/dense coefficient arrays generic over scalar `T` (`f64`, `rug::Float`, `rug::Rational`); nested **2D Horner evaluation** (zero `pow()`, 10–30× faster than linked lists); SIMD fused `(P, Q)` evaluation; subresultant/modular bivariate GCD + square-free factorization; small polynomial/parameter expression parser |
+| `p4-poly` | `term1/2/3`, `math_polynom`, `gcd.mpl`, `num_coeff.mpl`, Maple parser | Contiguous flat monomial/dense coefficient arrays generic over scalar `T` (`f64`, pure-Rust `dashu-float` `MpFloat`, `dashu-ratio` `RBig`); nested **2D Horner evaluation** (zero `pow()`, 10–30× faster than linked lists); SIMD fused `(P, Q)` evaluation; subresultant/modular bivariate GCD + square-free factorization; small polynomial/parameter expression parser |
 | `p4-roots` | `realroot.mpl` (`solve`, `fsolve`, `allvalues`) | **Univariate:** Sturm / Vincent–Collins–Akritas real root isolation ($\mathbb{Q}[x]$) + Aberth–Ehrlich & Newton/MPFR polishing. **Bivariate:** exact resultant $\operatorname{Res}_y(P,Q)$ / RUR + back-substitution certification, and interval Newton / Krawczyk subdivision for numeric mode (vastly faster than Maple `allvalues`) |
 | `p4-analysis` | `type.mpl`, `weakfocus.mpl`, `blowup.mpl`, `infinity.mpl`, `lyapunov*`, `separatrice` | $2\times 2$ exact/high-precision eigen-decomposition & normal forms; formal power series jets for hyperbolic/center manifolds; integrated tangency validator; **$O(k^2)$ DP** integrating-factor Lyapunov solver; $O(N \log N)$ monotone-chain Newton polygon + quasihomogeneous blow-up tree; Poincaré & PL $(p,q)$ chart transformations |
 | `p4-ode` | `math_charts`, `math_numerics`, `math_orbits`, `math_separatrice`, `math_desep`, `math_limitcycles`, `math_regions` | Type-safe `enum SpherePoint { Poincare(Vec3), PlFinite(Vec2), PlCylinder { r: f64, theta: f64 } }` + `trait Compactification`; `const`-tableau **DOP853 / Vern8** with FSAL, dense output, and NaN/Inf exit; **exact event detection** via Brent root-finding (switching manifolds + **Filippov sliding/crossing classification** via $\nabla h_k \cdot f_i$); Brent fixed-point limit-cycle finder on $g(s)=P(s)-s$ + Floquet multiplier $\mu = P'(s^*)$ stability + backward integration for repelling cycles; `rayon` parallelism |
