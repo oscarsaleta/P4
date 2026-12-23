@@ -1,0 +1,14 @@
+[package]
+name = "p4-tools"
+description = "Drop-in pure-Rust CLI replacements for P4 lyapunov, lyapunov_mpf, and separatrice"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+p4-analysis.workspace = true

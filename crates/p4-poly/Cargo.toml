@@ -1,0 +1,18 @@
+[package]
+name = "p4-poly"
+description = "Polynomial, scalar, and complex arithmetic primitives for P4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dashu-base.workspace = true
+dashu-float.workspace = true
+dashu-int.workspace = true
+dashu-ratio.workspace = true
+thiserror.workspace = true

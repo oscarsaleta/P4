@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/p4-poly",
+    "crates/p4-analysis",
+    "crates/p4-tools",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "LGPL-3.0-or-later"
+repository = "https://github.com/oscarsaleta/P4"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+dashu-base = "0.6"
+dashu-int = "0.6"
+dashu-ratio = "0.6"
+dashu-float = "0.6"
+thiserror = "2"
+p4-poly = { path = "crates/p4-poly" }
+p4-analysis = { path = "crates/p4-analysis" }

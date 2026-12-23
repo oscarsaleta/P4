@@ -1,0 +1,18 @@
+[package]
+name = "p4-analysis"
+description = "Lyapunov constant and separatrix tangency analysis for P4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+p4-poly.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+dashu-ratio.workspace = true

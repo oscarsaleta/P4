@@ -1,0 +1,18 @@
+# Rust
+/target
+
+# C++ / Qt build & install outputs
+build/
+p4/
+*.o
+*.moc
+moc_*.cpp
+*.pro.user
+*.pro.user.*
+
+# OS / editor / temporary files
+.DS_Store
+*.swp
+*.swo
+*.tmp
+*~
