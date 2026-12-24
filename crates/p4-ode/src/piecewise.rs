@@ -1,0 +1,240 @@
+//! Piecewise polynomial region lookup, exact crossing detection via Brent
+//! root-finding, and Filippov sliding/crossing/escaping classification.
+//!
+//! Eliminates the legacy `.back()` bug (`math_charts.cpp`), inverted PL tag check
+//! (`math_regions.cpp`), sign-check bug (`math_regions.cpp:554`), and crude
+//! `branchhmi` step-halving (issue `#47`).
+
+use p4_poly::{Poly2, Vf2};
+
+use crate::integrator::brent_root;
+use crate::OdeError;
+
+/// Filippov classification of a switching manifold boundary point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FilippovMode {
+    /// Both vector fields point in the same direction across `h_k = 0` (transversal crossing).
+    Crossing,
+    /// Both vector fields point toward `h_k = 0` (attracting sliding region).
+    Sliding,
+    /// Both vector fields point away from `h_k = 0` (repelling escaping region).
+    Escaping,
+    /// At least one Lie derivative vanishes (tangency / fold point).
+    Tangent,
+}
+
+/// Exact crossing event detected along an integration step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CrossingEvent {
+    pub curve_index: usize,
+    pub point: [f64; 2],
+    pub from_region: usize,
+    pub to_region: usize,
+    pub mode: FilippovMode,
+    /// Fraction `s ∈ [0, 1]` along the step segment where crossing occurred.
+    pub alpha: f64,
+}
+
+/// A piecewise vector field system partitioned by separating curves `h_k(x, y) = 0`.
+#[derive(Clone, Debug)]
+pub struct PiecewiseSystem {
+    /// Vector fields per piece (original and reduced + GCF factor).
+    pub vector_fields: Vec<Vf2<f64>>,
+    pub reduced_fields: Vec<Vf2<f64>>,
+    pub gcf_factors: Vec<Poly2<f64>>,
+    /// Separating curves `h_k(x, y) = 0`.
+    pub separating_curves: Vec<Poly2<f64>>,
+    /// Region mapping: `(vf_index, signs)` where `signs[k] ∈ {-1, 1}`.
+    pub vf_regions: Vec<(usize, Vec<i8>)>,
+}
+
+impl PiecewiseSystem {
+    /// Convenience constructor for a single smooth polynomial vector field.
+    pub fn single(orig: Vf2<f64>, reduced: Vf2<f64>, gcf: Poly2<f64>) -> Self {
+        Self {
+            vector_fields: vec![orig],
+            reduced_fields: vec![reduced],
+            gcf_factors: vec![gcf],
+            separating_curves: Vec::new(),
+            vf_regions: Vec::new(),
+        }
+    }
+
+    /// Evaluate sign vector `s_k ∈ {-1, 0, +1}` of all separating curves at `(x, y)`.
+    pub fn sign_vector(&self, x: f64, y: f64, tol: f64) -> Vec<i8> {
+        self.separating_curves
+            .iter()
+            .map(|c| {
+                let v = c.eval(&x, &y);
+                if v > tol {
+                    1
+                } else if v < -tol {
+                    -1
+                } else {
+                    0
+                }
+            })
+            .collect()
+    }
+
+    /// Determine the active VF index `K` at `(x, y)` (fixes `math_charts.cpp` `.back()` bug!).
+    pub fn vf_index_at(&self, x: f64, y: f64) -> usize {
+        if self.vector_fields.len() <= 1 || self.separating_curves.is_empty() {
+            return 0;
+        }
+        let signs = self.sign_vector(x, y, 1e-12);
+        for (vf_idx, reg_signs) in &self.vf_regions {
+            if reg_signs.len() == signs.len()
+                && reg_signs
+                    .iter()
+                    .zip(&signs)
+                    .all(|(r, s)| *s == 0 || *r == *s)
+            {
+                return (*vf_idx).min(self.vector_fields.len() - 1);
+            }
+        }
+        0
+    }
+
+    /// Check whether two points lie in the same open region (fixing `math_regions.cpp:554`).
+    pub fn in_same_region(&self, p1: [f64; 2], p2: [f64; 2], tol: f64) -> bool {
+        if self.separating_curves.is_empty() {
+            return true;
+        }
+        let s1 = self.sign_vector(p1[0], p1[1], tol);
+        let s2 = self.sign_vector(p2[0], p2[1], tol);
+        s1.iter().zip(&s2).all(|(a, b)| *a != 0 && *a == *b)
+    }
+
+    /// Evaluate the active vector field at `(x, y)` in `R2`, optionally using reduced VF.
+    pub fn eval_r2(&self, x: f64, y: f64, vf_idx: usize, use_original: bool) -> [f64; 2] {
+        let idx = vf_idx.min(self.vector_fields.len() - 1);
+        let vf = if use_original {
+            &self.vector_fields[idx]
+        } else {
+            &self.reduced_fields[idx]
+        };
+        [vf.p.eval(&x, &y), vf.q.eval(&x, &y)]
+    }
+
+    /// Evaluate GCF at `(x, y)` for piece `vf_idx`.
+    pub fn eval_gcf(&self, x: f64, y: f64, vf_idx: usize) -> f64 {
+        let idx = vf_idx.min(self.gcf_factors.len() - 1);
+        self.gcf_factors[idx].eval(&x, &y)
+    }
+
+    /// Classify Filippov dynamics on separating curve `curve_index` at boundary point `pt`
+    /// between `vf_neg` (side `h < 0`) and `vf_pos` (side `h > 0`).
+    pub fn classify_filippov(
+        &self,
+        curve_index: usize,
+        pt: [f64; 2],
+        vf_pos: usize,
+        vf_neg: usize,
+        use_original: bool,
+        tol: f64,
+    ) -> FilippovMode {
+        let Some(curve) = self.separating_curves.get(curve_index) else {
+            return FilippovMode::Crossing;
+        };
+        let gx = curve.partial_x().eval(&pt[0], &pt[1]);
+        let gy = curve.partial_y().eval(&pt[0], &pt[1]);
+        let fp = self.eval_r2(pt[0], pt[1], vf_pos, use_original);
+        let fn_ = self.eval_r2(pt[0], pt[1], vf_neg, use_original);
+        let l_pos = gx * fp[0] + gy * fp[1];
+        let l_neg = gx * fn_[0] + gy * fn_[1];
+        classify_lie_derivatives(l_pos, l_neg, tol)
+    }
+
+    /// Detect the earliest crossing of any separating curve along the segment `p0 -> p1`
+    /// using bounded Brent root-finding.
+    pub fn detect_crossing(
+        &self,
+        p0: [f64; 2],
+        p1: [f64; 2],
+        from_region: usize,
+        use_original: bool,
+        tol: f64,
+    ) -> Result<Option<CrossingEvent>, OdeError> {
+        if self.separating_curves.is_empty() {
+            return Ok(None);
+        }
+        let mut earliest: Option<(f64, usize, [f64; 2], f64, f64)> = None;
+        for (idx, curve) in self.separating_curves.iter().enumerate() {
+            let v0 = curve.eval(&p0[0], &p0[1]);
+            let v1 = curve.eval(&p1[0], &p1[1]);
+            if !v0.is_finite() || !v1.is_finite() {
+                continue;
+            }
+            if v0 * v1 < 0.0 {
+                let g = |s: f64| {
+                    let x = p0[0] + s * (p1[0] - p0[0]);
+                    let y = p0[1] + s * (p1[1] - p0[1]);
+                    curve.eval(&x, &y)
+                };
+                let alpha = brent_root(&g, 0.0, 1.0, tol.max(1e-12), 64)?;
+                let pt = [
+                    p0[0] + alpha * (p1[0] - p0[0]),
+                    p0[1] + alpha * (p1[1] - p0[1]),
+                ];
+                let replace = match earliest {
+                    None => true,
+                    Some((best_a, _, _, _, _)) => alpha < best_a,
+                };
+                if replace {
+                    earliest = Some((alpha, idx, pt, v0, v1));
+                }
+            } else if v1.abs() <= tol && v0.abs() > tol {
+                let replace = match earliest {
+                    None => true,
+                    Some((best_a, _, _, _, _)) => 1.0 < best_a,
+                };
+                if replace {
+                    earliest = Some((1.0, idx, p1, v0, v1));
+                }
+            }
+        }
+        let Some((alpha, curve_index, pt, v0, _)) = earliest else {
+            return Ok(None);
+        };
+        let eps = 1e-7;
+        let dx = p1[0] - p0[0];
+        let dy = p1[1] - p0[1];
+        let len = dx.hypot(dy).max(1e-12);
+        let nx = dx / len;
+        let ny = dy / len;
+        let side_after = [pt[0] + eps * nx, pt[1] + eps * ny];
+        let side_before = [pt[0] - eps * nx, pt[1] - eps * ny];
+        let to_region = self.vf_index_at(side_after[0], side_after[1]);
+        let (vf_pos, vf_neg) = if v0 > 0.0 {
+            (self.vf_index_at(side_before[0], side_before[1]), to_region)
+        } else {
+            (to_region, self.vf_index_at(side_before[0], side_before[1]))
+        };
+        let mode = self.classify_filippov(curve_index, pt, vf_pos, vf_neg, use_original, tol);
+        Ok(Some(CrossingEvent {
+            curve_index,
+            point: pt,
+            from_region,
+            to_region,
+            mode,
+            alpha,
+        }))
+    }
+}
+
+/// Classify Filippov mode from Lie derivatives `L_{f+} h` (side `h > 0`) and `L_{f-} h` (side `h < 0`).
+pub fn classify_lie_derivatives(l_pos: f64, l_neg: f64, tol: f64) -> FilippovMode {
+    if l_pos.abs() <= tol || l_neg.abs() <= tol {
+        return FilippovMode::Tangent;
+    }
+    if l_pos * l_neg > 0.0 {
+        FilippovMode::Crossing
+    } else if l_pos < 0.0 && l_neg > 0.0 {
+        // f+ points toward h=0 (down) and f- points toward h=0 (up)
+        FilippovMode::Sliding
+    } else {
+        // f+ points away (up) and f- points away (down)
+        FilippovMode::Escaping
+    }
+}

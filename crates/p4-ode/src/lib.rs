@@ -1,0 +1,28 @@
+#![forbid(unsafe_code)]
+
+//! Type-safe compactification charts, Fehlberg RK7(8) integrator, orbits,
+//! separatrices, Brent/Floquet limit cycles, and Filippov piecewise crossings.
+
+pub mod charts;
+pub mod error;
+pub mod integrator;
+pub mod limit_cycles;
+pub mod orbits;
+pub mod piecewise;
+pub mod separatrices;
+
+pub use charts::{
+    annulus_to_plsphere, chart_to_psphere, chart_to_sphere, plsphere_to_annulus, plsphere_to_r2,
+    project_to_view, psphere_to_chart, psphere_to_r2, psphere_to_ucircle, r2_to_plsphere,
+    r2_to_psphere, r2_to_sphere, select_poincare_chart, sphere_to_r2, ucircle_to_psphere,
+    Compactification, SpherePoint, ViewMode,
+};
+pub use error::OdeError;
+pub use integrator::{brent_root, rk78_step, IntParams};
+pub use limit_cycles::{find_limit_cycles, CycleStability, LimitCycle, LimitCycleConfig};
+pub use orbits::{integrate_orbit, CompiledSystem, Orbit, OrbitPoint, StopReason};
+pub use piecewise::{classify_lie_derivatives, CrossingEvent, FilippovMode, PiecewiseSystem};
+pub use separatrices::{
+    continue_separatrix, find_exit_parameter, plot_all_separatrices, plot_singularity_separatrices,
+    SeparatrixTrace,
+};

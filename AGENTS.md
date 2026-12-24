@@ -14,6 +14,7 @@ P4 (**v8.0.1-beta**, LGPLv3+) is a legacy (1996–2018) hybrid **C++/Qt5 + Maple
 | `crates/p4-roots/` | Pure-Rust univariate Sturm/Aberth–Ehrlich and bivariate Sylvester resultant real root solvers | `#![forbid(unsafe_code)]`; replaces `realroot.mpl` |
 | `crates/p4-analysis/` | Pure-Rust Lyapunov DP solver, `separatrice` validator, finite/infinite singularity classification, Newton-polygon blow-up, and single-VF study | `#![forbid(unsafe_code)]`; replaces `type`/`weakfocus`/`blowup`/`infinity` |
 | `crates/p4-curves/` | Pure-Rust adaptive quadtree + Marching Squares + Newton implicit curve tracer | `#![forbid(unsafe_code)]`; replaces `p4gcf.m` & `plots[implicitplot]` |
+| `crates/p4-ode/` | Pure-Rust typed compactification charts, RK7(8) integrator, orbits, separatrices, Brent/Floquet limit cycles, and Filippov crossings | `#![forbid(unsafe_code)]`; replaces `math_*.cpp` |
 | `crates/p4-tools/` | Drop-in Rust CLIs (`lyapunov`, `lyapunov_mpf`, `separatrice`) | Pure Rust (`dashu`), zero `sumtables/` |
 | `src-gui/p4/` | Main Qt5 GUI, rendering, export, and C++ numerical/chart core | **Canonical** source built by `P4.pro` |
 | `src-gui/lyapunov/` | Double-precision weak-focus Lyapunov constant CLI | **Canonical**; reads `sumtables/` |

@@ -5,6 +5,7 @@ members = [
     "crates/p4-roots",
     "crates/p4-analysis",
     "crates/p4-curves",
+    "crates/p4-ode",
     "crates/p4-tools",
 ]
 
