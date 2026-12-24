@@ -1,6 +1,8 @@
-# Standalone C++ Numerical Tools (`lyapunov`, `lyapunov_mpf`, `separatrice`, `mplstrip`)
+# Standalone Numerical & CLI Tools (`p4-tools` + Archived Legacy C++ Tools)
 
-> **Read this when:** building, debugging, fixing, or replacing any of the standalone CLI executables invoked by Maple or the build pipeline.
+> **Status note:** Sections 1–3 archive the removed pre-9.0 C++ tools (`src-gui/lyapunov*`, `src-gui/separatrice/`, `src-mpl/mplstrip/`) for historical reference. **Section 4** documents the active pure-Rust CLIs in `crates/p4-tools/` (`p4`, `lyapunov`, `lyapunov_mpf`, `separatrice`).
+
+> **Read this when:** using the native `p4` / `lyapunov` / `lyapunov_mpf` / `separatrice` CLIs or comparing v9.0.0 behavior against the archived legacy tools.
 
 ---
 
@@ -100,10 +102,14 @@ Build-time C++ utility extracting Maple code blocks from literate `.tex` files i
 
 ---
 
-## 4. Pure-Rust Drop-in Replacements (`crates/p4-tools/`)
+## 4. Pure-Rust CLIs (`crates/p4-tools/`)
 
-Pure-Rust, `#![forbid(unsafe_code)]` replacements built with `cargo build --release -p p4-tools` (zero C/GMP/MPFR dependencies; arbitrary precision backed by `dashu-float`):
+Pure-Rust, `#![forbid(unsafe_code)]` binaries built with `cargo build --release -p p4-tools` (zero C/GMP/MPFR dependencies; arbitrary precision backed by `dashu-float`):
 
+- **`p4`** (`crates/p4-tools/src/bin/p4.rs`):
+  - `p4 study <file.json|.inp> [-o <result.json>]` — run a qualitative study on a JSON project or legacy P4/P5 `.inp` file and emit serialized `StudyResult` JSON (stdout if `-o` is omitted).
+  - `p4 convert <file.inp> -o <project.json>` — convert a legacy P4/P5 `.inp` file to versioned JSON (`format_version: 1`).
+  - Exit codes: `0` = ok, `2` = usage error, `3` = I/O error, `4` = parse/study/serialization error.
 - **`lyapunov` / `lyapunov_mpf`:**
   - Uses an **$O(k^2)$ dynamic-programming** recurrence in `crates/p4-analysis/src/lyapunov.rs`, completely eliminating `sumtables/` / `sum_tables/` disk files and the $2^{2k-1}$ composition blow-up.
   - Accepts legacy syntax `<inputfile> <outputfile> [MAPLE [WINDOWS|LINUX [sumtablepath]]]` (plus optional `--digits <N>` on `lyapunov_mpf`).
@@ -116,6 +122,7 @@ Pure-Rust, `#![forbid(unsafe_code)]` replacements built with `cargo build --rele
 ---
 
 ## Related Docs
-- [`docs/file-formats-and-ipc.md`](file-formats-and-ipc.md) — exact `P4LYP_*.INP/.OUT` and `P4SEP_*.TMP` schemas.
-- [`docs/symbolic-maple.md`](symbolic-maple.md) — Maple callers (`weakfocus.mpl`, `type.mpl`).
-- [`docs/modernization-and-rust-roadmap.md`](modernization-and-rust-roadmap.md) — replacing all three helpers with safe $O(k^2)$ Rust code.
+- [`docs/file-formats-and-ipc.md`](file-formats-and-ipc.md) — JSON project schema and `P4LYP_*.INP/.OUT` / `P4SEP_*.TMP` formats.
+- [`docs/development.md`](development.md) — building and running `p4-tools` CLIs.
+- [`docs/symbolic-maple.md`](symbolic-maple.md) — *(archived)* legacy Maple callers (`weakfocus.mpl`, `type.mpl`).
+- [`docs/modernization-and-rust-roadmap.md`](modernization-and-rust-roadmap.md) — completed pure-Rust rewrite summary.

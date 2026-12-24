@@ -16,7 +16,7 @@ Transform P4 from a 1996-era Qt 5 + Maple desktop monolith into a **fast, memory
 2. **Pure-Rust `dashu` multiprecision (no C/FFI math deps):** Use `dashu-int`, `dashu-ratio` (`RBig`), and `dashu-float` (`MpFloat`) rather than `rug`/GMP/MPFR for effortless builds on macOS Apple Silicon, Linux, Windows, and potential WebAssembly.
 3. **Rust-core-first priority (legacy Qt 5 GUI deferred):** Do **not** prioritize porting `src-gui/p4/` to CMake/Qt 6 ahead of `p4-core` unless the user explicitly requests it. Building the Maple-free core first avoids throwaway UI work before the engine exists.
 4. **Golden tests & CI mandatory:** Every new math module adds analytical/exact (`RBig` / `MpFloat` / `f64`) regression tests under `cargo test --workspace` and stays green in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
-5. **UI decision deferred until `p4-core` is functional:** Final frontend options remain a pure-Rust native GUI (`egui` / `iced` / `slint` + `wgpu`), Tauri + Web/WebGPU, or a Qt 6 bridge consuming `.tab`/`.res` via `p4-io` or `cxx`.
+5. **UI decision (resolved in v9.0.0):** Shipped as a static **Svelte 5 + TypeScript + WebAssembly** web app / offline PWA (`web/`) running in a Web Worker, plus a thin **Tauri v2** desktop wrapper (`src-tauri/`) around `web/dist`.
 
 ---
 
@@ -26,9 +26,10 @@ Transform P4 from a 1996-era Qt 5 + Maple desktop monolith into a **fast, memory
 flowchart LR
     P0["Phase 0 [done]<br/>Repo Hygiene & CI<br/>(Remove QtCreator + Rust CI)"]
     P1["Phase 1 [done]<br/>Rust p4-core Bootstrap<br/>(p4-poly, lyapunov, separatrice)"]
-    P2["Phase 2 [next]<br/>Maple-Free Symbolic & Curves<br/>(GCD, p4-roots, blow-up, p4-curves)"]
-    P3["Phase 3<br/>ODE Core & Modern UI<br/>(p4-ode, p4-export, GUI)"]
-    P0 --> P1 --> P2 --> P3
+    P2["Phase 2 [done]<br/>Maple-Free Symbolic & Curves<br/>(GCD, p4-roots, blow-up, p4-curves)"]
+    P3["Phase 3 [done]<br/>ODE Core & Web/Desktop UI<br/>(p4-ode, p4-wasm, web, src-tauri)"]
+    P4["Post-v9.0 [planned]<br/>Next Steps Plan<br/>(p4-export, DOP853, Filippov)"]
+    P0 --> P1 --> P2 --> P3 --> P4
 ```
 
 ### Phase 0 — Repo Hygiene & CI *(Done)*
@@ -40,7 +41,7 @@ flowchart LR
 - **[x] `separatrice` (`p4-analysis`, `p4-tools`)**: Clean tangency validator with Horner evaluation, explicit error codes (`0`=fail, `1`=pass, `2`=error), `NaN`/zero-magnitude guards, and bounded bracket/bisection.
 - **[x]** Build an initial **headless golden mathematical test suite** (`cargo test --workspace` in `crates/p4-analysis/tests/golden_math.rs` and `crates/p4-tools/tests/cli_ipc.rs`) covering exact Lyapunov composition cross-checks, Bautin quadratic weak foci ($V_1\dots V_3$) and 4 center strata, cubic $V_1\dots V_5$, subnormal multiprecision, and separatrix tangency edge cases.
 
-### Phase 2 — Maple-Free Symbolic & Curve Engine *(Next Priority)*
+### Phase 2 — Maple-Free Symbolic & Curve Engine *(Done)*
 Ordered backlog to replace `p4.m` and `p4gcf.m` completely in pure Rust:
 1. **[x] Extend `p4-poly`:** Equation/parameter expression parser, bivariate $\gcd(P,Q)$ over $\mathbb{Q}[x,y]$ & square-free factorization (`gcd.mpl`), Sylvester resultant, Hamiltonian divergence check, and Poincaré / PL $(p,q)$ chart substitutions & `PolyBundle`.
 2. **[x] Build `p4-roots`:** Univariate Sturm real root isolation + Aberth–Ehrlich / Newton / `MpFloat` polishing; bivariate Sylvester resultant $\operatorname{Res}_y(P,Q)$ with generic shear and 2D Newton polish (`realroot.mpl`).
@@ -48,50 +49,51 @@ Ordered backlog to replace `p4.m` and `p4gcf.m` completely in pure Rust:
 4. **[x] Build `p4-curves`:** Native adaptive quadtree + Marching Squares + exact-gradient Newton projection for GCFs, separating curves, arbitrary curves, and isoclines (`p4gcf.m`, `separatingcurves.mpl`, eliminating `plots[implicitplot]`).
 5. **[x] Build `p4-engine`:** Versioned JSON project format, legacy P4/P5 `.inp` importer (handling missing-space region lines), built-in examples, WASM-safe `Session`, and unified `p4` CLI (`study` / `convert`).
 
-### Phase 3 — ODE Core & Modern UI
+### Phase 3 — ODE Core & Modern UI *(Done — Core & Web/Desktop UI; `p4-export` Deferred)*
 - **[x] Build `p4-ode`:** Type-safe compactification charts (`SpherePoint`), Fehlberg RK7(8) with NaN/Inf exit & preserved adaptive steps, separatrices (fixing `math_desep.cpp`), Brent/Floquet limit-cycle root-finding (backward integration for repelling cycles), and exact Filippov crossing/sliding detection.
-- Build **`p4-export`**: Crisp vector SVG/PDF/EPS and HiDPI PNG export from immutable scene graphs.
-- Select and build the final frontend backed by `p4-core`:
-  - **Option A — Pure Rust native GUI (`egui` / `iced` / `slint` + `wgpu`):** single binary, zero C++/Qt toolchain, buttery 120 Hz Retina/metal zoom & pan, WebAssembly potential.
-  - **Option B — Tauri + Web/WebGL2/WebGPU:** rich scientific UI & LaTeX rendering (`KaTeX`) with Rust compute backend.
-  - **Option C — Qt 6 frontend + Rust `p4-core` via `cxx` (or `.tab`/`.res` IPC):** lowest UI rewrite cost if keeping existing dialog ergonomics.
-- *Optional compatibility track:* Porting the legacy C++/Qt 5 GUI (`src-gui/p4/`) to CMake + Qt 6 + Apple Silicon `.app` bundle (and fixing its P0 C++ bugs) is documented in [`docs/build-and-macos-porting.md`](build-and-macos-porting.md) and [`docs/known-bugs-and-debt.md`](known-bugs-and-debt.md), but is **deferred** unless explicitly requested.
+- **[x] Build web & desktop frontends (`p4-wasm`, `web/`, `src-tauri/`):** Static Svelte 5 + TypeScript + WebAssembly web app / offline PWA running inside a Web Worker with HiDPI Canvas 2D rendering, interactive tools, client-side SVG/PNG export, and a thin Tauri v2 desktop wrapper with native Save dialogs.
+- **[ ] Build `p4-export` *(deferred to [`docs/next-steps-plan.md`](next-steps-plan.md))*:** Shared pure-Rust scene-graph exporter for vector SVG/PDF/TikZ and HiDPI PNG, powering both the app and headless `p4 render` CLI.
+- *Legacy Qt 6 track (superseded):* The optional legacy C++/Qt 5 port plan in [`docs/build-and-macos-porting.md`](build-and-macos-porting.md) was superseded when legacy C++/Qt/Maple sources were removed in v9.0.0.
 
 ---
 
-## 3. Target Rust Workspace Architecture (`p4-core`)
+## 3. Shipped Rust Workspace Architecture (`crates/*`)
 
-Keep `#![forbid(unsafe_code)]` across all math crates and **zero global mutable state**:
+All pure-Rust math/IO crates enforce `#![forbid(unsafe_code)]` and **zero global mutable state** (only `p4-wasm` is exempt because `#[wasm_bindgen]` emits `unsafe` glue):
 
-| Crate | Replaces | Key Design & Performance Choices |
+| Crate | Replaces | Implemented in v9.0.0 & Deferred Upgrades |
 |---|---|---|
-| `p4-poly` | `term1/2/3`, `math_polynom`, `gcd.mpl`, `num_coeff.mpl`, Maple parser | Contiguous flat monomial/dense coefficient arrays generic over scalar `T` (`f64`, pure-Rust `dashu-float` `MpFloat`, `dashu-ratio` `RBig`); nested **2D Horner evaluation** (zero `pow()`, 10–30× faster than linked lists); SIMD fused `(P, Q)` evaluation; subresultant/modular bivariate GCD + square-free factorization; small polynomial/parameter expression parser |
-| `p4-roots` | `realroot.mpl` (`solve`, `fsolve`, `allvalues`) | **Univariate:** Sturm / Vincent–Collins–Akritas real root isolation ($\mathbb{Q}[x]$) + Aberth–Ehrlich & Newton/`MpFloat` polishing. **Bivariate:** exact resultant $\operatorname{Res}_y(P,Q)$ / RUR + back-substitution certification, and interval Newton / Krawczyk subdivision for numeric mode (vastly faster than Maple `allvalues`) |
-| `p4-analysis` | `type.mpl`, `weakfocus.mpl`, `blowup.mpl`, `infinity.mpl`, `lyapunov*`, `separatrice` | $2\times 2$ exact/high-precision eigen-decomposition & normal forms; formal power series jets for hyperbolic/center manifolds; integrated tangency validator; **$O(k^2)$ DP** integrating-factor Lyapunov solver; $O(N \log N)$ monotone-chain Newton polygon + quasihomogeneous blow-up tree; Poincaré & PL $(p,q)$ chart transformations |
-| `p4-ode` | `math_charts`, `math_numerics`, `math_orbits`, `math_separatrice`, `math_desep`, `math_limitcycles`, `math_regions` | Type-safe `enum SpherePoint { Poincare(Vec3), PlFinite(Vec2), PlCylinder { r: f64, theta: f64 } }` + `trait Compactification`; `const`-tableau **DOP853 / Vern8** with FSAL, dense output, and NaN/Inf exit; **exact event detection** via Brent root-finding (switching manifolds + **Filippov sliding/crossing classification** via $\nabla h_k \cdot f_i$); Brent fixed-point limit-cycle finder on $g(s)=P(s)-s$ + Floquet multiplier $\mu = P'(s^*)$ stability + backward integration for repelling cycles; `rayon` parallelism |
-| `p4-curves` | `p4gcf.mpl`, `separatingcurves.mpl`, `math_gcf`, `math_isoclines`, `math_arbitrarycurve` | Adaptive quadtree subdivision + Marching Squares / Dual Contouring + exact-gradient Newton projection onto $F(x,y) = 0$; square-free decomposition so even-multiplicity factors don't lose sign changes; branch-following at singular points ($\nabla F = 0$) |
-| `p4-io` | `P4InputVF` I/O, `P4ParentStudy`/`P4VFStudy` loaders, `writelog.mpl` | Versioned JSON/TOML project format + tested legacy `.inp` / `.tab` import/export |
-| `p4-export` | `print_bitmap`, `print_postscript`, `print_xfig` | Crisp vector **SVG, PDF, EPS**, HiDPI **PNG**, and optional XFig export from immutable scene graphs |
+| `p4-poly` | `term1/2/3`, `math_polynom`, `gcd.mpl`, `num_coeff.mpl`, Maple parser | Sparse contiguous arrays generic over `f64`, `dashu-float` `MpFloat`, and `dashu-ratio` `RBig`; nested **2D Horner** evaluation (zero `pow()`); univariate/bivariate GCD, square-free factorization, Bareiss Sylvester resultant, Poincaré & PL chart transforms, and expression parser *(SIMD fused `(P, Q)` eval deferred)* |
+| `p4-roots` | `realroot.mpl` (`solve`, `fsolve`, `allvalues`) | **Univariate:** Sturm real root isolation + Aberth–Ehrlich & Newton/`MpFloat` polishing. **Bivariate:** exact resultant $\operatorname{Res}_y(P,Q)$ with generic shear + 2D Newton polish *(Krawczyk/interval subdivision & RUR deferred)* |
+| `p4-analysis` | `type.mpl`, `weakfocus.mpl`, `blowup.mpl`, `infinity.mpl`, `lyapunov*`, `separatrice` | Elementary/semi-elementary classification; invariant/center manifold jets; integrated tangency validator; **$O(k^2)$ DP** Lyapunov solver; $O(N \log N)$ monotone-chain Newton polygon + quasi-homogeneous blow-up tree; infinite singularities & single-VF study |
+| `p4-ode` | `math_charts`, `math_numerics`, `math_orbits`, `math_separatrice`, `math_desep`, `math_limitcycles`, `math_regions` | Type-safe `enum SpherePoint { Poincare([f64; 3]), PlFinite([f64; 2]), PlCylinder { r: f64, theta: f64 } }`; Fehlberg **RK7(8)** with NaN/Inf exit & preserved adaptive steps; **exact Brent crossing detection** + Filippov Lie-derivative classification; Brent limit-cycle finder on $g(s)=P(s)-s$ + Floquet multiplier $\mu = P'(s^*)$ + backward integration for repelling cycles *(DOP853/dense output, full sliding-mode integration & `rayon` parallelism deferred)* |
+| `p4-curves` | `p4gcf.mpl`, `separatingcurves.mpl`, `math_gcf`, `math_isoclines`, `math_arbitrarycurve` | Adaptive quadtree + Marching Squares + exact-gradient Newton projection onto $F(x,y) = 0$; square-free decomposition for even-multiplicity factors *(singular-point branch following deferred)* |
+| `p4-engine` | `P4InputVF` I/O, `P4ParentStudy`/`P4VFStudy` loaders, `writelog.mpl` | WASM-safe versioned JSON project format (`format_version: 1`), legacy P4/P5 `.inp` importer, built-in examples, scene DTOs, and interactive `Session` |
+| `p4-wasm` | — | Thin `wasm-bindgen` bindings over `p4-engine` for browser Web Workers (`web/`) |
+| `p4-tools` | `lyapunov`, `lyapunov_mpf`, `separatrice` | Native CLIs: unified `p4` (`study` / `convert`) plus drop-in `lyapunov`, `lyapunov_mpf`, and `separatrice` |
+| `p4-export` *(planned)* | `print_bitmap`, `print_postscript`, `print_xfig` | Deferred to [`docs/next-steps-plan.md`](next-steps-plan.md); browser-side SVG & HiDPI PNG export currently lives in `web/src/lib/exportSvg.ts` |
 
 ---
 
 ## 4. Key Algorithmic Upgrades vs. Legacy P4
 
-| Subsystem | Legacy P4 | Target Design | Expected Gain |
+| Subsystem | Legacy P4 | v9.0.0 Status | Post-v9.0 Plan (`next-steps-plan.md`) |
 |---|---|---|---|
-| Polynomial RHS eval | Linked list + `std::pow` | Flat array + 2D Horner + SIMD | **10–30× faster** |
-| Lyapunov constants | $2^{2k-1}$ `sumtables` disk expansion | $O(k^2)$ in-memory DP | **Exponential speedup**, zero disk I/O |
-| Bivariate root solving | Symbolic `solve` + `allvalues` | Resultant/RUR + Krawczyk/subdivision | Reliable on degree $\ge 4$, no CAS |
-| ODE integration | Fehlberg RK7(8), no dense output | DOP853/Vern8 + FSAL + dense output | Fewer RHS evals + exact events |
-| Limit cycles | Grid scan midpoint, no stability | Brent on $P(s)-s$ + Floquet $\mu$ | Machine precision + stability |
-| Piecewise crossings | Step-halving to `branchhmi` | Exact root + Filippov analysis | Fixes `#47`, true piecewise dynamics |
-| Implicit curves | Maple `plots[implicitplot]` IPC | Native quadtree + Marching Squares + Newton | Instant interactive plots, no Maple |
-| Newton polygon | $O(N^3)$ Maple triple loop | $O(N \log N)$ monotone chain | Clean & instant |
+| Polynomial RHS eval | Linked list + `std::pow` | Flat arrays + nested 2D Horner | Optional SIMD fused `(P, Q)` eval |
+| Lyapunov constants | $2^{2k-1}$ `sumtables` disk expansion | $O(k^2)$ in-memory DP, zero disk I/O | — |
+| Bivariate root solving | Symbolic `solve` + `allvalues` | Exact resultant + shear + Aberth/Newton | Krawczyk / interval subdivision & RUR |
+| ODE integration | Fehlberg RK7(8), infinite NaN loop | RK7(8) with NaN/Inf exit & preserved step | DOP853 / Vern8 with FSAL & dense output |
+| Limit cycles | Grid scan midpoint, no stability | Brent on $P(s)-s$ + Floquet $\mu$ + backward trace | Period $T$, return-map UI, PO/PL chart sections |
+| Piecewise crossings | Step-halving to `branchhmi` | Exact Brent crossing + Filippov classification | Full sliding-mode integration & pseudo-equilibria |
+| Implicit curves | Maple `plots[implicitplot]` IPC | Native quadtree + Marching Squares + Newton | Singular-point branch following at $\nabla F = 0$ |
+| Newton polygon | $O(N^3)$ Maple triple loop | $O(N \log N)$ monotone chain | — |
 
 ---
 
 ## Related Docs
-- [`docs/symbolic-maple.md`](symbolic-maple.md) — exact scope of Maple functionality to replace.
-- [`docs/numerical-core.md`](numerical-core.md) — current numerical algorithms being superseded.
-- [`docs/build-and-macos-porting.md`](build-and-macos-porting.md) — Phase 1 build/Qt 6/macOS steps.
+- [`docs/next-steps-plan.md`](next-steps-plan.md) — deferred roadmap items and proposed post-v9.0 enhancements.
+- [`docs/development.md`](development.md) — current build, test, and release guide.
 - [`docs/engineering-standards.md`](engineering-standards.md) — quality bar and golden ODE benchmark suite.
+- [`docs/symbolic-maple.md`](symbolic-maple.md) — *(archived)* legacy Maple scope replaced in v9.0.0.
+- [`docs/numerical-core.md`](numerical-core.md) — *(archived)* legacy C++ numerical routines replaced in v9.0.0.
+- [`docs/build-and-macos-porting.md`](build-and-macos-porting.md) — *(archived)* pre-9.0 Qt 6/macOS porting notes.

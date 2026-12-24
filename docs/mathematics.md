@@ -13,11 +13,11 @@ $$\dot{x} = P(x,y), \qquad \dot{y} = Q(x,y), \qquad P, Q \in \mathbb{R}[x,y].$$
 In its **P5** extension (v8.0.x), the plane is partitioned by algebraic separating curves $h_1(x,y)=0, \dots, h_M(x,y)=0$, assigning a polynomial vector field $(P_k, Q_k)$ to each open region defined by a sign vector $s \in \{-1, +1\}^M$.
 
 ### Preprocessing: Common Factors (GCF) & Hamiltonian Check
-- **Common factor removal (`src-mpl/gcd.mpl`):** Let $G = \gcd(P, Q)$. If $\deg(G) > 0$, the zero set $\{G(x,y) = 0\}$ is a curve of non-isolated singular points. P4 analyzes the **reduced** vector field $(P/G, Q/G)$ and records $G$ so trajectories can be plotted either with the reduced flow or the original flow (which reverses time direction wherever $G(x,y) < 0$).
+- **Common factor removal (`crates/p4-poly/src/gcd.rs`):** Let $G = \gcd(P, Q)$. If $\deg(G) > 0$, the zero set $\{G(x,y) = 0\}$ is a curve of non-isolated singular points. P4 analyzes the **reduced** vector field $(P/G, Q/G)$ and records $G$ so trajectories can be plotted either with the reduced flow or the original flow (which reverses time direction wherever $G(x,y) < 0$).
   - Over $\mathbb{Q}[x,y]$ in exact mode, denominators are cleared via $l = \operatorname{lcm}(\operatorname{denom}(P), \operatorname{denom}(Q))$ and $G = \gcd(lP, lQ)/l$.
-- **Hamiltonian test (`src-mpl/main.mpl:ishamiltonian`):** A planar system is Hamiltonian iff its divergence vanishes identically:
+- **Hamiltonian test (`crates/p4-poly/src/gcd.rs`, `crates/p4-analysis/src/classify.rs`):** A planar system is Hamiltonian iff its divergence vanishes identically:
   $$\frac{\partial P}{\partial x} + \frac{\partial Q}{\partial y} \equiv 0.$$
-  Its Hamiltonian is $H(x,y) = \int P\,dy + \int \left(-\frac{\partial}{\partial x}\int P\,dy - Q\right) dx$ (note: Maple code has a REDUCE typo `integrate` instead of `int`).
+  Its Hamiltonian is $H(x,y) = \int P\,dy + \int \left(-\frac{\partial}{\partial x}\int P\,dy - Q\right) dx$.
 
 ---
 
@@ -25,10 +25,10 @@ In its **P5** extension (v8.0.x), the plane is partitioned by algebraic separati
 
 To study behavior at infinity, $\mathbb{R}^2$ is embedded as the plane $Z = 1$ tangent to the upper hemisphere $S^2_+ = \{(X,Y,Z) \in \mathbb{R}^3 : X^2 + Y^2 + Z^2 = 1,\, Z \ge 0\}$. Finite points correspond to $Z > 0$; the **equator at infinity** $S^1_\infty$ is $Z = 0$.
 
-### Sphere ↔ Plane Maps (`src-gui/p4/math_charts.cpp:57-72`)
+### Sphere ↔ Plane Maps (`crates/p4-ode/src/charts.rs`)
 $$(X,Y,Z) = \frac{(x, y, 1)}{\sqrt{1 + x^2 + y^2}}, \qquad (x,y) = \left(\frac{X}{Z}, \frac{Y}{Z}\right).$$
 
-### Local Tangent Charts & Desingularized Vector Fields
+### Local Tangent Charts & Desingularized Vector Fields (`crates/p4-poly/src/charts.rs`)
 Let $d = \max(\deg P, \deg Q)$. After multiplying the induced vector field on $S^2_+$ by $Z^{d-1}$ to remove poles along $Z = 0$:
 
 | Chart | Hemisphere | Substitution $(x, y)$ | Chart Coords $(z_1, z_2)$ | Desingularized ODE $(\dot{z}_1, \dot{z}_2)$ |
@@ -39,10 +39,10 @@ Let $d = \max(\deg P, \deg Q)$. After multiplying the induced vector field on $S
 | $V_2$ | $Y < 0$ | $(z_1/z_2,\, -1/z_2)$ | $(-X/Y,\, -Z/Y)$ | $\big(z_2^d(P + z_1 Q),\; z_2^{d+1} Q\big)$ |
 
 - **Antipodal charts ($UU_i, VV_i$):** Extend across $z_2 < 0$ by antipodal reflection, e.g. $VV_1(z_1, z_2) = -U_1(z_1, z_2)$.
-- **Antipodal symmetry:** For $p = q = 1$, singular points on $V_i$ mirror those on $U_i$ with time direction multiplied by $(-1)^{d-1}$. P4 stores `dir_vec_field_ = 0` (Maple `sdegree = 0`) if $d - 1$ is even and `1` if $d - 1$ is odd. *(Verify exact convention between `infinity.mpl` and `math_orbits.cpp`: `math_orbits.cpp` flips direction when `dir_vec_field_ == 1`.)*
+- **Antipodal symmetry:** For $p = q = 1$, singular points on $V_i$ mirror those on $U_i$ with time direction multiplied by $(-1)^{d-1}$. In `crates/p4-analysis/src/infinity.rs`, `sdegree = 0` (`flow_sign = +1.0`) when $d - 1$ is even and `sdegree = 1` (`flow_sign = -1.0`) when $d - 1$ is odd.
 - **Line of singularities at infinity (`singinf`):** Occurs when $f_{U_1}|_{z_2=0} \equiv (0,0)$, i.e. $x Q_d(x,y) - y P_d(x,y) \equiv 0$. All four charts are divided by an extra factor of $z_2$ (and `singinf = 1` is recorded). When integrating across $z_2 < 0$, the point jumps antipodally and reverses direction if $d - 1$ is odd.
 
-### Display Disk Projection (`math_charts.cpp:74-108`)
+### Display Disk Projection (`crates/p4-ode/src/charts.rs`)
 Central projection from $(0, 0, P)$ with $P = \text{config\_projection\_} < 0$ (default $P = -1$, **stereographic**; $P = 0$ gives orthographic $(u,v) = (X,Y)$):
 
 $$(u, v) = \frac{-P}{Z - P}(X, Y), \qquad k = \frac{\sqrt{P^2(1 - r^2) + r^2} - r^2}{P^2 + r^2}, \quad (X,Y,Z) = ((1+k)u, (1+k)v, -kP)$$
@@ -64,27 +64,28 @@ For quasi-homogeneous systems (e.g., Liénard, Van der Pol, polynomial systems w
 Define the **$(p,q)$-quasi-homogeneous degree** of the vector field:
 $$c = \max\!\big(\deg_{p,q}(P) - p,\; \deg_{p,q}(Q) - q\big), \qquad \deg_{p,q}(x^i y^j) = pi + qj.$$
 
-### Domain Split (Tagged Representation)
-- **Finite unit disk** ($x^2 + y^2 \le 1$): stored as `(0.0, x, y)`.
-- **Infinity cylinder** ($x^2 + y^2 > 1$): stored as `(1.0, r, theta)` with $r \in [0, 1)$, related to $(x,y)$ by:
+### Domain Split (`SpherePoint` in `crates/p4-ode/src/charts.rs`)
+The split is encoded safely at compile time with `SpherePoint::PlFinite([f64; 2])` and `SpherePoint::PlCylinder { r: f64, theta: f64 }` (replacing legacy raw `pcoord[0]` flags):
+- **Finite unit disk** ($x^2 + y^2 \le 1$): `PlFinite([x, y])`.
+- **Infinity cylinder** ($x^2 + y^2 > 1$): `PlCylinder { r, theta }` with $r \in [0, 1)$, related to $(x,y)$ by:
   $$x = \frac{\cos\theta}{r^p}, \qquad y = \frac{\sin\theta}{r^q}.$$
   Converting $R^2 \to \text{PL}$ solves $x^2 z^p + y^2 z^q - 1 = 0$ on $z \in [0, 1]$, then sets $r = \sqrt{z}$ and $\theta = \operatorname{atan2}(r^q y, r^p x)$.
 
-### Directional Charts & Cylindrical ODE (`src-mpl/infinity.mpl:pl_chart`)
+### Directional Charts & Cylindrical ODE (`crates/p4-poly/src/charts.rs`)
 - $U_1 / V_1$: $x = \pm z_2^{-p},\; y = z_1 z_2^{-q}$ (rescaled by $z_2^c$).
 - $U_2 / V_2$: $x = z_1 z_2^{-p},\; y = \pm z_2^{-q}$ (rescaled by $z_2^c$).
 - **Cylindrical chart:**
   $$\dot{r} = r^c\big(-r^{p+1}\cos\theta\,P - r^{q+1}\sin\theta\,Q\big), \qquad \dot{\theta} = r^c\big(-q r^p \sin\theta\,P + p r^q \cos\theta\,Q\big).$$
 - **Loss of antipodal symmetry:** Because $(p,q) \neq (1,1)$ breaks reflection symmetry (and even $p$ or $q$ makes negative half-charts inaccessible), all four charts $U_1, V_1, U_2, V_2$ are solved and classified independently.
 
-### Display Annulus Projection (`math_charts.cpp:599-632`)
-With inner disk radius $R_0 = \text{RADIUS} = 0.25$:
-- Finite `(0, x, y)` $\mapsto (R_0 x,\, R_0 y)$.
-- Cylinder `(1, r, \theta)` $\mapsto \sqrt{1 - (1 - R_0^2) r}\,(\cos\theta, \sin\theta)$ on the outer annulus $[R_0, 1]$, with inverse $r = \frac{1 - (u^2+v^2)}{1 - R_0^2}$.
+### Display Annulus Projection (`crates/p4-ode/src/charts.rs`)
+With inner disk radius `PL_ANNULUS_RADIUS` $= 0.25$:
+- Finite `PlFinite([x, y])` $\mapsto (R_0 x,\, R_0 y)$.
+- Cylinder `PlCylinder { r, theta }` $\mapsto \sqrt{1 - (1 - R_0^2) r}\,(\cos\theta, \sin\theta)$ on the outer annulus $[R_0, 1]$, with inverse $r = \frac{1 - (u^2+v^2)}{1 - R_0^2}$.
 
 ---
 
-## 4. Local Singularity Classification (`src-mpl/type.mpl`)
+## 4. Local Singularity Classification (`crates/p4-analysis/src/classify.rs`)
 
 At an isolated singularity $(x_0, y_0)$, let the Jacobian be $J = \begin{pmatrix} a & b \\ c & d \end{pmatrix}$, with determinant $\Delta = ad - bc$, trace $\rho = a + d$, and discriminant $\sigma = \rho^2 - 4\Delta$:
 
@@ -109,21 +110,21 @@ After diagonalizing so the $x$-axis is the center direction ($\lambda_1 = 0$) an
 | odd | $a_m < 0$ | $\lambda_2 > 0$ | `7` | Saddle (stable center) |
 | odd | $a_m < 0$ | $\lambda_2 < 0$ | `8` | Stable node |
 
-### Infinite Singularities (`src-mpl/infinity.mpl`)
+### Infinite Singularities (`crates/p4-analysis/src/infinity.rs`)
 When `singinf = 0`, the Jacobian at $(x_0, 0)$ on the equator $z_2 = 0$ is upper-triangular $\begin{pmatrix} L_1 & b \\ 0 & L_2 \end{pmatrix}$, so eigenvalues $L_1, L_2$ are read off directly without solving a quadratic. The equator itself is always an invariant manifold.
 
 ---
 
 ## 5. Invariant & Center Manifolds + Tangency Validation
 
-- **Hyperbolic invariant manifold (`type.mpl:manifold`):** Given diagonalized $\dot{x} = L_1 x + \tilde{P}(x,y)$, $\dot{y} = L_2 y + \tilde{Q}(x,y)$, iteratively eliminate $y|_{x^k}$ via near-identity transformations $y = \bar{y} + \lambda_k x^k$ where:
+- **Hyperbolic invariant manifold (`crates/p4-analysis/src/classify.rs`):** Given diagonalized $\dot{x} = L_1 x + \tilde{P}(x,y)$, $\dot{y} = L_2 y + \tilde{Q}(x,y)$, iteratively eliminate $y|_{x^k}$ via near-identity transformations $y = \bar{y} + \lambda_k x^k$ where:
   $$\lambda_k = \frac{[x^k]\text{vf}_2(x, 0)}{L_1 k - L_2}, \qquad \bar{y}' = \text{vf}_2(x, \bar{y} + \lambda_k x^k) - \lambda_k k x^{k-1} \bar{x}'.$$
-- **Center manifold (`type.mpl:center_manifold`):** Same iteration with $L_1 = 0$, so $\lambda_k = -[x^k]\text{vf}_2(x,0) / L_2$, increasing degree automatically until $\dot{x}|_{y=h(x)} \not\equiv 0$.
-- **Tangency validation (`src-gui/separatrice/separatrice.cpp`):** Tests the candidate Taylor polynomial $y = S(x)$ out to radius $R = 1.5\varepsilon$ at 100 samples $t_i = (i+1) t^*/100$. Compares the directed vector-field angle $\theta_{\text{vec},i} = \operatorname{atan2}(Q, P)$ against the oriented tangent angle $\theta_{\text{sep},i} = \operatorname{atan2}(S'(t_i), 1) + c$ (where $c = \pi$ when flow moves toward $-x$, else $0$). Accepts iff the shortest circular difference satisfies $\Delta\theta_i \le 10^{-6}$ rad for all $i$.
+- **Center manifold (`crates/p4-analysis/src/classify.rs`):** Same iteration with $L_1 = 0$, so $\lambda_k = -[x^k]\text{vf}_2(x,0) / L_2$, increasing degree automatically until $\dot{x}|_{y=h(x)} \not\equiv 0$.
+- **Tangency validation (`crates/p4-analysis/src/separatrice.rs`):** Tests the candidate Taylor polynomial $y = S(x)$ out to radius $R = 1.5\varepsilon$ at 100 samples $t_i = (i+1) t^*/100$. Compares the directed vector-field angle $\theta_{\text{vec},i} = \operatorname{atan2}(Q, P)$ against the oriented tangent angle $\theta_{\text{sep},i} = \operatorname{atan2}(S'(t_i), 1) + c$ (where $c = \pi$ when flow moves toward $-x$, else $0$). Accepts iff the shortest circular difference satisfies $\Delta\theta_i \le 10^{-6}$ rad for all $i$.
 
 ---
 
-## 6. Weak Focus & Poincaré–Lyapunov Constants (`weakfocus.mpl`, `lyapunov*`)
+## 6. Weak Focus & Poincaré–Lyapunov Constants (`crates/p4-analysis/src/lyapunov.rs`)
 
 ### Canonical Complex Form & Time-Reversal Sign
 Translate $(x_0, y_0) \to (0,0)$. For linear part $(a_{10}x + a_{01}y,\; b_{10}x - a_{10}y)$, let $s = \sqrt{-a_{01}b_{10} - a_{10}^2}$. Apply:
@@ -140,8 +141,8 @@ $$M_n = -\sum_{j=0}^{n-1} \operatorname{Im}\!\Big(G\big(\partial_z(M_j F_{n+1-j}
 $$V_{\text{code}}(2k+1) = \sum_{j=0}^{2k-1} \operatorname{Re}\!\left[\partial_z(M_j F_{2k+1-j})\right]_{z^k\bar{z}^k} = \frac{1}{2} V_{2k+1}.$$
 (The classical return-map constant is $L_k = \frac{2\pi}{k+1} V_{\text{code}}(2k+1)$.)
 
-- **Composition expansion:** P4 currently unrolls this recurrence over all $2^{2k-1}$ ordered integer compositions of $2k$ stored in `sum<2k>.tab` rather than caching $M_1, \dots, M_{2k-1}$ in $O(k^2)$ polynomial operations.
-- **Symbolic vs. numeric `G`:** Maple's `lyp_G` multiplies resonant terms ($p=q$) by `1`, whereas C++ `G()` zeroes them (`0`). This does not affect the first nonzero Lyapunov constant, though later higher-order values can differ.
+- **$O(k^2)$ DP implementation:** `crates/p4-analysis/src/lyapunov.rs` evaluates the recurrence directly in memory over generic scalar `T` (`f64`, `dashu-float` `MpFloat`, exact `dashu_ratio::RBig`), caching $M_1, \dots, M_{2k-1}$ in $O(k^2)$ polynomial operations and completely eliminating the legacy `sum<2k>.tab` disk files and $2^{2k-1}$ composition blow-up.
+- **Consistent resonant handling:** Resonant terms ($p = q$) are consistently zeroed by `G` across all scalar backends.
 - **Bautin / Sibirskii center bounds:**
   - Quadratic ($\deg F = 2$): checks $k \le 3$; $V_1 = V_2 = V_3 = 0 \implies$ **center** (`stype = 4`).
   - Linear + homogeneous cubic: checks $k \le 5$; $V_1 = \dots = V_5 = 0 \implies$ **center** (`stype = 4`).
@@ -149,11 +150,11 @@ $$V_{\text{code}}(2k+1) = \sum_{j=0}^{2k-1} \operatorname{Re}\!\left[\partial_z(
 
 ---
 
-## 7. Quasi-Homogeneous Directional Blow-Up (`src-mpl/blowup.mpl`)
+## 7. Quasi-Homogeneous Directional Blow-Up (`crates/p4-analysis/src/blowup.rs`)
 
 Implements Dumortier's desingularization algorithm (Dumortier–Llibre–Artés, *Qualitative Theory of Planar Differential Systems*):
 
-1. **Newton polygon:** Map monomial $x^i y^j$ in $\dot{x}$ to $(i-1, j)$ and in $\dot{y}$ to $(i, j-1)$. Take the lower-left convex hull (`newton_diagram`), choose the leading edge `[p, q]` (`GAMMA_1`), and compute coprime positive weights $(\alpha, \beta)$ from $-(\Delta y)/(\Delta x) = \alpha/\beta$ and quasi-homogeneous degree $d = \alpha p_x + \beta p_y$.
+1. **Newton polygon:** Map monomial $x^i y^j$ in $\dot{x}$ to $(i-1, j)$ and in $\dot{y}$ to $(i, j-1)$. Take the lower-left convex hull via an $O(N \log N)$ monotone chain (`newton_polygon`), choose the leading edge (`gamma_1`), and compute coprime positive weights $(\alpha, \beta)$ from $-(\Delta y)/(\Delta x) = \alpha/\beta$ and quasi-homogeneous degree $d = \alpha p_x + \beta p_y$.
 2. **Directional pullback:**
    - $x$-direction ($\text{dir} \in \{+1, -1\}$): $x = \text{dir}\cdot \bar{x}^\alpha,\; y = \bar{x}^\beta \bar{y}$, divide by $\bar{x}^d$.
    - $y$-direction: conjugate the $x$-direction pullback with swap $(x,y) \mapsto (y,x)$ and weights $(\beta, \alpha, d)$.
@@ -169,27 +170,26 @@ Implements Dumortier's desingularization algorithm (Dumortier–Llibre–Artés,
 
 ---
 
-## 8. Limit Cycles & Transverse Sections
+## 8. Limit Cycles & Transverse Sections (`crates/p4-ode/src/limit_cycles.rs`)
 
-Given a line segment $(x_0, y_0) \to (x_1, y_1)$ defining $L(x,y) = ax + by + c = 0$ (normalized so the non-dominant coefficient is $-1$):
-- **Homogenized section level function (`math_p4.cpp:42-55`):**
-  - Poincaré: $L(X,Y,Z) = aX + bY + cZ$.
-  - Poincaré–Lyapunov cylinder: $a r^q \cos\theta + b r^p \sin\theta + c r^{p+q}$.
-- **Poincaré return map $P_\pm(s)$:** A closed orbit crosses an unbounded line an even number of times, so P4 tracks the **2nd sign change** of $L$ along forward ($P_+$) or backward ($P_-$) integration.
-- **Current gap:** P4 currently detects a cycle by scanning at spacing `grid` and taking the **midpoint** of a sign-change bracket rather than solving $P(s) - s = 0$ (e.g., Brent's method), and computes **no Floquet multiplier** $\mu = P'(s^*)$ for stability classification. See [`docs/known-bugs-and-debt.md`](known-bugs-and-debt.md) and [`docs/modernization-and-rust-roadmap.md`](modernization-and-rust-roadmap.md).
+Given a line segment $(p_0) \to (p_1)$, P4 computes signed Euclidean distance along the unit normal and tracks same-direction first-return intersections $P(s)$ along forward or backward RK7(8) integration:
+- **Root-finding & stability (v9.0.0):** Brackets sign changes of $g(s) = P(s) - s$ across the sampled grid, refines each root with bounded **Brent's method**, estimates the Floquet multiplier $\mu = P'(s^*)$ to classify stability (`Stable` for $|\mu| < 1$, `Unstable` for $|\mu| > 1$, `Neutral` for $|\mu| \approx 1$), and integrates repelling cycles **backward** so trajectories stay on the cycle.
+- **Planned follow-ups:** Period $T$ reporting, 1D return-map sparkline inspector, and transverse sections crossing compactified PO/PL charts are tracked in [`docs/next-steps-plan.md`](next-steps-plan.md).
 
 ---
 
-## 9. Piecewise (P5) Systems
+## 9. Piecewise (P5) Systems (`crates/p4-ode/src/piecewise.rs`, `orbits.rs`)
 
 - Each open region is encoded by a sign vector $s \in \{-1, +1\}^M$ across $M$ separating curves $h_k(x,y)=0$; curve segments allow $0$ for points lying on a boundary.
-- Each singularity is tagged across all pieces using spherical distance $< 10^{-8}$: `position_virtual` (`0`), `position_standalone` (`1`), `position_coinciding_main` (`2`), `position_coinciding_virtual` (`3`), `position_coinciding` (`4`).
-- **Current limitation:** P4 performs **no Filippov sliding-mode / grazing / crossing analysis** (i.e., checking signs of Lie derivatives $(\nabla h_k \cdot f_i)(\nabla h_k \cdot f_j)$); orbits simply shrink step size to `branchhmi` and step across switching curves.
+- Each singularity is tagged across all pieces using spherical distance $< 10^{-8}$ (`is_virtual` exposed in scene DTOs).
+- **Exact crossings & Filippov classification (v9.0.0):** Detects switching-manifold crossings via bounded **Brent root-finding** along each step and classifies Lie derivatives $L_{f^\pm} h_k = \nabla h_k \cdot f^\pm$ into `Crossing`, `Sliding`, `Escaping`, or `Tangent`. Currently, hitting a `Sliding` or `Escaping` boundary stops integration (`StopReason::HitSliding` / `HitEscaping`); full Filippov sliding-mode integration, pseudo-equilibria, and fold/tangency visualization are tracked in [`docs/next-steps-plan.md`](next-steps-plan.md).
 
 ---
 
 ## Related Docs
-- [`docs/numerical-core.md`](numerical-core.md) — exact C++ implementations of these formulas.
-- [`docs/symbolic-maple.md`](symbolic-maple.md) — Maple procedures implementing symbolic phases.
-- [`docs/standalone-tools.md`](standalone-tools.md) — `lyapunov`, `lyapunov_mpf`, and `separatrice` details.
-- [`docs/engineering-standards.md`](engineering-standards.md) — canonical ODE verification benchmarks.
+- [`docs/development.md`](development.md) — pure-Rust crate map and build guide.
+- [`docs/engineering-standards.md`](engineering-standards.md) — canonical ODE verification benchmarks and rigor rules.
+- [`docs/next-steps-plan.md`](next-steps-plan.md) — post-v9.0 numerical and diagnostic enhancements.
+- [`docs/numerical-core.md`](numerical-core.md) — *(archived)* legacy C++ implementation comparison.
+- [`docs/symbolic-maple.md`](symbolic-maple.md) — *(archived)* legacy Maple procedure reference.
+- [`docs/standalone-tools.md`](standalone-tools.md) — pure-Rust `p4-tools` CLIs and archived legacy tool notes.

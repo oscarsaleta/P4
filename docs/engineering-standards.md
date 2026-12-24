@@ -1,53 +1,50 @@
 # Engineering Standards & Verification Suite
 
-> **Read this when:** writing, reviewing, benchmarking, or testing any change in P4 (C++, Maple, or Rust).
+> **Read this when:** writing, reviewing, benchmarking, or testing any change in P4 (Rust crates, WebAssembly worker, or Svelte/TypeScript frontend).
 
 ---
 
 ## 1. Mathematical & Numerical Rigor
 
-1. **Separate exact decisions from floating-point heuristics:** Classifying $\Delta = 0$, $\rho = 0$, $V_k = 0$, or common factors over `f64` suffers catastrophic cancellation. Use exact rationals $\mathbb{Q}$ or tracked arbitrary precision (MPFR) whenever a branch changes topological classification; otherwise use explicit, documented, scale-aware tolerances (`atol + rtol * |x|`).
-2. **Never trust raw floating-point comparisons on `NaN`/`Inf`:** Always check `is_finite()` / `std::isfinite(x)` explicitly. Remember `NaN > tol` evaluates to `false` (the bug that made `separatrice` silently pass overflowed series!).
+1. **Separate exact decisions from floating-point heuristics:** Classifying $\Delta = 0$, $\rho = 0$, $V_k = 0$, or common factors over `f64` suffers catastrophic cancellation. Use exact rationals (`dashu_ratio::RBig`) or tracked arbitrary precision (`dashu-float` `MpFloat`) whenever a branch changes topological classification; otherwise use explicit, documented, scale-aware tolerances (`atol + rtol * |x|`).
+2. **Never trust raw floating-point comparisons on `NaN`/`Inf`:** Always check `is_finite()` explicitly. Remember `NaN > tol` evaluates to `false` (the bug that made legacy `separatrice` silently pass overflowed series!).
 3. **Mandatory termination bounds:** Every iterative solver (bisection, regula falsi, Brent, Newton, blow-up recursion, limit-cycle search, ODE continuation) **must** have an explicit iteration/depth cap and return a typed failure/status rather than hanging indefinitely.
 4. **Preserve & document sign conventions:**
    - Weak-focus normalization reverses time ($\tilde{t} = -st$), negating the sign of returned Lyapunov constants.
    - Poincaré antipodal flip applies $(-1)^{d-1}$ across $S^1_\infty$.
-   - Keep `pcoord[0] == 0.0` (finite $R^2$) vs. `1.0` (PL cylinder) consistent — or replace with a tagged enum.
+   - `p4-ode` encodes Poincaré vs. Poincaré–Lyapunov domains via the strongly typed `SpherePoint` enum (`Poincare`, `PlFinite`, `PlCylinder`) rather than raw `pcoord[0]` flags.
 5. **Backward/forward error checks:** Verify roots by residual $|P(x,y)|, |Q(x,y)|$ and Jacobian conditioning; verify separatrices by tangency angle **and** flow orientation; verify limit cycles by return error $|P(s^*) - s^*|$.
 
 ---
 
 ## 2. High-Performance Computing Standards
 
-- **Contiguous memory first:** No pointer-chasing linked lists in hot numerical paths. Use flat `Vec`/`std::vector` or small inline buffers.
-- **Horner over `pow()`:** Never call `std::pow(x, double(exp))` in polynomial evaluation inner loops.
+- **Contiguous memory first:** No pointer-chasing linked lists in hot numerical paths. Use flat `Vec` storage or small inline buffers.
+- **Horner over `pow()`:** Never call `powi`/`powf` in polynomial evaluation inner loops.
 - **Zero heap allocations per RHS call:** Preallocate scratch buffers (RK stages, polynomial eval temporaries) outside inner loops.
 - **Zero global mutable state:** Pass immutable problem descriptions + explicit output buffers so orbits, limit cycles, charts, and curve tiles parallelize trivially (`rayon` / worker pool).
-- **No `volatile` for math:** `volatile` never guarantees floating-point determinism or thread safety and destroys optimizer performance.
-- **Benchmark before claiming wins:** Use `criterion` (Rust) or `google-benchmark` (C++) on realistic degree 2–7 systems, reporting wall-clock time, RHS evaluations, and accuracy.
+- **Benchmark before claiming wins:** Use `criterion` on realistic degree 2–7 systems, reporting wall-clock time, RHS evaluations, and accuracy.
 
 ---
 
 ## 3. Language-Specific Hygiene
 
-### C++ (C++17+ for remaining `src-gui/`)
-- Use RAII (`std::unique_ptr`, `std::vector`, `std::string`); obey Rule of Zero/Five. Never add new raw `new`/`delete` or recursive linked-list destructors.
-- Never use unbounded `sprintf`, `strcpy`, or `fscanf("%s", ...)` — always bound widths or use `snprintf`/`QString::asprintf`/`std::istringstream`.
-- Always check `fopen`, `fscanf`, and subprocess return values; return distinct error codes (never collide with success!).
-- Compile cleanly under `-Wall -Wextra -Wpedantic` (Clang + GCC) and run **ASan + UBSan** on core tests.
-- Never shell out via `system("mv ...")`; use `std::filesystem` / `QFile`.
-
-### Rust (`p4-core` and future crates)
-- `#![forbid(unsafe_code)]` in all pure math/IO crates.
+### Rust (workspace crates & `src-tauri`)
+- `#![forbid(unsafe_code)]` in all pure math/IO crates (only `p4-wasm` is exempt because `#[wasm_bindgen]` emits `unsafe` glue).
 - Strongly typed enums/newtypes for charts (`SpherePoint`), stability, singularity types, and region signs (preventing index/flag inversions at compile time).
 - Explicit `Result<T, P4Error>` error handling — no `unwrap()`/`expect()` on user input or numerical edge cases.
-- Pass `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test`.
+- Pass `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace`.
+
+### Web Frontend (Svelte 5 & TypeScript)
+- Unwrap Svelte 5 `$state` proxies with `$state.snapshot(...)` before `structuredClone` or `postMessage` to the Web Worker.
+- Keep `web/src/lib/types.ts` and `web/src/lib/engine.worker.ts` in lockstep with `p4-engine` JSON schemas and DTOs.
+- Pass `npm --prefix web run check`, `npm --prefix web test`, and `npm --prefix web run build`.
 
 ---
 
 ## 4. Canonical Mathematical Benchmark Suite (Golden Tests)
 
-`cargo test --workspace` now executes the initial golden benchmarks for the Rust core (`crates/p4-analysis/tests/golden_math.rs` and `crates/p4-tools/tests/cli_ipc.rs`), covering categories 2–3 (Bautin quadratic orders 1–3 & all 4 center strata, cubic $V_1\dots V_5$, subnormal multiprecision) and separatrix tangency validation. Every solver, chart, parser, or rewrite change should be validated against this benchmark suite:
+`cargo test --workspace` executes regression and property tests across all seven canonical benchmark categories in `p4-poly`, `p4-roots`, `p4-analysis`, `p4-curves`, `p4-ode`, `p4-engine`, `p4-wasm`, and `p4-tools`. Every solver, chart, parser, or refactoring change should stay green against this suite:
 
 | # | Category | Canonical System(s) | What to Assert |
 |---|---|---|---|
@@ -74,5 +71,6 @@
 
 ## Related Docs
 - [`AGENTS.md`](../AGENTS.md) — entry-point map and routing table.
-- [`docs/known-bugs-and-debt.md`](known-bugs-and-debt.md) — existing defects these standards eliminate.
-- [`docs/modernization-and-rust-roadmap.md`](modernization-and-rust-roadmap.md) — Rust rewrite plan.
+- [`docs/next-steps-plan.md`](next-steps-plan.md) — post-v9.0 roadmap and planned `criterion` benchmarks.
+- [`docs/modernization-and-rust-roadmap.md`](modernization-and-rust-roadmap.md) — completed pure-Rust rewrite summary.
+- [`docs/known-bugs-and-debt.md`](known-bugs-and-debt.md) — *(archived)* legacy defects eliminated by these standards.

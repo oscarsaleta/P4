@@ -1,6 +1,14 @@
 :root {
   color-scheme: light dark;
 
+  &:has(> head > meta[name='color-scheme'][content='light']) {
+    color-scheme: light;
+  }
+
+  &:has(> head > meta[name='color-scheme'][content='dark']) {
+    color-scheme: dark;
+  }
+
   --bg-light: #f6f7f9;
   --surface-light: #ffffff;
   --surface-alt-light: #eef1f5;
@@ -53,6 +61,32 @@
     --accent: light-dark(var(--accent-light), var(--accent-dark));
     --accent-text: light-dark(var(--accent-text-light), var(--accent-text-dark));
     --danger: light-dark(var(--danger-light), var(--danger-dark));
+  }
+
+  @supports not (color: light-dark(white, black)) {
+    &:has(> head > meta[name='color-scheme'][content='light']) {
+      --bg: var(--bg-light);
+      --surface: var(--surface-light);
+      --surface-alt: var(--surface-alt-light);
+      --border: var(--border-light);
+      --text: var(--text-light);
+      --muted: var(--muted-light);
+      --accent: var(--accent-light);
+      --accent-text: var(--accent-text-light);
+      --danger: var(--danger-light);
+    }
+
+    &:has(> head > meta[name='color-scheme'][content='dark']) {
+      --bg: var(--bg-dark);
+      --surface: var(--surface-dark);
+      --surface-alt: var(--surface-alt-dark);
+      --border: var(--border-dark);
+      --text: var(--text-dark);
+      --muted: var(--muted-dark);
+      --accent: var(--accent-dark);
+      --accent-text: var(--accent-text-dark);
+      --danger: var(--danger-dark);
+    }
   }
 
   accent-color: var(--accent);
