@@ -43,7 +43,7 @@ jobs:
             artifact_name: 'desktop-linux-x64'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -51,7 +51,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -76,7 +76,7 @@ jobs:
         run: npm ci
 
       - name: Build Tauri desktop bundles
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         with:
           projectPath: '.'
           args: ${{ matrix.args }}
@@ -102,7 +102,7 @@ jobs:
           $files | Format-Table Name, Length
 
       - name: Upload desktop installers artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact_name }}
           path: release-assets/*
@@ -129,7 +129,7 @@ jobs:
             artifact_name: 'cli-linux-x64'
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -185,7 +185,7 @@ jobs:
           Get-ChildItem -Path release-assets | Format-Table Name, Length
 
       - name: Upload CLI artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact_name }}
           path: release-assets/*
@@ -219,7 +219,7 @@ jobs:
 
       - name: Download all build artifacts
         if: steps.resolve.outputs.tag != ''
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: all-assets
           merge-multiple: true
