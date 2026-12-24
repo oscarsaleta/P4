@@ -31,6 +31,19 @@ See [`docs/user-guide.md`](docs/user-guide.md) for interactive usage and [`docs/
 - Rust stable toolchain (1.80+) with `wasm32-unknown-unknown` target (for web builds)
 - `wasm-pack`
 - Node.js 22+ and `npm`
+- **Optional (development):** [`just`](https://github.com/casey/just) task runner for using [`justfile`](justfile) (install via `brew install just` or `cargo install just`). Not required — all underlying `cargo`, `wasm-pack`, and `npm` commands below work directly without `just`.
+
+### Quick Start with `just` *(optional)*
+
+If you have the optional `just` CLI installed, you can run development tasks via [`justfile`](justfile):
+
+```bash
+just          # list available grouped recipes
+just doctor   # check installed Rust, WASM, and Node.js tools
+just setup    # add wasm32-unknown-unknown target and install web deps
+just dev      # build WASM (if missing) and start Vite dev server
+just ci       # run full fmt, clippy, test, WASM, and web build gate
+```
 
 ### Test the Rust Core & CLIs
 
