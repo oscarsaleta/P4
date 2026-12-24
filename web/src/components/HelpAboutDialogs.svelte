@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { BUILD_INFO, formatBuildTooltip } from '../lib/buildInfo';
+
   interface Props {
     wasmVersion: string;
     helpOpen: boolean;
@@ -8,6 +10,8 @@
   }
 
   let { wasmVersion, helpOpen, aboutOpen, onclosehelp, oncloseabout }: Props = $props();
+
+  const buildTooltip = formatBuildTooltip(BUILD_INFO);
 
   let helpDialogEl: HTMLDialogElement | undefined = $state();
   let aboutDialogEl: HTMLDialogElement | undefined = $state();
@@ -93,7 +97,7 @@
     <button type="button" class="small" onclick={oncloseabout}>Close</button>
   </header>
   <div class="dlg-body">
-    <p><strong>P4 — Polynomial Planar Phase Portraits</strong> <span class="mono">v{wasmVersion}</span></p>
+    <p><strong>P4 — Polynomial Planar Phase Portraits</strong> <span class="mono" title={buildTooltip ?? undefined}>v{wasmVersion}</span></p>
     <p>
       Pure-Rust qualitative ODE engine compiled to WebAssembly, running locally inside a browser Web
       Worker with Svelte 5 and TypeScript. Zero Maple or Qt dependencies.

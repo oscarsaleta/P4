@@ -1,9 +1,39 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { Plugin, ResolvedConfig } from 'vite';
 import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+
+function readGit(args: string[], cwd: string): string {
+  try {
+    return execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    return '';
+  }
+}
+
+function resolveBuildInfo(cwd: string): { commitSha: string; commitTimestamp: string } {
+  const commitSha =
+    process.env.VITE_COMMIT_SHA?.trim() ||
+    readGit(['rev-parse', '--short', 'HEAD'], cwd) ||
+    process.env.GITHUB_SHA?.trim().slice(0, 7) ||
+    '';
+  const commitTimestamp =
+    process.env.VITE_COMMIT_TIMESTAMP?.trim() ||
+    readGit(['show', '-s', '--format=%cI', 'HEAD'], cwd) ||
+    '';
+  return { commitSha, commitTimestamp };
+}
+
+const configDir = dirname(fileURLToPath(import.meta.url));
+const buildInfo = resolveBuildInfo(configDir);
 
 function collectFiles(dir: string, root: string, out: string[]): void {
   for (const entry of readdirSync(dir)) {
@@ -113,6 +143,10 @@ self.addEventListener('fetch', (event) => {
 
 export default defineConfig({
   base: './',
+  define: {
+    __P4_COMMIT_SHA__: JSON.stringify(buildInfo.commitSha),
+    __P4_COMMIT_TIMESTAMP__: JSON.stringify(buildInfo.commitTimestamp),
+  },
   plugins: [svelte(), p4ServiceWorkerPlugin()],
   worker: {
     format: 'es',

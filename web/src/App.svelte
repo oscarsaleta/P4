@@ -5,6 +5,7 @@
   import PlotCanvas from './components/PlotCanvas.svelte';
   import ZoomWindow from './components/ZoomWindow.svelte';
   import { CancelledError, EngineClient } from './lib/engineClient';
+  import { BUILD_INFO, formatCommitTimestamp, hasBuildInfo } from './lib/buildInfo';
   import { exportCanvasPng, sceneToSvg, triggerDownload } from './lib/exportSvg';
   import {
     defaultPalette,
@@ -29,6 +30,9 @@
   let project = $state<Project>(loadSavedProject());
   let examples = $state<Project[]>([]);
   let wasmVersion = $state('...');
+  const showBuildTooltip = hasBuildInfo(BUILD_INFO);
+  const commitTimestampLabel = formatCommitTimestamp(BUILD_INFO.commitTimestamp);
+  let versionTooltipDismissed = $state(false);
   let studyResult = $state<StudyResult | null>(null);
   let studyKey = $state(0);
   let overlayKey = $state(0);
@@ -710,7 +714,41 @@
   <header class="topbar">
     <div class="brand">
       <strong>P4</strong>
-      <span class="ver mono">v{wasmVersion}</span>
+      {#if showBuildTooltip}
+        <span class={{ 'ver-wrap': true, dismissed: versionTooltipDismissed }}>
+          <button
+            type="button"
+            class="ver mono has-tooltip"
+            aria-describedby="version-build-tooltip"
+            onpointerleave={() => (versionTooltipDismissed = false)}
+            onkeydown={(e) => {
+              if (e.key === 'Escape') {
+                versionTooltipDismissed = true;
+                (e.currentTarget as HTMLButtonElement).blur();
+              }
+            }}
+            onblur={() => (versionTooltipDismissed = false)}
+          >
+            v{wasmVersion}
+          </button>
+          <span id="version-build-tooltip" class="ver-tooltip mono" role="tooltip">
+            {#if BUILD_INFO.commitSha}
+              <span class="ver-tooltip-row">
+                <span class="ver-tooltip-label">Commit</span>
+                <span>{BUILD_INFO.commitSha}</span>
+              </span>
+            {/if}
+            {#if commitTimestampLabel}
+              <span class="ver-tooltip-row">
+                <span class="ver-tooltip-label">Date</span>
+                <time datetime={BUILD_INFO.commitTimestamp}>{commitTimestampLabel}</time>
+              </span>
+            {/if}
+          </span>
+        </span>
+      {:else}
+        <span class="ver mono">v{wasmVersion}</span>
+      {/if}
       <input type="text" class="proj-name" aria-label="Project name" bind:value={project.name} />
     </div>
 
@@ -1146,12 +1184,89 @@
     flex-wrap: wrap;
   }
 
+  .ver-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+
   .ver {
     font-size: 0.78rem;
     padding: 0.1rem 0.4rem;
     border-radius: 999px;
     background: var(--surface-alt);
     color: var(--muted);
+  }
+
+  .ver.has-tooltip {
+    border: 1px solid transparent;
+    line-height: 1.4;
+    cursor: default;
+  }
+
+  .ver.has-tooltip:hover,
+  .ver.has-tooltip:focus-visible {
+    background: var(--surface-alt);
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .ver-tooltip {
+    position: absolute;
+    inset-block-start: calc(100% + 0.45rem);
+    inset-inline-start: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    padding: 0.45rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.16);
+    font-size: 0.74rem;
+    line-height: 1.35;
+    white-space: nowrap;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(-2px);
+    transition: opacity 120ms ease, transform 120ms ease, visibility 120ms ease;
+  }
+
+  .ver-tooltip::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 100%;
+    block-size: 0.45rem;
+  }
+
+  .ver-wrap:not(.dismissed):hover .ver-tooltip,
+  .ver-wrap:not(.dismissed):focus-within .ver-tooltip {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+
+  .ver-tooltip-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .ver-tooltip-label {
+    color: var(--muted);
+    min-inline-size: 3.4rem;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ver-tooltip {
+      transition: none;
+      transform: none;
+    }
   }
 
   .proj-name {

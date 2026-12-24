@@ -40,7 +40,11 @@ jobs:
         run: npm ci
       - name: Build static web app
         working-directory: web
-        run: npm run build
+        run: |
+          export VITE_COMMIT_SHA="$(git rev-parse --short HEAD)"
+          export VITE_COMMIT_TIMESTAMP="$(git show -s --format=%cI HEAD)"
+          echo "Embedding build metadata: commit=$VITE_COMMIT_SHA timestamp=$VITE_COMMIT_TIMESTAMP"
+          npm run build
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
