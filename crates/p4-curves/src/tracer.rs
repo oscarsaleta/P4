@@ -70,9 +70,10 @@ impl TraceConfig {
                 "max bounds must exceed min bounds".into(),
             ));
         }
-        if self.max_depth < self.initial_depth || self.max_depth > 12 {
+        if self.initial_depth > 8 || self.max_depth < self.initial_depth || self.max_depth > 12 {
             return Err(CurvesError::InvalidConfig(
-                "depths must satisfy initial_depth <= max_depth <= 12".into(),
+                "depths must satisfy initial_depth <= 8 and initial_depth <= max_depth <= 12"
+                    .into(),
             ));
         }
         if !self.tol.is_finite() || self.tol <= 0.0 {
@@ -265,12 +266,14 @@ fn trace_generic(
         let case = b0 | (b1 << 1) | (b2 << 2) | (b3 << 3);
 
         let has_crossing = case != 0 && case != 15;
+        let center_crossing = fc.is_finite() && ((fc >= 0.0) != (v00 >= 0.0));
         let near_curve =
             fc.is_finite() && grad_mag.is_finite() && fc.abs() <= 0.8 * grad_mag * diag;
         let near_singular =
             fc.is_finite() && fc.abs() <= diag * diag * 2.0 && grad_mag < 0.25 * diag;
 
-        if depth < cfg.max_depth && (has_crossing || near_curve || near_singular) {
+        if depth < cfg.max_depth && (has_crossing || center_crossing || near_curve || near_singular)
+        {
             let xm = 0.5 * (x0 + x1);
             let ym = 0.5 * (y0 + y1);
             let nd = depth + 1;
@@ -341,9 +344,19 @@ pub fn trace_implicit_f64(
     if f.degree().unwrap_or(0) == 0 {
         return Ok(Vec::new());
     }
-    let fx = f.partial_x();
-    let fy = f.partial_y();
-    let eval_fg = |x: f64, y: f64| (f.eval(&x, &y), fx.eval(&x, &y), fy.eval(&x, &y));
+    let max_c = f
+        .terms()
+        .iter()
+        .filter(|(_, _, c)| c.is_finite())
+        .map(|(_, _, c)| c.abs())
+        .fold(0.0_f64, f64::max);
+    if max_c == 0.0 || !max_c.is_finite() {
+        return Ok(Vec::new());
+    }
+    let norm = f.scale(&(1.0 / max_c));
+    let fx = norm.partial_x();
+    let fy = norm.partial_y();
+    let eval_fg = |x: f64, y: f64| (norm.eval(&x, &y), fx.eval(&x, &y), fy.eval(&x, &y));
     trace_generic(&eval_fg, cfg)
 }
 
@@ -384,18 +397,29 @@ pub fn trace_cylinder_f64(
     if f.degree().unwrap_or(0) == 0 {
         return Ok(Vec::new());
     }
+    let max_c = f
+        .terms()
+        .iter()
+        .filter(|(_, _, _, c)| c.is_finite())
+        .map(|(_, _, _, c)| c.abs())
+        .fold(0.0_f64, f64::max);
+    if max_c == 0.0 || !max_c.is_finite() {
+        return Ok(Vec::new());
+    }
+    let inv = 1.0 / max_c;
     let eval_fg = |r: f64, theta: f64| {
         let (si, co) = theta.sin_cos();
         let mut val = 0.0;
         let mut dr = 0.0;
         let mut dth = 0.0;
         for (er, ec, es, coeff) in f.terms() {
+            let c_norm = coeff * inv;
             let rp = if *er == 0 { 1.0 } else { r.powi(*er as i32) };
             let cp = if *ec == 0 { 1.0 } else { co.powi(*ec as i32) };
             let sp = if *es == 0 { 1.0 } else { si.powi(*es as i32) };
-            val += coeff * rp * cp * sp;
+            val += c_norm * rp * cp * sp;
             if *er >= 1 {
-                dr += coeff * (*er as f64) * r.powi((*er - 1) as i32) * cp * sp;
+                dr += c_norm * (*er as f64) * r.powi((*er - 1) as i32) * cp * sp;
             }
             let dco = if *ec >= 1 {
                 -(*ec as f64) * co.powi((*ec - 1) as i32) * si * sp
@@ -407,7 +431,7 @@ pub fn trace_cylinder_f64(
             } else {
                 0.0
             };
-            dth += coeff * rp * (dco + dsi);
+            dth += c_norm * rp * (dco + dsi);
         }
         (val, dr, dth)
     };

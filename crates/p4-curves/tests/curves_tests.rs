@@ -79,4 +79,35 @@ fn isoclines_bundle_and_config_validation() {
         trace_implicit_f64(&circle.to_f64(), &bad),
         Err(CurvesError::InvalidConfig(_))
     ));
+
+    let too_deep = TraceConfig {
+        initial_depth: 9,
+        max_depth: 10,
+        ..TraceConfig::default()
+    };
+    assert!(matches!(
+        trace_implicit_f64(&circle.to_f64(), &too_deep),
+        Err(CurvesError::InvalidConfig(_))
+    ));
+}
+
+#[test]
+fn small_rational_circle_and_even_multiplicity_pl_cylinder() {
+    let small = parse_poly2_exact("(x - 3/10)^2 + (y - 3/10)^2 - 1/25").unwrap();
+    let cfg = TraceConfig::with_bounds(-5.0, 5.0, -5.0, 5.0);
+    let lines = trace_implicit_rbig(&small, &cfg).unwrap();
+    assert_residuals_small(&lines, &small.to_f64(), 1e-5, "small_rational_circle");
+
+    let even_line = parse_poly2_exact("(x - y)^2").unwrap();
+    let bundle = trace_poly_bundle_rbig(
+        &even_line,
+        1,
+        2,
+        &TraceConfig::with_bounds(-2.0, 2.0, -2.0, 2.0),
+    )
+    .unwrap();
+    assert!(
+        !bundle.cylinder.is_empty(),
+        "even-multiplicity PL curve must trace on cylinder after square-free decomposition"
+    );
 }

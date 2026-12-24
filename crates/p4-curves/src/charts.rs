@@ -4,9 +4,10 @@
 use std::f64::consts::TAU;
 
 use dashu_ratio::RBig;
+use p4_poly::gcd::square_free_poly2_rbig;
 use p4_poly::{poly_bundle, Poly2, PolyBundle, RealScalar};
 
-use crate::tracer::{trace_cylinder_f64, trace_implicit_f64, trace_implicit_rbig, TraceConfig};
+use crate::tracer::{trace_cylinder_f64, trace_implicit_f64, TraceConfig};
 use crate::CurvesError;
 
 /// Traced polylines across all compactification charts.
@@ -40,8 +41,7 @@ pub fn trace_poly_bundle_rbig(
     q_weight: usize,
     r2_cfg: &TraceConfig,
 ) -> Result<CurveTraces, CurvesError> {
-    let bundle: PolyBundle<RBig> = poly_bundle(f, p_weight, q_weight, &RBig::ZERO)?;
-    if bundle.degree == 0 {
+    if f.degree().unwrap_or(0) == 0 {
         return Ok(CurveTraces::default());
     }
     let inf_cfg = TraceConfig {
@@ -58,19 +58,29 @@ pub fn trace_poly_bundle_rbig(
         y_max: TAU,
         ..r2_cfg.clone()
     };
-    let cylinder = if let Some(ref c) = bundle.cylinder {
-        trace_cylinder_f64(&c.to_f64(), &cyl_cfg)?
-    } else {
-        Vec::new()
-    };
-    Ok(CurveTraces {
-        r2: trace_implicit_rbig(&bundle.r2, r2_cfg)?,
-        u1: trace_implicit_rbig(&bundle.u1, &inf_cfg)?,
-        u2: trace_implicit_rbig(&bundle.u2, &inf_cfg)?,
-        v1: trace_implicit_rbig(&bundle.v1, &inf_cfg)?,
-        v2: trace_implicit_rbig(&bundle.v2, &inf_cfg)?,
-        cylinder,
-    })
+    let mut out = CurveTraces::default();
+    let factors = square_free_poly2_rbig(f)?;
+    for (fac, _) in factors {
+        let bundle: PolyBundle<RBig> = poly_bundle(&fac, p_weight, q_weight, &RBig::ZERO)?;
+        if bundle.degree == 0 {
+            continue;
+        }
+        out.r2
+            .extend(trace_implicit_f64(&bundle.r2.to_f64(), r2_cfg)?);
+        out.u1
+            .extend(trace_implicit_f64(&bundle.u1.to_f64(), &inf_cfg)?);
+        out.u2
+            .extend(trace_implicit_f64(&bundle.u2.to_f64(), &inf_cfg)?);
+        out.v1
+            .extend(trace_implicit_f64(&bundle.v1.to_f64(), &inf_cfg)?);
+        out.v2
+            .extend(trace_implicit_f64(&bundle.v2.to_f64(), &inf_cfg)?);
+        if let Some(ref c) = bundle.cylinder {
+            out.cylinder
+                .extend(trace_cylinder_f64(&c.to_f64(), &cyl_cfg)?);
+        }
+    }
+    Ok(out)
 }
 
 /// Trace a [`Poly2<f64>`] across `R2`, `U1`, `U2`, `V1`, `V2`, and (for PL) `Cylinder`.
