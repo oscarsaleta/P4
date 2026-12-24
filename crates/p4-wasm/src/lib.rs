@@ -82,36 +82,70 @@ impl Session {
         shim::study_json(&mut self.inner, &mut on_progress, &is_cancelled).map_err(to_js_err)
     }
 
+    /// Update RK7(8) integration parameters live without re-running the study.
+    pub fn set_integration(&mut self, integration_json: &str) -> Result<(), JsValue> {
+        shim::set_integration_json(&mut self.inner, integration_json).map_err(to_js_err)
+    }
+
+    pub fn undo_orbit(&mut self) {
+        self.inner.undo_orbit();
+    }
+
+    pub fn clear_orbits(&mut self) {
+        self.inner.clear_orbits();
+    }
+
+    pub fn clear_separatrices(&mut self) {
+        self.inner.clear_separatrices();
+    }
+
+    pub fn clear_arbitrary_curves(&mut self) {
+        self.inner.clear_arbitrary_curves();
+    }
+
+    pub fn clear_isoclines(&mut self) {
+        self.inner.clear_isoclines();
+    }
+
+    pub fn undo_limit_cycle(&mut self) {
+        self.inner.undo_limit_cycle();
+    }
+
+    pub fn clear_limit_cycles(&mut self) {
+        self.inner.clear_limit_cycles();
+    }
+
     /// Integrate an orbit from Cartesian `(x, y)` in direction `dir` (`+1` or `-1`).
     pub fn integrate_orbit(
-        &self,
+        &mut self,
         x: f64,
         y: f64,
         dir: i8,
         view_json: Option<String>,
     ) -> Result<String, JsValue> {
-        shim::integrate_orbit_json(&self.inner, x, y, dir, view_json.as_deref()).map_err(to_js_err)
+        shim::integrate_orbit_json(&mut self.inner, x, y, dir, view_json.as_deref())
+            .map_err(to_js_err)
     }
 
-    /// Compute and project all separatrices for all studied singularities.
-    pub fn plot_all_separatrices(&self, view_json: Option<String>) -> Result<String, JsValue> {
-        shim::plot_all_separatrices_json(&self.inner, view_json.as_deref()).map_err(to_js_err)
+    /// Compute and project all separatrices for all non-virtual studied singularities.
+    pub fn plot_all_separatrices(&mut self, view_json: Option<String>) -> Result<String, JsValue> {
+        shim::plot_all_separatrices_json(&mut self.inner, view_json.as_deref()).map_err(to_js_err)
     }
 
     /// Compute and project separatrices for a single singularity index.
     pub fn plot_singularity_separatrices(
-        &self,
+        &mut self,
         sing_index: usize,
         view_json: Option<String>,
     ) -> Result<String, JsValue> {
-        shim::plot_singularity_separatrices_json(&self.inner, sing_index, view_json.as_deref())
+        shim::plot_singularity_separatrices_json(&mut self.inner, sing_index, view_json.as_deref())
             .map_err(to_js_err)
     }
 
     /// Trace an arbitrary algebraic curve `expr = 0` inside `[x_min, x_max, y_min, y_max]`.
     #[allow(clippy::too_many_arguments)]
     pub fn compute_arbitrary_curve(
-        &self,
+        &mut self,
         expr: &str,
         x_min: f64,
         x_max: f64,
@@ -120,7 +154,7 @@ impl Session {
         view_json: Option<String>,
     ) -> Result<String, JsValue> {
         shim::compute_arbitrary_curve_json(
-            &self.inner,
+            &mut self.inner,
             expr,
             [x_min, x_max, y_min, y_max],
             view_json.as_deref(),
@@ -131,7 +165,7 @@ impl Session {
     /// Trace an isocline (`slope = Some(k)` for `Q - k*P = 0`, `None` for vertical `P = 0`).
     #[allow(clippy::too_many_arguments)]
     pub fn compute_isoclines(
-        &self,
+        &mut self,
         vf_index: usize,
         slope: Option<f64>,
         x_min: f64,
@@ -141,7 +175,7 @@ impl Session {
         view_json: Option<String>,
     ) -> Result<String, JsValue> {
         shim::compute_isoclines_json(
-            &self.inner,
+            &mut self.inner,
             vf_index,
             slope,
             [x_min, x_max, y_min, y_max],
@@ -153,7 +187,7 @@ impl Session {
     /// Search for limit cycles intersecting the transverse segment `[(x0, y0), (x1, y1)]`.
     #[allow(clippy::too_many_arguments)]
     pub fn find_limit_cycles(
-        &self,
+        &mut self,
         x0: f64,
         y0: f64,
         x1: f64,
@@ -162,7 +196,7 @@ impl Session {
         view_json: Option<String>,
     ) -> Result<String, JsValue> {
         shim::find_limit_cycles_json(
-            &self.inner,
+            &mut self.inner,
             [x0, y0],
             [x1, y1],
             grid_samples,
@@ -185,5 +219,10 @@ impl Session {
     /// Re-project the current study scene into a different view configuration JSON.
     pub fn project_scene(&self, view_json: &str) -> Result<String, JsValue> {
         shim::project_scene_json(&self.inner, view_json).map_err(to_js_err)
+    }
+
+    /// Re-project the complete scene (study + all plotted overlays) into `view_json`.
+    pub fn project_full_scene(&self, view_json: &str) -> Result<String, JsValue> {
+        shim::project_full_scene_json(&self.inner, view_json).map_err(to_js_err)
     }
 }

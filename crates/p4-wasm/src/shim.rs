@@ -1,7 +1,9 @@
 //! Pure-Rust JSON shims backing `p4-wasm` so they can be unit-tested natively
 //! with `cargo test` without a browser or Node runtime.
 
-use p4_engine::{builtin_examples, import_inp, Project, Session, ViewSettings};
+use p4_engine::{
+    builtin_examples, import_inp, IntegrationSettings, Project, Session, ViewSettings,
+};
 
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
@@ -50,8 +52,14 @@ pub fn study_json(
     serde_json::to_string(&res).map_err(|e| e.to_string())
 }
 
+pub fn set_integration_json(session: &mut Session, integration_json: &str) -> Result<(), String> {
+    let settings: IntegrationSettings =
+        serde_json::from_str(integration_json).map_err(|e| e.to_string())?;
+    session.set_integration(settings).map_err(|e| e.to_string())
+}
+
 pub fn integrate_orbit_json(
-    session: &Session,
+    session: &mut Session,
     x: f64,
     y: f64,
     dir: i8,
@@ -65,7 +73,7 @@ pub fn integrate_orbit_json(
 }
 
 pub fn plot_all_separatrices_json(
-    session: &Session,
+    session: &mut Session,
     view_json: Option<&str>,
 ) -> Result<String, String> {
     let view = parse_opt_view(view_json)?;
@@ -76,7 +84,7 @@ pub fn plot_all_separatrices_json(
 }
 
 pub fn plot_singularity_separatrices_json(
-    session: &Session,
+    session: &mut Session,
     sing_index: usize,
     view_json: Option<&str>,
 ) -> Result<String, String> {
@@ -88,7 +96,7 @@ pub fn plot_singularity_separatrices_json(
 }
 
 pub fn compute_arbitrary_curve_json(
-    session: &Session,
+    session: &mut Session,
     expr: &str,
     bounds: [f64; 4],
     view_json: Option<&str>,
@@ -101,7 +109,7 @@ pub fn compute_arbitrary_curve_json(
 }
 
 pub fn compute_isoclines_json(
-    session: &Session,
+    session: &mut Session,
     vf_index: usize,
     slope: Option<f64>,
     bounds: [f64; 4],
@@ -115,7 +123,7 @@ pub fn compute_isoclines_json(
 }
 
 pub fn find_limit_cycles_json(
-    session: &Session,
+    session: &mut Session,
     p0: [f64; 2],
     p1: [f64; 2],
     grid_samples: usize,
@@ -142,4 +150,12 @@ pub fn project_scene_json(session: &Session, view_json: &str) -> Result<String, 
     let view: ViewSettings = serde_json::from_str(view_json).map_err(|e| e.to_string())?;
     let res = session.project_scene(&view).map_err(|e| e.to_string())?;
     serde_json::to_string(&res).map_err(|e| e.to_string())
+}
+
+pub fn project_full_scene_json(session: &Session, view_json: &str) -> Result<String, String> {
+    let view: ViewSettings = serde_json::from_str(view_json).map_err(|e| e.to_string())?;
+    let snap = session
+        .project_full_scene(&view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&snap).map_err(|e| e.to_string())
 }
