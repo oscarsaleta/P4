@@ -1,0 +1,22 @@
+[package]
+name = "p4-engine"
+description = "WASM-safe project model, legacy .inp importer, and interactive study session for P4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+p4-analysis.workspace = true
+p4-curves.workspace = true
+p4-ode.workspace = true
+p4-poly.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

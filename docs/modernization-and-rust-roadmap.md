@@ -44,7 +44,7 @@ Ordered backlog to replace `p4.m` and `p4gcf.m` completely in pure Rust:
 2. **[x] Build `p4-roots`:** Univariate Sturm real root isolation + Aberth–Ehrlich / Newton / `MpFloat` polishing; bivariate Sylvester resultant $\operatorname{Res}_y(P,Q)$ with generic shear and 2D Newton polish (`realroot.mpl`).
 3. **[x] Extend `p4-analysis`:** Elementary & semi-elementary classification, invariant/center manifold Taylor jets (`type.mpl`), $O(N \log N)$ monotone-chain Newton polygon + quasi-homogeneous directional blow-up tree & Poincaré–Bendixson index (`blowup.mpl`), infinite singularities (`infinity.mpl`), and single-VF study orchestration.
 4. **[x] Build `p4-curves`:** Native adaptive quadtree + Marching Squares + exact-gradient Newton projection for GCFs, separating curves, arbitrary curves, and isoclines (`p4gcf.m`, `separatingcurves.mpl`, eliminating `plots[implicitplot]`).
-5. **Build `p4-io` / `p4-engine`:** Versioned JSON/TOML project format plus optional legacy `.inp`/`.tab`/`.res` output compatibility so the new engine can optionally drive the legacy GUI without Maple.
+5. **[x] Build `p4-engine`:** Versioned JSON project format, legacy P4/P5 `.inp` importer (handling missing-space region lines), built-in examples, WASM-safe `Session`, and unified `p4` CLI (`study` / `convert`).
 
 ### Phase 3 — ODE Core & Modern UI
 - **[x] Build `p4-ode`:** Type-safe compactification charts (`SpherePoint`), Fehlberg RK7(8) with NaN/Inf exit & preserved adaptive steps, separatrices (fixing `math_desep.cpp`), Brent/Floquet limit-cycle root-finding (backward integration for repelling cycles), and exact Filippov crossing/sliding detection.
