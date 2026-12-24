@@ -119,21 +119,88 @@ fn next_line<'a>(
 }
 
 fn parse_pair<T1: std::str::FromStr, T2: std::str::FromStr>(
-    line: &str,
+    lines: &[&str],
+    idx: &mut usize,
     name: &str,
 ) -> Result<(T1, T2), EngineError> {
-    let mut it = line.split_whitespace();
-    let a = it
-        .next()
-        .ok_or_else(|| EngineError::InpParse(format!("missing first value in {name}")))?
-        .parse::<T1>()
-        .map_err(|_| EngineError::InpParse(format!("invalid first value in {name}: '{line}'")))?;
-    let b = it
-        .next()
-        .ok_or_else(|| EngineError::InpParse(format!("missing second value in {name}")))?
-        .parse::<T2>()
-        .map_err(|_| EngineError::InpParse(format!("invalid second value in {name}: '{line}'")))?;
+    let mut toks = Vec::with_capacity(2);
+    while toks.len() < 2 {
+        let line = next_line(lines, idx, name)?;
+        for t in line.split_whitespace() {
+            toks.push(t);
+            if toks.len() == 2 {
+                break;
+            }
+        }
+    }
+    let a = toks[0].parse::<T1>().map_err(|_| {
+        EngineError::InpParse(format!("invalid first value in {name}: '{}'", toks[0]))
+    })?;
+    let b = toks[1].parse::<T2>().map_err(|_| {
+        EngineError::InpParse(format!("invalid second value in {name}: '{}'", toks[1]))
+    })?;
     Ok((a, b))
+}
+
+fn read_n_tokens<'a>(
+    lines: &'a [&'a str],
+    idx: &mut usize,
+    n: usize,
+    name: &str,
+) -> Result<Vec<&'a str>, EngineError> {
+    let mut toks = Vec::with_capacity(n);
+    while toks.len() < n {
+        let line = next_line(lines, idx, name)?;
+        for t in line.split_whitespace() {
+            toks.push(t);
+            if toks.len() == n {
+                break;
+            }
+        }
+    }
+    Ok(toks)
+}
+
+fn parse_float_or_null(tok: &str, default: f64, name: &str) -> Result<f64, EngineError> {
+    if tok == "(null)" || tok.is_empty() {
+        return Ok(default);
+    }
+    tok.parse::<f64>()
+        .map_err(|_| EngineError::InpParse(format!("invalid {name}: '{tok}'")))
+}
+
+fn read_expr_items(
+    lines: &[&str],
+    idx: &mut usize,
+    count: usize,
+    name: &str,
+) -> Result<Vec<String>, EngineError> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let first = next_line(lines, idx, name)?;
+    let toks: Vec<&str> = first.split_whitespace().collect();
+    // Support compact single-line format when `first` holds `count` tokens and
+    // is NOT a multi-line file where each item sits on its own line.
+    let next_looks_like_region_or_count = lines
+        .get(*idx)
+        .is_some_and(|l| l.parse::<usize>().is_ok() || l.contains('('));
+    if toks.len() == count && (count == 1 || next_looks_like_region_or_count) {
+        return Ok(toks.into_iter().map(clean_null).collect());
+    }
+    let mut out = Vec::with_capacity(count);
+    out.push(clean_null(first));
+    for _ in 1..count {
+        out.push(clean_null(next_line(lines, idx, name)?));
+    }
+    Ok(out)
+}
+
+fn ends_with_operator(s: &str) -> bool {
+    matches!(
+        s.trim_end().chars().last(),
+        Some('+' | '-' | '*' | '/' | '^' | '(' | ',')
+    )
 }
 
 fn import_p4(lines: &[&str]) -> Result<Project, EngineError> {
@@ -148,21 +215,12 @@ fn import_p4(lines: &[&str]) -> Result<Project, EngineError> {
     let precision: usize = next_line(lines, &mut i, "precision")?
         .parse()
         .map_err(|_| EngineError::InpParse("invalid precision".into()))?;
-    let epsilon: f64 = next_line(lines, &mut i, "epsilon")?
-        .parse()
-        .map_err(|_| EngineError::InpParse("invalid epsilon".into()))?;
+    let epsilon = parse_float_or_null(next_line(lines, &mut i, "epsilon")?, 0.01, "epsilon")?;
     let test_sep_raw: i32 = next_line(lines, &mut i, "testsep")?
         .parse()
         .map_err(|_| EngineError::InpParse("invalid testsep".into()))?;
 
-    let lvl_line = next_line(lines, &mut i, "levels")?;
-    let lvl: Vec<&str> = lvl_line.split_whitespace().collect();
-    if lvl.len() < 4 {
-        return Err(EngineError::InpParse(format!(
-            "expected 4 level values, got '{}'",
-            lvl_line
-        )));
-    }
+    let lvl = read_n_tokens(lines, &mut i, 4, "levels")?;
     let taylor_level = lvl[0]
         .parse()
         .map_err(|_| EngineError::InpParse("invalid taylorlevel".into()))?;
@@ -190,13 +248,12 @@ fn import_p4(lines: &[&str]) -> Result<Project, EngineError> {
         ..StudySettings::default()
     };
 
-    let pq_line = next_line(lines, &mut i, "p/q or x0/y0")?;
     if mode == StudyMode::OnePoint {
-        let (x0, y0) = parse_pair::<f64, f64>(pq_line, "x0 y0")?;
-        study.x0 = x0;
-        study.y0 = y0;
+        let (x0_s, y0_s) = parse_pair::<String, String>(lines, &mut i, "x0 y0")?;
+        study.x0 = parse_float_or_null(&x0_s, 0.0, "x0")?;
+        study.y0 = parse_float_or_null(&y0_s, 0.0, "y0")?;
     } else {
-        let (p, q) = parse_pair::<usize, usize>(pq_line, "p q")?;
+        let (p, q) = parse_pair::<usize, usize>(lines, &mut i, "p q")?;
         study.p = p;
         study.q = q;
     }
@@ -211,13 +268,20 @@ fn import_p4(lines: &[&str]) -> Result<Project, EngineError> {
     let mut params = Vec::with_capacity(num_params);
     for k in 0..num_params {
         let pline = next_line(lines, &mut i, &format!("param[{k}]"))?;
-        let mut it = pline.split_whitespace();
-        let label = clean_null(
-            it.next()
-                .ok_or_else(|| EngineError::InpParse("missing param label".into()))?,
-        );
-        let value = clean_null(it.next().unwrap_or("0"));
-        params.push(ParamSpec { label, value });
+        if let Some((lbl, rest)) = pline.split_once(char::is_whitespace) {
+            // Preserve the entire remainder of the line so spaced expressions like "mu 1 / 2" stay intact.
+            params.push(ParamSpec {
+                label: clean_null(lbl.trim()),
+                value: clean_null(rest.trim()),
+            });
+        } else {
+            // Real legacy P4 format: label and value sit on consecutive lines.
+            let val_line = next_line(lines, &mut i, &format!("param[{k}] value"))?;
+            params.push(ParamSpec {
+                label: clean_null(pline),
+                value: clean_null(val_line),
+            });
+        }
     }
     if let Some(p0_line) = lines.get(i) {
         if let Ok(p0) = p0_line.parse::<usize>() {
@@ -248,47 +312,58 @@ fn import_p5(lines: &[&str]) -> Result<Project, EngineError> {
         ..StudySettings::default()
     };
 
-    let pq_line = next_line(lines, &mut i, "p/q or x0/y0")?;
     if mode == StudyMode::OnePoint {
-        let (x0, y0) = parse_pair::<f64, f64>(pq_line, "x0 y0")?;
-        study.x0 = x0;
-        study.y0 = y0;
+        let (x0_s, y0_s) = parse_pair::<String, String>(lines, &mut i, "x0 y0")?;
+        study.x0 = parse_float_or_null(&x0_s, 0.0, "x0")?;
+        study.y0 = parse_float_or_null(&y0_s, 0.0, "y0")?;
     } else {
-        let (p, q) = parse_pair::<usize, usize>(pq_line, "p q")?;
+        let (p, q) = parse_pair::<usize, usize>(lines, &mut i, "p q")?;
         study.p = p;
         study.q = q;
     }
 
-    let (num_vf, num_curves) = parse_pair::<usize, usize>(
-        next_line(lines, &mut i, "numVF numSeparatingCurves")?,
-        "numVF numSeparatingCurves",
-    )?;
+    let (num_vf, num_curves) =
+        parse_pair::<usize, usize>(lines, &mut i, "numVF numSeparatingCurves")?;
     let mut separating_curves = Vec::with_capacity(num_curves);
     for k in 0..num_curves {
         let line = next_line(lines, &mut i, &format!("curve[{k}]"))?;
-        let mut parts = line.split_whitespace().collect::<Vec<_>>();
-        let num_points = if parts.len() >= 2 {
-            parts
-                .pop()
-                .and_then(|s| s.parse::<usize>().ok())
-                .unwrap_or(400)
-        } else {
-            400
-        };
-        let expr = clean_null(&parts.join(" "));
-        separating_curves.push(SeparatingCurveSpec { expr, num_points });
+        // Compact single-line fixture: e.g. "x^2+y^2-1 400" where prefix doesn't end in an operator.
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() >= 2 {
+            if let Ok(pts) = parts[parts.len() - 1].parse::<usize>() {
+                let prefix = parts[..parts.len() - 1].join(" ");
+                if !ends_with_operator(&prefix) && pts >= 1 {
+                    separating_curves.push(SeparatingCurveSpec {
+                        expr: clean_null(&prefix),
+                        num_points: pts,
+                    });
+                    continue;
+                }
+            }
+        }
+        // Real legacy P5 puts numPoints (>= 1) on the next line by itself.
+        if let Some(next) = lines.get(i) {
+            if let Ok(pts) = next.parse::<usize>() {
+                if pts >= 1 {
+                    i += 1;
+                    separating_curves.push(SeparatingCurveSpec {
+                        expr: clean_null(line),
+                        num_points: pts,
+                    });
+                    continue;
+                }
+            }
+        }
+        separating_curves.push(SeparatingCurveSpec {
+            expr: clean_null(line),
+            num_points: 400,
+        });
     }
 
     let num_params: usize = next_line(lines, &mut i, "numParams")?
         .parse()
         .map_err(|_| EngineError::InpParse("invalid numParams".into()))?;
-    let mut param_labels = Vec::with_capacity(num_params);
-    if num_params > 0 {
-        let label_line = next_line(lines, &mut i, "param labels")?;
-        for tok in label_line.split_whitespace() {
-            param_labels.push(clean_null(tok));
-        }
-    }
+    let param_labels = read_expr_items(lines, &mut i, num_params, "param labels")?;
 
     let num_vf_regions: usize = next_line(lines, &mut i, "numVFRegions")?
         .parse()
@@ -296,7 +371,19 @@ fn import_p5(lines: &[&str]) -> Result<Project, EngineError> {
     let mut vf_regions = Vec::with_capacity(num_vf_regions);
     for k in 0..num_vf_regions {
         let rline = next_line(lines, &mut i, &format!("vf_region[{k}]"))?;
-        vf_regions.push(parse_region_line(rline, num_curves)?);
+        let reg = parse_region_line(rline, num_curves)?;
+        if reg.index >= num_vf {
+            return Err(EngineError::InpParse(format!(
+                "vf_region[{k}].index {} out of range (num_vf = {num_vf})",
+                reg.index
+            )));
+        }
+        if reg.signs.contains(&0) {
+            return Err(EngineError::InpParse(format!(
+                "vf_region[{k}] must not contain sign 0"
+            )));
+        }
+        vf_regions.push(reg);
     }
 
     let num_curve_regions: usize = next_line(lines, &mut i, "numCurveRegions")?
@@ -305,50 +392,72 @@ fn import_p5(lines: &[&str]) -> Result<Project, EngineError> {
     let mut curve_regions = Vec::with_capacity(num_curve_regions);
     for k in 0..num_curve_regions {
         let rline = next_line(lines, &mut i, &format!("curve_region[{k}]"))?;
-        curve_regions.push(parse_region_line(rline, num_curves)?);
+        let reg = parse_region_line(rline, num_curves)?;
+        if reg.index >= num_curves {
+            return Err(EngineError::InpParse(format!(
+                "curve_region[{k}].index {} out of range (num_curves = {num_curves})",
+                reg.index
+            )));
+        }
+        curve_regions.push(reg);
     }
 
     let mut vector_fields = Vec::with_capacity(num_vf);
     for v_idx in 0..num_vf {
-        let sline = next_line(lines, &mut i, &format!("vf[{v_idx}] settings"))?;
-        let stoks: Vec<&str> = sline.split_whitespace().collect();
-        if stoks.len() < 4 {
-            return Err(EngineError::InpParse(format!(
-                "expected 4 settings for vf[{v_idx}], got '{sline}'"
-            )));
-        }
-        let lline = next_line(lines, &mut i, &format!("vf[{v_idx}] levels"))?;
-        let ltoks: Vec<&str> = lline.split_whitespace().collect();
-        if ltoks.len() < 4 {
-            return Err(EngineError::InpParse(format!(
-                "expected 4 levels for vf[{v_idx}], got '{lline}'"
-            )));
-        }
+        let stoks = read_n_tokens(lines, &mut i, 4, &format!("vf[{v_idx}] settings"))?;
+        let numeric_v = stoks[0]
+            .parse::<i32>()
+            .map_err(|_| EngineError::InpParse(format!("invalid numeric flag in vf[{v_idx}]")))?;
+        let precision_v = stoks[1]
+            .parse::<usize>()
+            .map_err(|_| EngineError::InpParse(format!("invalid precision in vf[{v_idx}]")))?;
+        let epsilon_v = parse_float_or_null(stoks[2], 0.01, &format!("epsilon in vf[{v_idx}]"))?;
+        let test_sep_v = stoks[3]
+            .parse::<i32>()
+            .map_err(|_| EngineError::InpParse(format!("invalid testsep in vf[{v_idx}]")))?;
+
+        let ltoks = read_n_tokens(lines, &mut i, 4, &format!("vf[{v_idx}] levels"))?;
+        let taylor_v = ltoks[0]
+            .parse::<usize>()
+            .map_err(|_| EngineError::InpParse(format!("invalid taylorlevel in vf[{v_idx}]")))?;
+        let numlvl_v = ltoks[1]
+            .parse::<usize>()
+            .map_err(|_| EngineError::InpParse(format!("invalid numericlevel in vf[{v_idx}]")))?;
+        let maxlvl_v = ltoks[2]
+            .parse::<usize>()
+            .map_err(|_| EngineError::InpParse(format!("invalid maxlevel in vf[{v_idx}]")))?;
+        let weak_v = ltoks[3]
+            .parse::<usize>()
+            .map_err(|_| EngineError::InpParse(format!("invalid weakness in vf[{v_idx}]")))?;
+
         if v_idx == 0 {
-            study.numeric = stoks[0].parse::<i32>().unwrap_or(1) != 0;
-            study.precision = stoks[1].parse().unwrap_or(8);
-            study.epsilon = stoks[2].parse().unwrap_or(0.01);
-            study.test_sep = stoks[3].parse::<i32>().unwrap_or(0) != 0;
-            study.taylor_level = ltoks[0].parse().unwrap_or(10);
-            study.numeric_level = ltoks[1].parse().unwrap_or(10);
-            study.max_level = ltoks[2].parse().unwrap_or(10);
-            study.weakness_level = ltoks[3].parse().unwrap_or(5);
+            study.numeric = numeric_v != 0;
+            study.precision = precision_v;
+            study.epsilon = epsilon_v;
+            study.test_sep = test_sep_v != 0;
+            study.taylor_level = taylor_v;
+            study.numeric_level = numlvl_v;
+            study.max_level = maxlvl_v;
+            study.weakness_level = weak_v;
         }
 
         let xdot = clean_null(next_line(lines, &mut i, &format!("vf[{v_idx}] xdot"))?);
         let ydot = clean_null(next_line(lines, &mut i, &format!("vf[{v_idx}] ydot"))?);
         let gcf = clean_null(next_line(lines, &mut i, &format!("vf[{v_idx}] gcf"))?);
-        let mut params = Vec::with_capacity(num_params);
-        if num_params > 0 {
-            let vline = next_line(lines, &mut i, &format!("vf[{v_idx}] param values"))?;
-            let vals: Vec<&str> = vline.split_whitespace().collect();
-            for (k, lbl) in param_labels.iter().enumerate() {
-                params.push(ParamSpec {
-                    label: lbl.clone(),
-                    value: clean_null(vals.get(k).copied().unwrap_or("0")),
-                });
-            }
-        }
+        let vals = read_expr_items(
+            lines,
+            &mut i,
+            num_params,
+            &format!("vf[{v_idx}] param values"),
+        )?;
+        let params: Vec<ParamSpec> = param_labels
+            .iter()
+            .zip(vals)
+            .map(|(lbl, value)| ParamSpec {
+                label: lbl.clone(),
+                value,
+            })
+            .collect();
         vector_fields.push(VectorFieldSpec {
             xdot,
             ydot,

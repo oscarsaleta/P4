@@ -5,18 +5,22 @@ use std::collections::BTreeMap;
 use p4_analysis::{
     study_vector_field_mpf, study_vector_field_rbig, ChartKind, Singularity, StudyConfig, StudyType,
 };
-use p4_curves::{isocline_poly, trace_poly_bundle_f64, trace_poly_bundle_rbig, TraceConfig};
+use p4_curves::{
+    isocline_poly, trace_poly_bundle_f64, trace_poly_bundle_rbig, CurveTraces, TraceConfig,
+};
 use p4_ode::{
     find_limit_cycles, integrate_orbit, plot_all_separatrices, plot_singularity_separatrices,
-    r2_to_sphere, Compactification, CompiledSystem, IntParams, LimitCycleConfig, PiecewiseSystem,
-    ViewMode,
+    r2_to_sphere, Compactification, CompiledSystem, IntParams, LimitCycle, LimitCycleConfig, Orbit,
+    PiecewiseSystem, SeparatrixTrace, ViewMode,
 };
 use p4_poly::parser::{parse_param_value, parse_poly2_expr, ParamValue, ParsedPoly};
-use p4_poly::{MpFloat, Poly2, RBig, Vf2};
+use p4_poly::{Poly2, RBig, Vf2};
 
-use crate::project::{Project, StudyMode, VectorFieldSpec, ViewKind, ViewSettings};
+use crate::project::{
+    IntegrationSettings, Project, StudyMode, VectorFieldSpec, ViewKind, ViewSettings,
+};
 use crate::scene::{
-    project_chart_polylines, separatrix_to_dto, LimitCycleDto, OrbitDto, PolylineDto,
+    project_curve_traces, separatrix_to_dto, LimitCycleDto, OrbitDto, PolylineDto, SceneSnapshot,
     SingularityDto, StudyResult,
 };
 use crate::EngineError;
@@ -82,6 +86,104 @@ pub fn compactification_of(project: &Project) -> Compactification {
     }
 }
 
+fn validate_projection(projection: f64) -> Result<(), EngineError> {
+    if !projection.is_finite() || projection > 0.0 {
+        return Err(EngineError::InvalidProject(format!(
+            "view projection pole must be finite and <= 0, got {projection}"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_view(view: &ViewSettings) -> Result<(), EngineError> {
+    validate_projection(view.projection)?;
+    if !view.x_min.is_finite()
+        || !view.x_max.is_finite()
+        || !view.y_min.is_finite()
+        || !view.y_max.is_finite()
+    {
+        return Err(EngineError::InvalidProject(
+            "view bounds must be finite".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn compactification_for_view(
+    project: &Project,
+    view: &ViewSettings,
+) -> Result<Compactification, EngineError> {
+    validate_view(view)?;
+    if project.study.p == 1 && project.study.q == 1 {
+        Ok(Compactification::Poincare {
+            projection: view.projection,
+        })
+    } else {
+        Ok(Compactification::PoincareLyapunov {
+            p: project.study.p.max(1),
+            q: project.study.q.max(1),
+        })
+    }
+}
+
+fn validate_regions(project: &Project) -> Result<(), EngineError> {
+    let n_vf = project.vector_fields.len();
+    let n_curves = project.separating_curves.len();
+    for (i, r) in project.vf_regions.iter().enumerate() {
+        if r.index >= n_vf {
+            return Err(EngineError::InvalidProject(format!(
+                "vf_regions[{i}].index {} out of range (num_vf = {n_vf})",
+                r.index
+            )));
+        }
+        if r.signs.len() != n_curves {
+            return Err(EngineError::InvalidProject(format!(
+                "vf_regions[{i}].signs length {} does not match separating_curves count {n_curves}",
+                r.signs.len()
+            )));
+        }
+        if r.signs.iter().any(|&s| s != -1 && s != 1) {
+            return Err(EngineError::InvalidProject(format!(
+                "vf_regions[{i}].signs must contain only -1 or 1"
+            )));
+        }
+    }
+    for (i, r) in project.curve_regions.iter().enumerate() {
+        if r.index >= n_curves {
+            return Err(EngineError::InvalidProject(format!(
+                "curve_regions[{i}].index {} out of range (num_curves = {n_curves})",
+                r.index
+            )));
+        }
+        if r.signs.len() != n_curves {
+            return Err(EngineError::InvalidProject(format!(
+                "curve_regions[{i}].signs length {} does not match separating_curves count {n_curves}",
+                r.signs.len()
+            )));
+        }
+        if r.signs.iter().any(|&s| s != -1 && s != 0 && s != 1) {
+            return Err(EngineError::InvalidProject(format!(
+                "curve_regions[{i}].signs must contain only -1, 0, or 1"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_bounds(bounds: [f64; 4]) -> Result<(), EngineError> {
+    if bounds.iter().any(|v| !v.is_finite()) {
+        return Err(EngineError::InvalidProject(
+            "curve bounds must be finite".into(),
+        ));
+    }
+    if bounds[1] <= bounds[0] || bounds[3] <= bounds[2] {
+        return Err(EngineError::InvalidProject(
+            "curve max bounds must exceed min bounds".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn view_mode_of(vs: &ViewSettings) -> ViewMode {
     match vs.kind {
         ViewKind::Disc => ViewMode::Disc,
@@ -98,10 +200,15 @@ pub fn view_mode_of(vs: &ViewSettings) -> ViewMode {
     }
 }
 
-fn parse_vf_spec(
-    spec: &VectorFieldSpec,
-    prec_digits: usize,
-) -> Result<(ParsedPoly, ParsedPoly, Option<ParsedPoly>, bool), EngineError> {
+struct ParsedVfSpec {
+    p: ParsedPoly,
+    q: ParsedPoly,
+    user_gcf: Option<ParsedPoly>,
+    params: BTreeMap<String, ParamValue>,
+    used_num: bool,
+}
+
+fn parse_vf_spec(spec: &VectorFieldSpec, prec_digits: usize) -> Result<ParsedVfSpec, EngineError> {
     let mut params: BTreeMap<String, ParamValue> = BTreeMap::new();
     let mut used_num = false;
     for ps in &spec.params {
@@ -124,17 +231,31 @@ fn parse_vf_spec(
         used_num |= g.used_numeric_constants();
         Some(g)
     };
-    Ok((p, q, user_gcf, used_num))
+    Ok(ParsedVfSpec {
+        p,
+        q,
+        user_gcf,
+        params,
+        used_num,
+    })
 }
 
-/// Interactive stateful session owning compiled ODE system and study results.
+/// Interactive stateful session owning compiled ODE system, study results, and
+/// view-independent plotted overlays so switching views re-projects cleanly.
 pub struct Session {
     project: Project,
     compiled: Option<CompiledSystem>,
     reduced_rbig: Vec<Option<Vf2<RBig>>>,
-    singularities: Vec<(Singularity, bool)>,
-    sep_curves_dto: Vec<PolylineDto>,
-    gcf_curves_dto: Vec<PolylineDto>,
+    shared_params: BTreeMap<String, ParamValue>,
+    /// `(singularity, is_infinite, vf_index, is_virtual)`
+    singularities: Vec<(Singularity, bool, usize, bool)>,
+    gcf_traces: Vec<CurveTraces>,
+    sep_traces: Vec<CurveTraces>,
+    orbits: Vec<Orbit>,
+    separatrices: Vec<SeparatrixTrace>,
+    limit_cycles: Vec<LimitCycle>,
+    arbitrary_curves: Vec<CurveTraces>,
+    isoclines: Vec<CurveTraces>,
     fin_log: String,
     inf_log: String,
     sing_inf: bool,
@@ -153,13 +274,21 @@ impl Session {
                 "weights p and q must be positive".into(),
             ));
         }
+        validate_view(&project.view)?;
+        validate_regions(&project)?;
         Ok(Self {
             project,
             compiled: None,
             reduced_rbig: Vec::new(),
+            shared_params: BTreeMap::new(),
             singularities: Vec::new(),
-            sep_curves_dto: Vec::new(),
-            gcf_curves_dto: Vec::new(),
+            gcf_traces: Vec::new(),
+            sep_traces: Vec::new(),
+            orbits: Vec::new(),
+            separatrices: Vec::new(),
+            limit_cycles: Vec::new(),
+            arbitrary_curves: Vec::new(),
+            isoclines: Vec::new(),
             fin_log: String::new(),
             inf_log: String::new(),
             sing_inf: false,
@@ -171,16 +300,62 @@ impl Session {
         &self.project
     }
 
+    /// Update RK7(8) integration parameters live without re-running the study.
+    pub fn set_integration(&mut self, settings: IntegrationSettings) -> Result<(), EngineError> {
+        if !settings.h_min.is_finite()
+            || !settings.h_max.is_finite()
+            || !settings.step_size.is_finite()
+            || !settings.tolerance.is_finite()
+            || !settings.branch_h_min.is_finite()
+        {
+            return Err(EngineError::InvalidProject(
+                "integration parameters must be finite".into(),
+            ));
+        }
+        self.project.integration = settings;
+        Ok(())
+    }
+
+    pub fn undo_orbit(&mut self) {
+        self.orbits.pop();
+    }
+
+    pub fn clear_orbits(&mut self) {
+        self.orbits.clear();
+    }
+
+    pub fn clear_separatrices(&mut self) {
+        self.separatrices.clear();
+    }
+
+    pub fn clear_arbitrary_curves(&mut self) {
+        self.arbitrary_curves.clear();
+    }
+
+    pub fn clear_isoclines(&mut self) {
+        self.isoclines.clear();
+    }
+
+    pub fn undo_limit_cycle(&mut self) {
+        self.limit_cycles.pop();
+    }
+
+    pub fn clear_limit_cycles(&mut self) {
+        self.limit_cycles.clear();
+    }
+
     /// Execute the full qualitative study across all vector field pieces.
     pub fn study(
         &mut self,
         on_progress: &mut dyn FnMut(f64, &str),
         is_cancelled: &dyn Fn() -> bool,
     ) -> Result<StudyResult, EngineError> {
+        validate_view(&self.project.view)?;
+        validate_regions(&self.project)?;
         let cfg = to_study_config(&self.project);
         let work = cfg.working_digits();
         let stype = to_study_type(&self.project);
-        let comp = compactification_of(&self.project);
+        let comp = compactification_for_view(&self.project, &self.project.view)?;
         let view = view_mode_of(&self.project.view);
 
         let n_vf = self.project.vector_fields.len();
@@ -191,8 +366,9 @@ impl Session {
         let mut red_fields = Vec::with_capacity(n_vf);
         let mut red_rbig_fields: Vec<Option<Vf2<RBig>>> = Vec::with_capacity(n_vf);
         let mut gcf_factors = Vec::with_capacity(n_vf);
-        let mut all_sings: Vec<(Singularity, bool)> = Vec::new();
-        let mut gcf_curves_dto = Vec::new();
+        let mut all_sings: Vec<(Singularity, bool, usize, bool)> = Vec::new();
+        let mut gcf_traces = Vec::new();
+        let mut shared_params = BTreeMap::new();
         let mut fin_log = String::new();
         let mut inf_log = String::new();
         let mut used_num_any = false;
@@ -214,14 +390,28 @@ impl Session {
                 &format!("Studying vector field {}...", i + 1),
             );
 
-            let (p_parsed, q_parsed, gcf_parsed, used_num) = parse_vf_spec(vf_spec, work)?;
+            let ParsedVfSpec {
+                p: p_parsed,
+                q: q_parsed,
+                user_gcf: gcf_parsed,
+                params: params_i,
+                used_num,
+            } = parse_vf_spec(vf_spec, work)?;
+            if i == 0 {
+                shared_params = params_i;
+            }
             used_num_any |= used_num;
 
             let (res, red_r_opt) = match (&p_parsed, &q_parsed) {
                 (ParsedPoly::Exact(pr), ParsedPoly::Exact(qr)) => {
                     let ug = match gcf_parsed {
                         Some(ParsedPoly::Exact(ref g)) => Some(g),
-                        _ => None,
+                        Some(ParsedPoly::Numeric { .. }) => {
+                            return Err(EngineError::InvalidProject(
+                                "explicit GCF with numeric constants is not yet supported in exact mode".into(),
+                            ));
+                        }
+                        None => None,
                     };
                     let r = study_vector_field_rbig(pr, qr, ug, &stype, &cfg)?;
                     let red_r = if let Some(g) = ug {
@@ -247,6 +437,11 @@ impl Session {
                     (r, Some(red_r))
                 }
                 _ => {
+                    if gcf_parsed.is_some() {
+                        return Err(EngineError::InvalidProject(
+                            "explicit GCF is not supported with numeric constants; set GCF to 0 for auto".into(),
+                        ));
+                    }
                     let pm = p_parsed.to_mpf(work);
                     let qm = q_parsed.to_mpf(work);
                     (study_vector_field_mpf(&pm, &qm, &stype, &cfg)?, None)
@@ -262,27 +457,25 @@ impl Session {
             inf_log.push_str(&res.inf_log);
 
             for s in res.finite_singularities {
-                all_sings.push((s, false));
+                all_sings.push((s, false, i, false));
             }
             if let Some(ref inf) = res.infinite {
                 sing_inf_any |= inf.sing_inf;
                 for s in &inf.u1_v1_sings {
-                    all_sings.push((s.clone(), true));
+                    all_sings.push((s.clone(), true, i, false));
                 }
                 for s in &inf.u2_v2_sings {
-                    all_sings.push((s.clone(), true));
+                    all_sings.push((s.clone(), true, i, false));
                 }
             }
 
             if res.gcf.had_common_factor {
-                let traces =
-                    trace_poly_bundle_f64(&res.gcf.gcf, cfg.p_weight, cfg.q_weight, &trace_cfg)?;
-                gcf_curves_dto.extend(project_chart_polylines(
-                    &traces.r2,
-                    ChartKind::R2,
-                    comp,
-                    view,
-                ));
+                gcf_traces.push(trace_poly_bundle_f64(
+                    &res.gcf.gcf,
+                    cfg.p_weight,
+                    cfg.q_weight,
+                    &trace_cfg,
+                )?);
             }
 
             orig_fields.push(res.gcf.orig);
@@ -290,9 +483,9 @@ impl Session {
             gcf_factors.push(res.gcf.gcf);
         }
 
-        // Parse and trace separating curves
+        // Parse and trace separating curves using piece 0's parameter map
         let mut sep_polys = Vec::with_capacity(n_curves);
-        let mut sep_curves_dto = Vec::new();
+        let mut sep_traces = Vec::new();
         for (k, cs) in self.project.separating_curves.iter().enumerate() {
             if is_cancelled() {
                 return Err(EngineError::Cancelled);
@@ -301,7 +494,7 @@ impl Session {
                 ((n_vf + k) as f64) / total_steps,
                 &format!("Tracing separating curve {}...", k + 1),
             );
-            let parsed = parse_poly2_expr(&cs.expr, &BTreeMap::new(), work)?;
+            let parsed = parse_poly2_expr(&cs.expr, &shared_params, work)?;
             used_num_any |= parsed.used_numeric_constants();
             let traces = match &parsed {
                 ParsedPoly::Exact(pr) => {
@@ -311,12 +504,7 @@ impl Session {
                     trace_poly_bundle_f64(&poly.to_f64(), cfg.p_weight, cfg.q_weight, &trace_cfg)?
                 }
             };
-            sep_curves_dto.extend(project_chart_polylines(
-                &traces.r2,
-                ChartKind::R2,
-                comp,
-                view,
-            ));
+            sep_traces.push(traces);
             sep_polys.push(parsed.to_f64());
         }
 
@@ -336,32 +524,67 @@ impl Session {
         };
         let compiled = CompiledSystem::compile(pw, comp)?;
 
+        // Tag virtual singularities in piecewise systems
+        if n_vf > 1 && !compiled.piecewise.separating_curves.is_empty() {
+            for (s, is_inf, vf_idx, is_virtual) in &mut all_sings {
+                if !*is_inf {
+                    let (x, y) = s.position();
+                    let active = compiled.piecewise.vf_index_at(x, y);
+                    let on_boundary = compiled.piecewise.sign_vector(x, y, 1e-9).contains(&0);
+                    if !on_boundary && active != *vf_idx {
+                        *is_virtual = true;
+                    }
+                }
+            }
+        }
+
         self.compiled = Some(compiled);
         self.reduced_rbig = red_rbig_fields;
+        self.shared_params = shared_params;
         self.singularities = all_sings;
-        self.sep_curves_dto = sep_curves_dto;
-        self.gcf_curves_dto = gcf_curves_dto;
+        self.gcf_traces = gcf_traces;
+        self.sep_traces = sep_traces;
+        self.orbits.clear();
+        self.separatrices.clear();
+        self.limit_cycles.clear();
+        self.arbitrary_curves.clear();
+        self.isoclines.clear();
         self.fin_log = fin_log;
         self.inf_log = inf_log;
         self.sing_inf = sing_inf_any;
         self.used_numeric_constants = used_num_any;
 
         on_progress(1.0, "Study complete.");
-        self.build_study_result(view)
+        self.build_study_result(comp, view)
     }
 
-    fn build_study_result(&self, view: ViewMode) -> Result<StudyResult, EngineError> {
-        let comp = compactification_of(&self.project);
+    fn build_study_result(
+        &self,
+        comp: Compactification,
+        view: ViewMode,
+    ) -> Result<StudyResult, EngineError> {
         let singularities = self
             .singularities
             .iter()
             .enumerate()
-            .map(|(i, (s, is_inf))| SingularityDto::from_singularity(i, s, *is_inf, comp, view))
+            .map(|(i, (s, is_inf, _, is_virt))| {
+                SingularityDto::from_singularity(i, s, *is_inf, *is_virt, comp, view)
+            })
+            .collect();
+        let gcf_curves = self
+            .gcf_traces
+            .iter()
+            .flat_map(|t| project_curve_traces(t, comp, view))
+            .collect();
+        let separating_curves = self
+            .sep_traces
+            .iter()
+            .flat_map(|t| project_curve_traces(t, comp, view))
             .collect();
         Ok(StudyResult {
             singularities,
-            gcf_curves: self.gcf_curves_dto.clone(),
-            separating_curves: self.sep_curves_dto.clone(),
+            gcf_curves,
+            separating_curves,
             fin_log: self.fin_log.clone(),
             inf_log: self.inf_log.clone(),
             used_numeric_constants: self.used_numeric_constants,
@@ -373,69 +596,88 @@ impl Session {
 
     /// Integrate an orbit from Cartesian `(x, y)` in direction `dir` (`+1` forward, `-1` backward).
     pub fn integrate_orbit(
-        &self,
+        &mut self,
         x: f64,
         y: f64,
         dir: i8,
         view: Option<ViewSettings>,
     ) -> Result<OrbitDto, EngineError> {
+        if !x.is_finite() || !y.is_finite() {
+            return Err(EngineError::InvalidProject(
+                "orbit seed coordinates must be finite".into(),
+            ));
+        }
         let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let params = to_int_params(&self.project);
-        let comp = compactification_of(&self.project);
-        let vm = view_mode_of(view.as_ref().unwrap_or(&self.project.view));
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
         let seed = r2_to_sphere(x, y, comp);
         let orbit = integrate_orbit(sys, seed, dir, &params)?;
-        Ok(OrbitDto::from_orbit(&orbit, comp, vm, None, None))
+        let dto = OrbitDto::from_orbit(&orbit, comp, vm, None, None);
+        self.orbits.push(orbit);
+        Ok(dto)
     }
 
-    /// Integrate all separatrices of all studied singularities.
+    /// Integrate all separatrices of all non-virtual studied singularities.
     pub fn plot_all_separatrices(
-        &self,
+        &mut self,
         view: Option<ViewSettings>,
     ) -> Result<Vec<OrbitDto>, EngineError> {
         let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let params = to_int_params(&self.project);
-        let comp = compactification_of(&self.project);
-        let vm = view_mode_of(view.as_ref().unwrap_or(&self.project.view));
-        let raw_sings: Vec<Singularity> =
-            self.singularities.iter().map(|(s, _)| s.clone()).collect();
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        let raw_sings: Vec<Singularity> = self
+            .singularities
+            .iter()
+            .filter(|(_, _, _, is_virt)| !*is_virt)
+            .map(|(s, _, _, _)| s.clone())
+            .collect();
         let traces = plot_all_separatrices(sys, &raw_sings, &params)?;
-        Ok(traces
+        let dtos = traces
             .iter()
             .map(|t| separatrix_to_dto(t, comp, vm))
-            .collect())
+            .collect();
+        self.separatrices = traces;
+        Ok(dtos)
     }
 
     /// Integrate separatrices for a single singularity by index.
     pub fn plot_singularity_separatrices(
-        &self,
+        &mut self,
         sing_index: usize,
         view: Option<ViewSettings>,
     ) -> Result<Vec<OrbitDto>, EngineError> {
         let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
-        let (sing, _) = self.singularities.get(sing_index).ok_or_else(|| {
+        let (sing, _, _, _) = self.singularities.get(sing_index).ok_or_else(|| {
             EngineError::InvalidProject(format!("invalid singularity index {sing_index}"))
         })?;
         let params = to_int_params(&self.project);
-        let comp = compactification_of(&self.project);
-        let vm = view_mode_of(view.as_ref().unwrap_or(&self.project.view));
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
         let traces = plot_singularity_separatrices(sys, sing, &params)?;
-        Ok(traces
+        let dtos = traces
             .iter()
             .map(|t| separatrix_to_dto(t, comp, vm))
-            .collect())
+            .collect();
+        self.separatrices.extend(traces);
+        Ok(dtos)
     }
 
     /// Trace an arbitrary algebraic curve expression `expr = 0`.
     pub fn compute_arbitrary_curve(
-        &self,
+        &mut self,
         expr: &str,
         bounds: [f64; 4],
         view: Option<ViewSettings>,
     ) -> Result<Vec<PolylineDto>, EngineError> {
+        validate_bounds(bounds)?;
         let cfg = to_study_config(&self.project);
         let work = cfg.working_digits();
-        let parsed = parse_poly2_expr(expr, &BTreeMap::new(), work)?;
+        let parsed = parse_poly2_expr(expr, &self.shared_params, work)?;
         let tcfg = TraceConfig::with_bounds(bounds[0], bounds[1], bounds[2], bounds[3]);
         let traces = match &parsed {
             ParsedPoly::Exact(pr) => trace_poly_bundle_rbig(pr, cfg.p_weight, cfg.q_weight, &tcfg)?,
@@ -443,19 +685,30 @@ impl Session {
                 trace_poly_bundle_f64(&poly.to_f64(), cfg.p_weight, cfg.q_weight, &tcfg)?
             }
         };
-        let comp = compactification_of(&self.project);
-        let vm = view_mode_of(view.as_ref().unwrap_or(&self.project.view));
-        Ok(project_chart_polylines(&traces.r2, ChartKind::R2, comp, vm))
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        let dtos = project_curve_traces(&traces, comp, vm);
+        self.arbitrary_curves.push(traces);
+        Ok(dtos)
     }
 
     /// Trace an isocline (`slope = Some(k)` for `Q - k*P = 0`, `None` for vertical `P = 0`).
     pub fn compute_isoclines(
-        &self,
+        &mut self,
         vf_index: usize,
         slope: Option<f64>,
         bounds: [f64; 4],
         view: Option<ViewSettings>,
     ) -> Result<Vec<PolylineDto>, EngineError> {
+        validate_bounds(bounds)?;
+        if let Some(k) = slope {
+            if !k.is_finite() {
+                return Err(EngineError::InvalidProject(
+                    "isocline slope must be finite".into(),
+                ));
+            }
+        }
         let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let vf =
             sys.piecewise.reduced_fields.get(vf_index).ok_or_else(|| {
@@ -474,34 +727,45 @@ impl Session {
             let poly: Poly2<f64> = isocline_poly(&vf.p, &vf.q, slope);
             trace_poly_bundle_f64(&poly, cfg.p_weight, cfg.q_weight, &tcfg)?
         };
-        let comp = compactification_of(&self.project);
-        let vm = view_mode_of(view.as_ref().unwrap_or(&self.project.view));
-        Ok(project_chart_polylines(&traces.r2, ChartKind::R2, comp, vm))
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        let dtos = project_curve_traces(&traces, comp, vm);
+        self.isoclines.push(traces);
+        Ok(dtos)
     }
 
     /// Search for limit cycles intersecting transverse segment `[p0, p1]`.
     pub fn find_limit_cycles(
-        &self,
+        &mut self,
         p0: [f64; 2],
         p1: [f64; 2],
         grid_samples: usize,
         view: Option<ViewSettings>,
     ) -> Result<Vec<LimitCycleDto>, EngineError> {
+        if !p0[0].is_finite() || !p0[1].is_finite() || !p1[0].is_finite() || !p1[1].is_finite() {
+            return Err(EngineError::InvalidProject(
+                "limit cycle segment endpoints must be finite".into(),
+            ));
+        }
         let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let params = to_int_params(&self.project);
-        let comp = compactification_of(&self.project);
-        let vm = view_mode_of(view.as_ref().unwrap_or(&self.project.view));
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
         let lc_cfg = LimitCycleConfig {
             p0,
             p1,
-            grid_samples: grid_samples.max(4),
+            grid_samples: grid_samples.clamp(4, 2_000),
             ..LimitCycleConfig::default()
         };
         let cycles = find_limit_cycles(sys, &lc_cfg, &params)?;
-        Ok(cycles
+        let dtos = cycles
             .iter()
             .map(|c| LimitCycleDto::from_cycle(c, comp, vm))
-            .collect())
+            .collect();
+        self.limit_cycles.extend(cycles);
+        Ok(dtos)
     }
 
     /// Find the index of the nearest studied singularity to view coordinate `[u, v]`.
@@ -511,32 +775,70 @@ impl Session {
         v: f64,
         view: Option<ViewSettings>,
     ) -> Option<usize> {
-        let comp = compactification_of(&self.project);
-        let vm = view_mode_of(view.as_ref().unwrap_or(&self.project.view));
+        if !u.is_finite() || !v.is_finite() {
+            return None;
+        }
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs).ok()?;
+        let vm = view_mode_of(vs);
         self.singularities
             .iter()
             .enumerate()
-            .filter_map(|(i, (s, _))| {
+            .filter_map(|(i, (s, _, _, _))| {
                 let (x0, y0) = s.position();
                 let sp = p4_ode::chart_to_sphere(x0, y0, s.chart(), comp).ok()?;
                 let [su, sv] = p4_ode::project_to_view(sp, comp, vm)?;
                 let d2 = (su - u) * (su - u) + (sv - v) * (sv - v);
-                Some((i, d2))
+                d2.is_finite().then_some((i, d2))
             })
-            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(i, _)| i)
     }
 
-    /// Re-project the current study scene into a different view mode.
+    /// Re-project the study summary (singularities, GCF, separating curves) into `view`.
     pub fn project_scene(&self, view: &ViewSettings) -> Result<StudyResult, EngineError> {
-        let _ = (
-            MpFloat::zero(16),
-            RBig::ZERO,
-            Vf2::<f64> {
-                p: Poly2::zero(),
-                q: Poly2::zero(),
-            },
-        );
-        self.build_study_result(view_mode_of(view))
+        let comp = compactification_for_view(&self.project, view)?;
+        self.build_study_result(comp, view_mode_of(view))
+    }
+
+    /// Re-project ALL scene layers (study + orbits + separatrices + limit cycles + curves + isoclines)
+    /// into `view` without re-integrating any ODEs.
+    pub fn project_full_scene(&self, view: &ViewSettings) -> Result<SceneSnapshot, EngineError> {
+        let comp = compactification_for_view(&self.project, view)?;
+        let vm = view_mode_of(view);
+        let study = self.build_study_result(comp, vm)?;
+        let orbits = self
+            .orbits
+            .iter()
+            .map(|o| OrbitDto::from_orbit(o, comp, vm, None, None))
+            .collect();
+        let separatrices = self
+            .separatrices
+            .iter()
+            .map(|t| separatrix_to_dto(t, comp, vm))
+            .collect();
+        let limit_cycles = self
+            .limit_cycles
+            .iter()
+            .map(|c| LimitCycleDto::from_cycle(c, comp, vm))
+            .collect();
+        let arbitrary_curves = self
+            .arbitrary_curves
+            .iter()
+            .flat_map(|t| project_curve_traces(t, comp, vm))
+            .collect();
+        let isoclines = self
+            .isoclines
+            .iter()
+            .flat_map(|t| project_curve_traces(t, comp, vm))
+            .collect();
+        Ok(SceneSnapshot {
+            study,
+            orbits,
+            separatrices,
+            limit_cycles,
+            arbitrary_curves,
+            isoclines,
+        })
     }
 }

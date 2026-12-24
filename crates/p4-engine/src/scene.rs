@@ -2,6 +2,7 @@
 //! and the WebAssembly worker (`p4-wasm`).
 
 use p4_analysis::{CenterReason, ChartKind, Singularity, Stability, WeakFocusKind};
+use p4_curves::CurveTraces;
 use p4_ode::{
     project_to_view, Compactification, CycleStability, FilippovMode, LimitCycle, Orbit,
     SeparatrixTrace, SpherePoint, StopReason, ViewMode,
@@ -24,6 +25,8 @@ pub struct SingularityDto {
     pub pb_index: Option<i32>,
     pub stype1: Option<i8>,
     pub is_infinite: bool,
+    #[serde(default)]
+    pub is_virtual: bool,
 }
 
 impl SingularityDto {
@@ -31,13 +34,16 @@ impl SingularityDto {
         index: usize,
         s: &Singularity,
         is_infinite: bool,
+        is_virtual: bool,
         comp: Compactification,
         view: ViewMode,
     ) -> Self {
         let (x0, y0) = s.position();
         let chart = s.chart();
         let sp = p4_ode::chart_to_sphere(x0, y0, chart, comp).ok();
-        let view_pos = sp.and_then(|p| project_to_view(p, comp, view));
+        let view_pos = sp
+            .and_then(|p| project_to_view(p, comp, view))
+            .filter(|uv| uv[0].is_finite() && uv[1].is_finite());
 
         let (kind, stability, weakness_order, center_reason, pb_index, stype1) = match s {
             Singularity::Saddle { .. } => ("saddle", None, None, None, None, None),
@@ -112,6 +118,7 @@ impl SingularityDto {
             pb_index,
             stype1,
             is_infinite,
+            is_virtual,
         }
     }
 }
@@ -153,7 +160,9 @@ impl OrbitDto {
         let mut segments = Vec::new();
         let mut cur: Vec<[f64; 2]> = Vec::new();
         for op in &orbit.points {
-            let Some(uv) = project_to_view(op.point, comp, view) else {
+            let Some(uv) = project_to_view(op.point, comp, view)
+                .filter(|p| p[0].is_finite() && p[1].is_finite())
+            else {
                 if cur.len() >= 2 {
                     segments.push(PolylineDto {
                         points: std::mem::take(&mut cur),
@@ -256,7 +265,8 @@ pub fn separatrix_to_dto(tr: &SeparatrixTrace, comp: Compactification, view: Vie
     OrbitDto::from_orbit(&tr.orbit, comp, view, Some(tr.stable), None)
 }
 
-/// Project a chart trace polyline list into the target `ViewMode`.
+/// Project a chart trace polyline list into the target `ViewMode`,
+/// splitting segments cleanly across discontinuities or non-finite values.
 pub fn project_chart_polylines(
     lines: &[Vec<[f64; 2]>],
     chart: ChartKind,
@@ -267,11 +277,20 @@ pub fn project_chart_polylines(
     for line in lines {
         let mut pts = Vec::with_capacity(line.len());
         for &[x, y] in line {
-            let Ok(sp) = p4_ode::chart_to_sphere(x, y, chart, comp) else {
-                continue;
-            };
-            if let Some(uv) = project_to_view(sp, comp, view) {
+            let projected = p4_ode::chart_to_sphere(x, y, chart, comp)
+                .ok()
+                .and_then(|sp| project_to_view(sp, comp, view))
+                .filter(|uv| uv[0].is_finite() && uv[1].is_finite());
+            if let Some(uv) = projected {
                 pts.push(uv);
+            } else if pts.len() >= 2 {
+                out.push(PolylineDto {
+                    points: std::mem::take(&mut pts),
+                    stable: None,
+                    label: None,
+                });
+            } else {
+                pts.clear();
             }
         }
         if pts.len() >= 2 {
@@ -285,13 +304,147 @@ pub fn project_chart_polylines(
     out
 }
 
+/// Project Poincaré–Lyapunov cylinder traces (`[r, theta]`) into `view`.
+pub fn project_cylinder_polylines(
+    lines: &[Vec<[f64; 2]>],
+    comp: Compactification,
+    view: ViewMode,
+) -> Vec<PolylineDto> {
+    let mut out = Vec::new();
+    for line in lines {
+        let mut pts = Vec::with_capacity(line.len());
+        for &[r, theta] in line {
+            let projected = if r.is_finite() && theta.is_finite() {
+                let sp = SpherePoint::PlCylinder {
+                    r: r.clamp(0.0, 1.0),
+                    theta,
+                };
+                project_to_view(sp, comp, view).filter(|uv| uv[0].is_finite() && uv[1].is_finite())
+            } else {
+                None
+            };
+            if let Some(uv) = projected {
+                pts.push(uv);
+            } else if pts.len() >= 2 {
+                out.push(PolylineDto {
+                    points: std::mem::take(&mut pts),
+                    stable: None,
+                    label: None,
+                });
+            } else {
+                pts.clear();
+            }
+        }
+        if pts.len() >= 2 {
+            out.push(PolylineDto {
+                points: pts,
+                stable: None,
+                label: None,
+            });
+        }
+    }
+    out
+}
+
+/// Project all relevant charts of a [`CurveTraces`] bundle into `view`.
+pub fn project_curve_traces(
+    traces: &CurveTraces,
+    comp: Compactification,
+    view: ViewMode,
+) -> Vec<PolylineDto> {
+    let mut out = Vec::new();
+    match (comp, view) {
+        (_, ViewMode::Plane { .. }) => {
+            out.extend(project_chart_polylines(
+                &traces.r2,
+                ChartKind::R2,
+                comp,
+                view,
+            ));
+        }
+        (Compactification::Poincare { .. }, ViewMode::Disc) => {
+            out.extend(project_chart_polylines(
+                &traces.r2,
+                ChartKind::R2,
+                comp,
+                view,
+            ));
+            out.extend(project_chart_polylines(
+                &traces.u1,
+                ChartKind::U1,
+                comp,
+                view,
+            ));
+            out.extend(project_chart_polylines(
+                &traces.u2,
+                ChartKind::U2,
+                comp,
+                view,
+            ));
+            out.extend(project_chart_polylines(
+                &traces.v1,
+                ChartKind::V1,
+                comp,
+                view,
+            ));
+            out.extend(project_chart_polylines(
+                &traces.v2,
+                ChartKind::V2,
+                comp,
+                view,
+            ));
+        }
+        (Compactification::PoincareLyapunov { .. }, ViewMode::Disc) => {
+            out.extend(project_chart_polylines(
+                &traces.r2,
+                ChartKind::R2,
+                comp,
+                view,
+            ));
+            out.extend(project_cylinder_polylines(&traces.cylinder, comp, view));
+        }
+        (Compactification::Poincare { .. }, ViewMode::Chart(c)) => {
+            let lines = match c {
+                ChartKind::R2 => &traces.r2,
+                ChartKind::U1 => &traces.u1,
+                ChartKind::U2 => &traces.u2,
+                ChartKind::V1 => &traces.v1,
+                ChartKind::V2 => &traces.v2,
+            };
+            out.extend(project_chart_polylines(lines, c, comp, view));
+            if c != ChartKind::R2 {
+                out.extend(project_chart_polylines(
+                    &traces.r2,
+                    ChartKind::R2,
+                    comp,
+                    view,
+                ));
+            }
+        }
+        (Compactification::PoincareLyapunov { .. }, ViewMode::Chart(c)) => {
+            let lines = match c {
+                ChartKind::R2 => &traces.r2,
+                ChartKind::U1 => &traces.u1,
+                ChartKind::U2 => &traces.u2,
+                ChartKind::V1 => &traces.v1,
+                ChartKind::V2 => &traces.v2,
+            };
+            out.extend(project_chart_polylines(lines, c, comp, view));
+            if c != ChartKind::R2 {
+                out.extend(project_cylinder_polylines(&traces.cylinder, comp, view));
+            }
+        }
+    }
+    out
+}
+
 /// Project a `SpherePoint` list directly to `[u, v]`.
 pub fn project_point_to_view(
     pt: SpherePoint,
     comp: Compactification,
     view: ViewMode,
 ) -> Option<[f64; 2]> {
-    project_to_view(pt, comp, view)
+    project_to_view(pt, comp, view).filter(|uv| uv[0].is_finite() && uv[1].is_finite())
 }
 
 /// Complete study result serialized as JSON.
@@ -306,4 +459,15 @@ pub struct StudyResult {
     pub sing_inf: bool,
     pub p: usize,
     pub q: usize,
+}
+
+/// Complete re-projected scene snapshot across all study and overlay layers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SceneSnapshot {
+    pub study: StudyResult,
+    pub orbits: Vec<OrbitDto>,
+    pub separatrices: Vec<OrbitDto>,
+    pub limit_cycles: Vec<LimitCycleDto>,
+    pub arbitrary_curves: Vec<PolylineDto>,
+    pub isoclines: Vec<PolylineDto>,
 }

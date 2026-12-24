@@ -17,5 +17,7 @@ pub use project::{
     ColorPalette, IntegrationSettings, ParamSpec, Project, RegionAssignment, SeparatingCurveSpec,
     StudyMode, StudySettings, VectorFieldSpec, ViewKind, ViewSettings, PROJECT_FORMAT_VERSION,
 };
-pub use scene::{CrossingDto, LimitCycleDto, OrbitDto, PolylineDto, SingularityDto, StudyResult};
+pub use scene::{
+    CrossingDto, LimitCycleDto, OrbitDto, PolylineDto, SceneSnapshot, SingularityDto, StudyResult,
+};
 pub use session::Session;
