@@ -1,0 +1,299 @@
+export type StudyMode = 'all' | 'finite_only' | 'infinite_only' | 'one_point';
+export type ViewKind = 'disc' | 'plane' | 'u1' | 'u2' | 'v1' | 'v2';
+
+export interface ParamSpec {
+  label: string;
+  value: string;
+}
+
+export interface VectorFieldSpec {
+  xdot: string;
+  ydot: string;
+  gcf: string;
+  params: ParamSpec[];
+}
+
+export interface SeparatingCurveSpec {
+  expr: string;
+  num_points: number;
+}
+
+export interface RegionAssignment {
+  index: number;
+  signs: number[];
+}
+
+export interface StudySettings {
+  mode: StudyMode;
+  numeric: boolean;
+  precision: number;
+  precision0: number;
+  epsilon: number;
+  test_sep: boolean;
+  taylor_level: number;
+  numeric_level: number;
+  max_level: number;
+  weakness_level: number;
+  p: number;
+  q: number;
+  x0: number;
+  y0: number;
+  x_min: number;
+  x_max: number;
+  y_min: number;
+  y_max: number;
+}
+
+export interface IntegrationSettings {
+  h_min: number;
+  h_max: number;
+  step_size: number;
+  tolerance: number;
+  max_points: number;
+  branch_h_min: number;
+  use_original_vf: boolean;
+}
+
+export interface ViewSettings {
+  kind: ViewKind;
+  projection: number;
+  x_min: number;
+  x_max: number;
+  y_min: number;
+  y_max: number;
+}
+
+export interface ColorPalette {
+  background: string;
+  foreground: string;
+  orbit: string;
+  sep_stable: string;
+  sep_unstable: string;
+  sep_center_stable: string;
+  sep_center_unstable: string;
+  gcf: string;
+  separating_curve: string;
+  arbitrary_curve: string;
+  isocline: string;
+  limit_cycle_stable: string;
+  limit_cycle_unstable: string;
+  saddle: string;
+  node_stable: string;
+  node_unstable: string;
+  focus_stable: string;
+  focus_unstable: string;
+  center: string;
+  semi_elementary: string;
+  non_elementary: string;
+}
+
+export interface Project {
+  format_version: number;
+  name: string;
+  vector_fields: VectorFieldSpec[];
+  separating_curves: SeparatingCurveSpec[];
+  vf_regions: RegionAssignment[];
+  curve_regions: RegionAssignment[];
+  study: StudySettings;
+  integration: IntegrationSettings;
+  view: ViewSettings;
+  colors: ColorPalette;
+}
+
+export interface SingularityDto {
+  index: number;
+  kind:
+    | 'saddle'
+    | 'node'
+    | 'strong_focus'
+    | 'weak_focus'
+    | 'center'
+    | 'semi_elementary'
+    | 'non_elementary'
+    | string;
+  label: string;
+  chart: string;
+  x0: number;
+  y0: number;
+  view_pos: [number, number] | null;
+  stability: string | null;
+  weakness_order: number | null;
+  center_reason: string | null;
+  pb_index: number | null;
+  stype1: number | null;
+  is_infinite: boolean;
+  is_virtual?: boolean;
+}
+
+export interface PolylineDto {
+  points: [number, number][];
+  stable: boolean | null;
+  label: string | null;
+}
+
+export interface CrossingDto {
+  curve_index: number;
+  point: [number, number];
+  from_region: number;
+  to_region: number;
+  mode: string;
+}
+
+export interface OrbitDto {
+  segments: PolylineDto[];
+  crossings: CrossingDto[];
+  stop_reason: string;
+}
+
+export interface LimitCycleDto {
+  section_param: number;
+  seed_r2: [number, number];
+  floquet_multiplier: number;
+  stability: string;
+  orbit: OrbitDto;
+}
+
+export interface StudyResult {
+  singularities: SingularityDto[];
+  gcf_curves: PolylineDto[];
+  separating_curves: PolylineDto[];
+  fin_log: string;
+  inf_log: string;
+  used_numeric_constants: boolean;
+  sing_inf: boolean;
+  p: number;
+  q: number;
+}
+
+export interface SceneSnapshot {
+  study: StudyResult;
+  orbits: OrbitDto[];
+  separatrices: OrbitDto[];
+  limit_cycles: LimitCycleDto[];
+  arbitrary_curves: PolylineDto[];
+  isoclines: PolylineDto[];
+}
+
+export function defaultPalette(): ColorPalette {
+  return {
+    background: '#ffffff',
+    foreground: '#111827',
+    orbit: '#1d4ed8',
+    sep_stable: '#2563eb',
+    sep_unstable: '#dc2626',
+    sep_center_stable: '#0891b2',
+    sep_center_unstable: '#ea580c',
+    gcf: '#7c3aed',
+    separating_curve: '#0f766e',
+    arbitrary_curve: '#9333ea',
+    isocline: '#65a30d',
+    limit_cycle_stable: '#15803d',
+    limit_cycle_unstable: '#b91c1c',
+    saddle: '#dc2626',
+    node_stable: '#2563eb',
+    node_unstable: '#ea580c',
+    focus_stable: '#0d9488',
+    focus_unstable: '#d97706',
+    center: '#7c3aed',
+    semi_elementary: '#0f172a',
+    non_elementary: '#be123c',
+  };
+}
+
+export function defaultProject(): Project {
+  return {
+    format_version: 1,
+    name: 'Linear Saddle',
+    vector_fields: [{ xdot: 'x', ydot: '-y', gcf: '0', params: [] }],
+    separating_curves: [],
+    vf_regions: [],
+    curve_regions: [],
+    study: {
+      mode: 'all',
+      numeric: true,
+      precision: 8,
+      precision0: 0,
+      epsilon: 0.01,
+      test_sep: true,
+      taylor_level: 10,
+      numeric_level: 10,
+      max_level: 10,
+      weakness_level: 5,
+      p: 1,
+      q: 1,
+      x0: 0,
+      y0: 0,
+      x_min: -5,
+      x_max: 5,
+      y_min: -5,
+      y_max: 5,
+    },
+    integration: {
+      h_min: 1e-6,
+      h_max: 0.1,
+      step_size: 0.01,
+      tolerance: 1e-8,
+      max_points: 2000,
+      branch_h_min: 1e-3,
+      use_original_vf: true,
+    },
+    view: {
+      kind: 'disc',
+      projection: -1,
+      x_min: -5,
+      x_max: 5,
+      y_min: -5,
+      y_max: 5,
+    },
+    colors: defaultPalette(),
+  };
+}
+
+export type WorkerRequest =
+  | { id: number; op: 'version' }
+  | { id: number; op: 'builtin_examples' }
+  | { id: number; op: 'parse_project'; json: string }
+  | { id: number; op: 'import_inp'; text: string }
+  | { id: number; op: 'study'; project: Project }
+  | { id: number; op: 'integrate_orbit'; x: number; y: number; dir: number; view?: ViewSettings }
+  | { id: number; op: 'plot_all_separatrices'; view?: ViewSettings }
+  | { id: number; op: 'plot_singularity_separatrices'; singIndex: number; view?: ViewSettings }
+  | {
+      id: number;
+      op: 'compute_arbitrary_curve';
+      expr: string;
+      bounds: [number, number, number, number];
+      view?: ViewSettings;
+    }
+  | {
+      id: number;
+      op: 'compute_isoclines';
+      vfIndex: number;
+      slope: number | null;
+      bounds: [number, number, number, number];
+      view?: ViewSettings;
+    }
+  | {
+      id: number;
+      op: 'find_limit_cycles';
+      p0: [number, number];
+      p1: [number, number];
+      gridSamples: number;
+      view?: ViewSettings;
+    }
+  | { id: number; op: 'find_nearest_singularity'; u: number; v: number; view?: ViewSettings }
+  | { id: number; op: 'project_scene'; view: ViewSettings }
+  | { id: number; op: 'project_full_scene'; view: ViewSettings }
+  | { id: number; op: 'set_integration'; integration: IntegrationSettings }
+  | { id: number; op: 'undo_orbit' }
+  | { id: number; op: 'clear_orbits' }
+  | { id: number; op: 'clear_separatrices' }
+  | { id: number; op: 'clear_arbitrary_curves' }
+  | { id: number; op: 'clear_isoclines' }
+  | { id: number; op: 'undo_limit_cycle' }
+  | { id: number; op: 'clear_limit_cycles' };
+
+export type WorkerResponse =
+  | { type: 'progress'; id: number; fraction: number; message: string }
+  | { type: 'result'; id: number; data: unknown }
+  | { type: 'error'; id: number; error: string };

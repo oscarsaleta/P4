@@ -1,0 +1,149 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  defaultCamera,
+  renderScene,
+  screenToWorld,
+  singularityColor,
+  singularityShape,
+  viewToR2,
+  worldToScreen,
+} from './renderer';
+import { defaultPalette, defaultProject, type SingularityDto } from './types';
+
+describe('renderer geometry', () => {
+  it('round-trips worldToScreen and screenToWorld', () => {
+    const view = defaultProject().view;
+    const cam = defaultCamera(800, 600, view);
+    const [sx, sy] = worldToScreen(0.25, -0.5, 800, 600, cam);
+    const [u, v] = screenToWorld(sx, sy, 800, 600, cam);
+    expect(u).toBeCloseTo(0.25, 10);
+    expect(v).toBeCloseTo(-0.5, 10);
+  });
+
+  it('inverts disc viewToR2 matching p4-ode stereographic and orthographic projections', () => {
+    const view = defaultProject().view;
+    expect(viewToR2(0, 0, view)).toEqual([0, 0]);
+    // projection = -1: x = 2u / (1 - r^2)
+    const stereo = viewToR2(0.5, 0, { ...view, projection: -1 });
+    expect(stereo).not.toBeNull();
+    expect(stereo![0]).toBeCloseTo((2 * 0.5) / (1 - 0.25), 10);
+    expect(stereo![1]).toBeCloseTo(0, 10);
+    // projection = 0: x = u / sqrt(1 - r^2)
+    const ortho = viewToR2(0.6, 0, { ...view, projection: 0 });
+    expect(ortho).not.toBeNull();
+    expect(ortho![0]).toBeCloseTo(0.6 / Math.sqrt(1 - 0.36), 10);
+    expect(viewToR2(1.0, 0, view)).toBeNull();
+    // Positive projection pole must be rejected
+    expect(viewToR2(0.2, 0.2, { ...view, projection: 0.5 })).toBeNull();
+
+    // Poincaré-Lyapunov (p=2, q=1) inner disk & outer annulus inverse
+    const plInner = viewToR2(0.2, 0, view, 2, 1);
+    expect(plInner).not.toBeNull();
+    expect(plInner![0]).toBeCloseTo(0.8, 10);
+    expect(plInner![1]).toBeCloseTo(0, 10);
+    const plOuter = viewToR2(0.625, 0, view, 2, 1);
+    expect(plOuter).not.toBeNull();
+    expect(plOuter![0]).toBeCloseTo(4.0, 10);
+    expect(plOuter![1]).toBeCloseTo(0, 10);
+
+    // Directional infinity chart inverses (u1, v1, u2, v2)
+    expect(viewToR2(0.5, 0.2, { ...view, kind: 'u1' })).toEqual([5, 2.5]);
+    expect(viewToR2(0.5, 0.2, { ...view, kind: 'v1' })).toEqual([-5, 2.5]);
+    expect(viewToR2(0.5, 0.2, { ...view, kind: 'u2' })).toEqual([2.5, 5]);
+    expect(viewToR2(0.5, 0.2, { ...view, kind: 'v2' })).toEqual([2.5, -5]);
+    expect(viewToR2(0.5, 0, { ...view, kind: 'u1' })).toBeNull();
+  });
+
+  it('maps singularity kinds to legacy shapes and colors', () => {
+    const pal = defaultPalette();
+    expect(singularityShape('saddle')).toBe('square');
+    expect(singularityShape('node')).toBe('square');
+    expect(singularityShape('strong_focus')).toBe('diamond');
+    expect(singularityShape('weak_focus')).toBe('diamond');
+    expect(singularityShape('center')).toBe('diamond');
+    expect(singularityShape('semi_elementary')).toBe('triangle');
+    expect(singularityShape('non_elementary')).toBe('cross');
+
+    const saddle: SingularityDto = {
+      index: 0,
+      kind: 'saddle',
+      label: 'saddle',
+      chart: 'R2',
+      x0: 0,
+      y0: 0,
+      view_pos: [0, 0],
+      stability: null,
+      weakness_order: null,
+      center_reason: null,
+      pb_index: null,
+      stype1: null,
+      is_infinite: false,
+    };
+    expect(singularityColor(saddle, pal)).toBe(pal.saddle);
+  });
+
+  it('renders a scene into a mock 2D context without throwing', () => {
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      arc: vi.fn(),
+      stroke: vi.fn(),
+      fill: vi.fn(),
+      closePath: vi.fn(),
+      setLineDash: vi.fn(),
+      fillText: vi.fn(),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineJoin: 'round',
+      lineCap: 'round',
+      globalAlpha: 1,
+      font: '',
+    } as unknown as CanvasRenderingContext2D;
+
+    const proj = defaultProject();
+    const cam = defaultCamera(400, 400, proj.view);
+    renderScene(ctx, 400, 400, cam, {
+      study: {
+        singularities: [
+          {
+            index: 0,
+            kind: 'saddle',
+            label: 'Saddle',
+            chart: 'R2',
+            x0: 0,
+            y0: 0,
+            view_pos: [0, 0],
+            stability: null,
+            weakness_order: null,
+            center_reason: null,
+            pb_index: null,
+            stype1: null,
+            is_infinite: false,
+          },
+        ],
+        gcf_curves: [],
+        separating_curves: [],
+        fin_log: '',
+        inf_log: '',
+        used_numeric_constants: false,
+        sing_inf: false,
+        p: 1,
+        q: 1,
+      },
+      orbits: [],
+      separatrices: [],
+      arbitraryCurves: [],
+      isoclines: [],
+      limitCycles: [],
+      view: proj.view,
+      palette: proj.colors,
+    });
+    expect(ctx.fillRect).toHaveBeenCalledTimes(2); // background + saddle square
+    expect(ctx.arc).toHaveBeenCalledTimes(1); // Poincaré circle
+  });
+});
