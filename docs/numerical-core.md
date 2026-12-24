@@ -1,6 +1,8 @@
-# C++ Mathematical & Numerical Core (`src-gui/p4/math_*`)
+# C++ Mathematical & Numerical Core (`src-gui/p4/math_*`) *(Archived)*
 
-> **Read this when:** modifying `structures.hpp`, `custom.hpp`, `math_*.{hpp,cpp}`, coordinate transformations, RK7(8) integration, orbit/separatrix/blow-up integration, limit cycle search, or curve plotting state machines.
+> **Historical note:** `src-gui/p4/` was removed and replaced by `crates/p4-ode/` and `crates/p4-curves/`. Retained for historical algorithm comparison only.
+
+> **Read this when:** comparing legacy C++ numerical routines with `crates/p4-ode/`.
 
 ---
 

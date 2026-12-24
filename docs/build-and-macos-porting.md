@@ -1,6 +1,8 @@
-# Build System, Packaging & macOS (Apple Silicon) / Qt 6 Porting Guide
+# Build System, Packaging & macOS (Apple Silicon) / Qt 6 Porting Guide *(Archived)*
 
-> **Read this when:** compiling P4, packaging releases, migrating from qmake/Qt 5 to CMake/Qt 6, or porting to macOS ARM64 / Retina displays.
+> **Historical note:** qmake, Qt 5, `mpfr/`, `mpir/`, and legacy packaging scripts were removed. Current build commands live in [`README.md`](../README.md).
+
+> **Read this when:** reviewing pre-9.0 build and packaging history.
 
 ---
 

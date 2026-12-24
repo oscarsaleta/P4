@@ -1,6 +1,8 @@
-# Modernization & Rust Rewrite Roadmap
+# Modernization & Rust Rewrite Roadmap *(Completed)*
 
-> **Read this when:** planning major refactors, extracting core math libraries, replacing Maple or standalone C++ helpers, or designing the Rust architecture.
+> **Status:** All phases are complete — P4 is now a Maple-free, Qt-free pure-Rust engine (`crates/*`) with a Svelte 5 + TypeScript + WebAssembly static web app (`web/`) and native CLIs (`p4-tools`).
+
+> **Read this when:** reviewing architectural decisions behind the pure-Rust & WebAssembly rewrite.
 
 ---
 
