@@ -276,6 +276,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "p4-roots"
+version = "8.0.1"
+dependencies = [
+ "dashu-int",
+ "dashu-ratio",
+ "p4-poly",
+ "thiserror",
+]
+
+[[package]]
 name = "p4-tools"
 version = "8.0.1"
 dependencies = [
