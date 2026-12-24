@@ -43,57 +43,36 @@ fn antipodal_chart(chart: ChartKind) -> ChartKind {
     }
 }
 
-fn flip_blowup_stype(c: i8) -> i8 {
-    match c {
-        1 | 3 | 9 | 10 => 2,
-        2 | 4 | 11 | 12 => 1,
-        5 | 7 => 6,
-        _ => 5,
+fn trajectory_z2_sign(traj: &BlowupTrajectory) -> i8 {
+    for &t in &[1e-4_f64, 1e-3, 1e-2] {
+        let s = traj.sep.eval(&t);
+        let mut x0 = traj.point.0 + traj.matrix[0] * t + traj.matrix[1] * s;
+        let mut y0 = traj.point.1 + traj.matrix[2] * t + traj.matrix[3] * s;
+        for step in traj.steps.iter().rev() {
+            let x1 = step.x0 + step.c1 * x0.powi(step.d1) * y0.powi(step.d2);
+            let y1 = step.y0 + step.c2 * x0.powi(step.d3) * y0.powi(step.d4);
+            x0 = x1;
+            y0 = y1;
+        }
+        if y0.is_finite() && y0.abs() > 1e-18 {
+            return if y0 > 0.0 { 1 } else { -1 };
+        }
     }
+    0
 }
 
-fn flip_blowup_trajs(trajs: &[BlowupTrajectory], sdegree: u8) -> Vec<BlowupTrajectory> {
-    trajs
-        .iter()
-        .map(|t| {
-            let mut copy = t.clone();
-            if sdegree != 0 {
-                copy.stype = flip_blowup_stype(t.stype);
-            }
-            copy
-        })
-        .collect()
-}
-
-fn first_nonzero_term(f: &Poly1<f64>, tol: f64) -> Option<(usize, f64)> {
+fn first_nonzero_term_min_deg(f: &Poly1<f64>, min_deg: usize, tol: f64) -> Option<(usize, f64)> {
     f.coeffs()
         .iter()
         .enumerate()
-        .find(|(_, c)| c.abs() > tol)
+        .skip(min_deg)
+        .find(|(_, c)| c.is_finite() && c.abs() > tol)
         .map(|(deg, c)| (deg, *c))
-}
-
-fn flip_se_stype(stype1: i8, sdegree: u8) -> i8 {
-    let idx = stype1.clamp(1, 8) as usize - 1;
-    if sdegree == 0 {
-        [3, 4, 1, 2, 5, 6, 7, 8][idx]
-    } else {
-        [2, 1, 4, 3, 8, 7, 6, 5][idx]
-    }
-}
-
-fn eval_neg_t(poly: &Poly1<f64>) -> Poly1<f64> {
-    Poly1::from_dense(
-        poly.coeffs()
-            .iter()
-            .enumerate()
-            .map(|(k, c)| if k % 2 == 1 { -*c } else { *c })
-            .collect(),
-    )
 }
 
 struct InfPointSpec<'a> {
     vf_chart: &'a Vf2<f64>,
+    vf_antipodal: Option<&'a Vf2<f64>>,
     chart: ChartKind,
     x0: f64,
     l1: f64,
@@ -111,6 +90,7 @@ fn classify_inf_point(
 ) -> Result<(), AnalysisError> {
     let InfPointSpec {
         vf_chart,
+        vf_antipodal,
         chart,
         x0,
         l1,
@@ -120,53 +100,65 @@ fn classify_inf_point(
         pair_antipodal,
     } = spec;
     let tol = config.tol_f64().max(1e-10);
+    let flow_sign = if sdegree == 0 { 1.0 } else { -1.0 };
+
     if l1.abs() <= tol && l2.abs() <= tol {
-        // Non-elementary infinite singularity (de_inf)
+        // Non-elementary infinite singularity (de_inf): keep only physical z2 > 0 trajectories
         let res = blow_up_singularity(vf_chart, x0, 0.0, config)?;
+        let trajs_u: Vec<BlowupTrajectory> = res
+            .trajectories
+            .into_iter()
+            .filter(|t| trajectory_z2_sign(t) > 0)
+            .collect();
+        let (sectors_u, pb_index_u) = classify_sectors_and_index(&trajs_u);
         let s1 = Singularity::NonElementary {
             x0,
             y0: 0.0,
             epsilon: config.epsilon,
-            trajectories: res.trajectories.clone(),
-            sectors: res.sectors.clone(),
-            pb_index: res.pb_index,
+            trajectories: trajs_u,
+            sectors: sectors_u,
+            pb_index: pb_index_u,
             chart,
         };
         log.push_str(&format!("[{}] {}", chart.label(), s1.format_log()));
         out.push(s1);
         if pair_antipodal {
-            let ac = antipodal_chart(chart);
-            let f_trajs = flip_blowup_trajs(&res.trajectories, sdegree);
-            let (sectors, pb_index) = classify_sectors_and_index(&f_trajs);
-            let s2 = Singularity::NonElementary {
-                x0,
-                y0: 0.0,
-                epsilon: config.epsilon,
-                trajectories: f_trajs,
-                sectors,
-                pb_index,
-                chart: ac,
-            };
-            log.push_str(&format!("[{}] {}", ac.label(), s2.format_log()));
-            out.push(s2);
+            if let Some(vf_v) = vf_antipodal {
+                let ac = antipodal_chart(chart);
+                let res_v = blow_up_singularity(vf_v, -x0, 0.0, config)?;
+                let trajs_v: Vec<BlowupTrajectory> = res_v
+                    .trajectories
+                    .into_iter()
+                    .filter(|t| trajectory_z2_sign(t) > 0)
+                    .collect();
+                let (sectors_v, pb_index_v) = classify_sectors_and_index(&trajs_v);
+                let s2 = Singularity::NonElementary {
+                    x0: -x0,
+                    y0: 0.0,
+                    epsilon: config.epsilon,
+                    trajectories: trajs_v,
+                    sectors: sectors_v,
+                    pb_index: pb_index_v,
+                    chart: ac,
+                };
+                log.push_str(&format!("[{}] {}", ac.label(), s2.format_log()));
+                out.push(s2);
+            }
         }
     } else if l1.abs() <= tol || l2.abs() <= tol {
         // Semi-elementary infinite singularity (se_inf)
-        let c = if (l2 - l1).abs() > tol {
-            b / (l2 - l1)
-        } else {
-            0.0
-        };
         let ff = translate_vf(&vf_chart.p, &vf_chart.q, &x0, &0.0);
-        let g = transform_vf(&ff, c, 1.0, 1.0, 0.0)?;
-        let h = normalize_1000(&g);
-        let (stype1, stype2, sep) = if l1.abs() <= tol {
-            // z2 = 0 is the center separatrix
+        let (matrix, h, stype1, stype2, center_sep, hyperbolic_sep) = if l1.abs() <= tol {
+            // z2 = 0 (col 1) is the center separatrix; transverse direction (col 2) is hyperbolic.
+            let c = if l2.abs() > tol { b / l2 } else { 0.0 };
+            let g = transform_vf(&ff, 1.0, c, 0.0, 1.0)?;
+            let h = normalize_1000(&g);
             let stable = l2 < 0.0;
-            let (s, _) = compute_manifold_jet(&h, config, stable);
-            // FIX for legacy infinity.mpl:487: translate by `x + x0` instead of hardcoded `x + 1`!
+            let g_swap = transform_vf(&h, 0.0, 1.0, 1.0, 0.0)?;
+            let (hyp_sep, _) = compute_manifold_jet(&g_swap, config, stable);
+            // FIX for legacy infinity.mpl:487: translate by `x + x0` and skip deg < 2 noise.
             let s1_poly = ff.p.eval_at_y(&0.0);
-            let (m, am) = first_nonzero_term(&s1_poly, tol).unwrap_or((2, 0.0));
+            let (m, am) = first_nonzero_term_min_deg(&s1_poly, 2, tol).unwrap_or((2, 0.0));
             let st1 = if m % 2 == 0 {
                 if am >= 0.0 {
                     if !stable {
@@ -190,47 +182,53 @@ fn classify_inf_point(
             } else {
                 8
             };
-            (st1, 0, s)
+            ([1.0, c, 0.0, 1.0], h, st1, 0, Poly1::zero(), hyp_sep)
         } else {
+            // z2 = 0 (col 2) is hyperbolic; transverse direction (col 1) is the center manifold.
+            let c = if (l2 - l1).abs() > tol {
+                b / (l2 - l1)
+            } else {
+                0.0
+            };
+            let g = transform_vf(&ff, c, 1.0, 1.0, 0.0)?;
+            let h = normalize_1000(&g);
             let stable = l1 < 0.0;
-            let (s, st1) = compute_center_manifold_jet(&h, config, stable);
-            (st1, 1, s)
+            let (sep, st1) = compute_center_manifold_jet(&h, config, stable);
+            ([c, 1.0, 1.0, 0.0], h, st1, 1, sep, Poly1::zero())
         };
         let s1 = Singularity::SemiElementary {
             x0,
             y0: 0.0,
-            matrix: [c, 1.0, 1.0, 0.0],
-            local_vf: h.clone(),
+            matrix,
+            local_vf: h,
             stype1,
             stype2,
-            center_sep: sep.clone(),
-            hyperbolic_sep: Poly1::zero(),
+            center_sep,
+            hyperbolic_sep,
             epsilon: config.epsilon,
             chart,
         };
         log.push_str(&format!("[{}] {}", chart.label(), s1.format_log()));
         out.push(s1);
         if pair_antipodal {
-            let ac = antipodal_chart(chart);
-            let sign = if sdegree == 0 { 1.0 } else { -1.0 };
-            let hh = Vf2 {
-                p: h.p.scale(&sign),
-                q: h.q.scale(&sign),
-            };
-            let s2 = Singularity::SemiElementary {
-                x0,
-                y0: 0.0,
-                matrix: [c, 1.0, 1.0, 0.0],
-                local_vf: hh,
-                stype1: flip_se_stype(stype1, sdegree),
-                stype2,
-                center_sep: sep,
-                hyperbolic_sep: Poly1::zero(),
-                epsilon: config.epsilon,
-                chart: ac,
-            };
-            log.push_str(&format!("[{}] {}", ac.label(), s2.format_log()));
-            out.push(s2);
+            if let Some(vf_v) = vf_antipodal {
+                classify_inf_point(
+                    InfPointSpec {
+                        vf_chart: vf_v,
+                        vf_antipodal: None,
+                        chart: antipodal_chart(chart),
+                        x0: -x0,
+                        l1: flow_sign * l1,
+                        b: flow_sign * b,
+                        l2: flow_sign * l2,
+                        sdegree,
+                        pair_antipodal: false,
+                    },
+                    config,
+                    out,
+                    log,
+                )?;
+            }
         }
     } else if l1 * l2 < 0.0 {
         // Saddle at infinity (saddle_inf)
@@ -250,9 +248,9 @@ fn classify_inf_point(
             x0,
             y0: 0.0,
             matrix: [c, 1.0, 1.0, 0.0],
-            local_vf: h.clone(),
+            local_vf: h,
             branches: vec![SeparatrixBranch {
-                series: sep.clone(),
+                series: sep,
                 stype,
                 validated: val,
             }],
@@ -263,24 +261,24 @@ fn classify_inf_point(
         log.push_str(&format!("[{}] {}", chart.label(), s1.format_log()));
         out.push(s1);
         if pair_antipodal {
-            let ac = antipodal_chart(chart);
-            let a_stype = if sdegree != 0 { -stype } else { stype };
-            let s2 = Singularity::Saddle {
-                x0,
-                y0: 0.0,
-                matrix: [-c, 1.0, -1.0, 0.0],
-                local_vf: h,
-                branches: vec![SeparatrixBranch {
-                    series: eval_neg_t(&sep),
-                    stype: a_stype,
-                    validated: val,
-                }],
-                epsilon: config.epsilon,
-                chart: ac,
-                eigenvalue_ratio: ratio,
-            };
-            log.push_str(&format!("[{}] {}", ac.label(), s2.format_log()));
-            out.push(s2);
+            if let Some(vf_v) = vf_antipodal {
+                classify_inf_point(
+                    InfPointSpec {
+                        vf_chart: vf_v,
+                        vf_antipodal: None,
+                        chart: antipodal_chart(chart),
+                        x0: -x0,
+                        l1: flow_sign * l1,
+                        b: flow_sign * b,
+                        l2: flow_sign * l2,
+                        sdegree,
+                        pair_antipodal: false,
+                    },
+                    config,
+                    out,
+                    log,
+                )?;
+            }
         }
     } else {
         // Node at infinity
@@ -314,7 +312,7 @@ fn classify_inf_point(
                 stab
             };
             let s2 = Singularity::Node {
-                x0,
+                x0: -x0,
                 y0: 0.0,
                 stability: a_stab,
                 chart: ac,
@@ -412,6 +410,7 @@ pub fn analyze_infinite_rbig(
                     classify_inf_point(
                         InfPointSpec {
                             vf_chart: &pc_f.u1,
+                            vf_antipodal: Some(&pc_f.v1),
                             chart: ChartKind::U1,
                             x0: y0_f,
                             l1: t1,
@@ -441,6 +440,7 @@ pub fn analyze_infinite_rbig(
                 classify_inf_point(
                     InfPointSpec {
                         vf_chart: &pc_f.u2,
+                        vf_antipodal: Some(&pc_f.v2),
                         chart: ChartKind::U2,
                         x0: 0.0,
                         l1: t1,
@@ -457,69 +457,66 @@ pub fn analyze_infinite_rbig(
         } else {
             // Line of singularities at infinity (find_inf_roots_sing)
             log.push_str("Infinity is a line of singularities.\n");
-            let u1_p0 = pc_r.u1.p.eval_at_y(&RBig::ZERO);
-            let u1_q0 = pc_r.u1.q.eval_at_y(&RBig::ZERO);
-            let (primary, secondary) = if u1_p0.degree().unwrap_or(0) > 0 {
-                (&u1_p0, &u1_q0)
-            } else {
-                (&u1_q0, &u1_p0)
-            };
-            if primary.degree().unwrap_or(0) > 0 {
-                for r in isolate_real_roots_rbig(primary, work)? {
-                    let pt = match r {
-                        p4_roots::RealRoot::Exact { value, .. } => {
-                            if secondary.eval(&value).is_zero() {
-                                Some(p4_roots::RealPoint::Exact {
-                                    x: value,
-                                    y: RBig::ZERO,
-                                })
-                            } else {
-                                None
+            for (vf_r, chart) in [(&pc_r.u1, ChartKind::U1), (&pc_r.v1, ChartKind::V1)] {
+                let p0_poly = vf_r.p.eval_at_y(&RBig::ZERO);
+                let q0_poly = vf_r.q.eval_at_y(&RBig::ZERO);
+                let (primary, secondary) = if p0_poly.degree().unwrap_or(0) > 0 {
+                    (&p0_poly, &q0_poly)
+                } else {
+                    (&q0_poly, &p0_poly)
+                };
+                if primary.degree().unwrap_or(0) > 0 {
+                    for r in isolate_real_roots_rbig(primary, work)? {
+                        let pt = match r {
+                            p4_roots::RealRoot::Exact { value, .. } => {
+                                if secondary.eval(&value).is_zero() {
+                                    Some(p4_roots::RealPoint::Exact {
+                                        x: value,
+                                        y: RBig::ZERO,
+                                    })
+                                } else {
+                                    None
+                                }
                             }
-                        }
-                        _ => {
-                            let xm = r.to_mpf(work);
-                            let tol =
-                                MpFloat::parse_decimal(&format!("1e-{}", config.precision), work)?;
-                            if secondary.eval_mpf(&xm, work).abs() <= tol {
-                                Some(p4_roots::RealPoint::Numeric {
-                                    x: xm,
-                                    y: MpFloat::zero(work),
-                                })
-                            } else {
-                                None
+                            _ => {
+                                let xm = r.to_mpf(work);
+                                let tol = MpFloat::parse_decimal(
+                                    &format!("1e-{}", config.precision),
+                                    work,
+                                )?;
+                                if secondary.eval_mpf(&xm, work).abs() <= tol {
+                                    Some(p4_roots::RealPoint::Numeric {
+                                        x: xm,
+                                        y: MpFloat::zero(work),
+                                    })
+                                } else {
+                                    None
+                                }
                             }
+                        };
+                        if let Some(p0) = pt {
+                            let s = classify_finite_singularity_rbig(
+                                &vf_r.p, &vf_r.q, &p0, config, chart,
+                            )?;
+                            log.push_str(&format!("[{}] {}", chart.label(), s.format_log()));
+                            u1_v1_sings.push(s);
                         }
-                    };
-                    if let Some(p0) = pt {
-                        let s = classify_finite_singularity_rbig(
-                            &pc_r.u1.p,
-                            &pc_r.u1.q,
-                            &p0,
-                            config,
-                            ChartKind::U1,
-                        )?;
-                        log.push_str(&format!("[U1] {}", s.format_log()));
-                        u1_v1_sings.push(s);
                     }
                 }
             }
-            if pc_r.u2.p.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
-                && pc_r.u2.q.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
-            {
-                let origin = p4_roots::RealPoint::Exact {
-                    x: RBig::ZERO,
-                    y: RBig::ZERO,
-                };
-                let s = classify_finite_singularity_rbig(
-                    &pc_r.u2.p,
-                    &pc_r.u2.q,
-                    &origin,
-                    config,
-                    ChartKind::U2,
-                )?;
-                log.push_str(&format!("[U2] {}", s.format_log()));
-                u2_v2_sings.push(s);
+            for (vf_r, chart) in [(&pc_r.u2, ChartKind::U2), (&pc_r.v2, ChartKind::V2)] {
+                if vf_r.p.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
+                    && vf_r.q.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
+                {
+                    let origin = p4_roots::RealPoint::Exact {
+                        x: RBig::ZERO,
+                        y: RBig::ZERO,
+                    };
+                    let s =
+                        classify_finite_singularity_rbig(&vf_r.p, &vf_r.q, &origin, config, chart)?;
+                    log.push_str(&format!("[{}] {}", chart.label(), s.format_log()));
+                    u2_v2_sings.push(s);
+                }
             }
         }
 
@@ -581,6 +578,7 @@ pub fn analyze_infinite_rbig(
             classify_inf_point(
                 InfPointSpec {
                     vf_chart: vf_f,
+                    vf_antipodal: None,
                     chart,
                     x0: x0_f,
                     l1: t1,
@@ -609,6 +607,7 @@ pub fn analyze_infinite_rbig(
             classify_inf_point(
                 InfPointSpec {
                     vf_chart: vf_f,
+                    vf_antipodal: None,
                     chart,
                     x0: 0.0,
                     l1: t1,
@@ -687,6 +686,7 @@ pub fn analyze_infinite_mpf(
                     classify_inf_point(
                         InfPointSpec {
                             vf_chart: &pc_f.u1,
+                            vf_antipodal: Some(&pc_f.v1),
                             chart: ChartKind::U1,
                             x0: x0_f,
                             l1: t1,
@@ -710,6 +710,7 @@ pub fn analyze_infinite_mpf(
                 classify_inf_point(
                     InfPointSpec {
                         vf_chart: &pc_f.u2,
+                        vf_antipodal: Some(&pc_f.v2),
                         chart: ChartKind::U2,
                         x0: 0.0,
                         l1: t1,
@@ -725,36 +726,35 @@ pub fn analyze_infinite_mpf(
             }
         } else {
             log.push_str("Infinity is a line of singularities.\n");
-            let u1_p0 = pc_m.u1.p.eval_at_y(&zero);
-            if !u1_p0.is_zero() && u1_p0.degree().unwrap_or(0) > 0 {
-                for r in real_roots_aberth_mpf(&u1_p0, &tol_im, &dedup)? {
-                    if pc_m.u1.q.eval(&r, &zero).abs() <= tol {
-                        let s = classify_finite_singularity_mpf(
-                            &pc_m.u1.p,
-                            &pc_m.u1.q,
-                            &r,
-                            &zero,
-                            config,
-                            ChartKind::U1,
-                        )?;
-                        log.push_str(&format!("[U1] {}", s.format_log()));
-                        u1_v1_sings.push(s);
+            for (vf_m, chart) in [(&pc_m.u1, ChartKind::U1), (&pc_m.v1, ChartKind::V1)] {
+                let p0_poly = vf_m.p.eval_at_y(&zero);
+                let q0_poly = vf_m.q.eval_at_y(&zero);
+                let (primary, secondary) = if p0_poly.degree().unwrap_or(0) > 0 {
+                    (&p0_poly, &q0_poly)
+                } else {
+                    (&q0_poly, &p0_poly)
+                };
+                if !primary.is_zero() && primary.degree().unwrap_or(0) > 0 {
+                    for r in real_roots_aberth_mpf(primary, &tol_im, &dedup)? {
+                        if secondary.eval(&r).abs() <= tol {
+                            let s = classify_finite_singularity_mpf(
+                                &vf_m.p, &vf_m.q, &r, &zero, config, chart,
+                            )?;
+                            log.push_str(&format!("[{}] {}", chart.label(), s.format_log()));
+                            u1_v1_sings.push(s);
+                        }
                     }
                 }
             }
-            if pc_m.u2.p.eval(&zero, &zero).abs() <= tol
-                && pc_m.u2.q.eval(&zero, &zero).abs() <= tol
-            {
-                let s = classify_finite_singularity_mpf(
-                    &pc_m.u2.p,
-                    &pc_m.u2.q,
-                    &zero,
-                    &zero,
-                    config,
-                    ChartKind::U2,
-                )?;
-                log.push_str(&format!("[U2] {}", s.format_log()));
-                u2_v2_sings.push(s);
+            for (vf_m, chart) in [(&pc_m.u2, ChartKind::U2), (&pc_m.v2, ChartKind::V2)] {
+                if vf_m.p.eval(&zero, &zero).abs() <= tol && vf_m.q.eval(&zero, &zero).abs() <= tol
+                {
+                    let s = classify_finite_singularity_mpf(
+                        &vf_m.p, &vf_m.q, &zero, &zero, config, chart,
+                    )?;
+                    log.push_str(&format!("[{}] {}", chart.label(), s.format_log()));
+                    u2_v2_sings.push(s);
+                }
             }
         }
         return Ok(InfiniteAnalysis {
@@ -823,6 +823,7 @@ pub fn analyze_infinite_mpf(
                 classify_inf_point(
                     InfPointSpec {
                         vf_chart: vf_f,
+                        vf_antipodal: None,
                         chart,
                         x0: x0_f,
                         l1: t1,
@@ -849,6 +850,7 @@ pub fn analyze_infinite_mpf(
             classify_inf_point(
                 InfPointSpec {
                     vf_chart: vf_f,
+                    vf_antipodal: None,
                     chart,
                     x0: 0.0,
                     l1: t1,

@@ -181,6 +181,9 @@ fn pl_lienard_and_se_inf_translation_fix_and_study_modes() {
     match &se_inf.u1_v1_sings[0] {
         Singularity::SemiElementary {
             x0,
+            matrix,
+            center_sep,
+            hyperbolic_sep,
             stype1,
             stype2: 0,
             ..
@@ -189,7 +192,95 @@ fn pl_lienard_and_se_inf_translation_fix_and_study_modes() {
             // h(z1) = (z1 - 2)^2 -> leading term at x+2 is +1*x^2 (even, positive);
             // L2 = -P_2(1, 2) = -1 < 0 (stable) => stype1 = 2 (saddle-node)
             assert_eq!(*stype1, 2);
+            // Equator (center) in col 1, transverse (hyperbolic) in col 2
+            assert!((matrix[0] - 1.0).abs() < 1e-12 && matrix[2].abs() < 1e-12);
+            assert!(center_sep.is_zero());
+            let _ = hyperbolic_sep;
         }
         other => panic!("expected SemiElementary at x0=2, stype1=2, got {other:?}"),
     }
+    // Antipodal V1 singularity must be at x0 = -2.0 (true V1 chart, NOT legacy VV1 +2.0)
+    match &se_inf.u1_v1_sings[1] {
+        Singularity::SemiElementary { x0, chart, .. } => {
+            assert_eq!(*chart, ChartKind::V1);
+            assert!((*x0 + 2.0).abs() < 1e-10);
+        }
+        other => panic!("expected V1 SemiElementary at x0=-2, got {other:?}"),
+    }
+}
+
+#[test]
+fn v1_antipodal_coordinates_and_sing_inf_coverage() {
+    let cfg = StudyConfig::default();
+
+    // 1. Lotka-Volterra: U1 has stable node at x0 = -1.0; true antipodal V1 must be at x0 = +1.0 (unstable)
+    let plv = parse_poly2_exact("x - x*y").unwrap();
+    let qlv = parse_poly2_exact("x*y - y").unwrap();
+    let lv_inf = p4_analysis::analyze_infinite_rbig(&plv, &qlv, &cfg).unwrap();
+    let pc = lv_inf.poincare.as_ref().unwrap();
+    let u1_node = lv_inf
+        .u1_v1_sings
+        .iter()
+        .find(|s| s.chart() == ChartKind::U1)
+        .unwrap();
+    let v1_node = lv_inf
+        .u1_v1_sings
+        .iter()
+        .find(|s| s.chart() == ChartKind::V1)
+        .unwrap();
+    assert!((u1_node.position().0 + 1.0).abs() < 1e-10);
+    assert!((v1_node.position().0 - 1.0).abs() < 1e-10);
+    assert!(pc.v1.p.eval(&1.0, &0.0).abs() < 1e-10);
+
+    // 2. Saddle at infinity: P = x^2, Q = 2*x*y - x^2 + x + 1
+    // U1 at x0 = +1, V1 at x0 = -1 with true V1 separatrix z1 = -1 - 0.5*z2 + (1/3)*z2^2
+    let sp = parse_poly2_exact("x^2").unwrap();
+    let sq = parse_poly2_exact("2*x*y - x^2 + x + 1").unwrap();
+    let s_inf = p4_analysis::analyze_infinite_rbig(&sp, &sq, &cfg).unwrap();
+    let v1_sad = s_inf
+        .u1_v1_sings
+        .iter()
+        .find(|s| s.chart() == ChartKind::V1)
+        .unwrap();
+    match v1_sad {
+        Singularity::Saddle {
+            x0,
+            matrix,
+            branches,
+            ..
+        } => {
+            assert!((*x0 + 1.0).abs() < 1e-10);
+            let z2 = 0.01_f64;
+            let s = branches[0].series.eval(&z2);
+            let z1 = x0 + matrix[0] * z2 + matrix[1] * s;
+            let expected = -1.0 - 0.5 * z2 + (1.0 / 3.0) * z2 * z2;
+            assert!(
+                (z1 - expected).abs() < 1e-5,
+                "V1 saddle separatrix mismatch: z1={z1}, expected={expected}"
+            );
+        }
+        other => panic!("expected V1 saddle, got {other:?}"),
+    }
+
+    // 3. sing_inf emits V1 singularities in BOTH rbig and mpf (including when u1_p0 == 0)
+    let gp = parse_poly2_exact("x*(x^2 - y^2) + 1").unwrap();
+    let gq = parse_poly2_exact("y*(x^2 - y^2)").unwrap();
+    let g_rbig = p4_analysis::analyze_infinite_rbig(&gp, &gq, &cfg).unwrap();
+    assert!(g_rbig.sing_inf);
+    assert!(g_rbig
+        .u1_v1_sings
+        .iter()
+        .any(|s| s.chart() == ChartKind::U1));
+    assert!(g_rbig
+        .u1_v1_sings
+        .iter()
+        .any(|s| s.chart() == ChartKind::V1));
+
+    let work = cfg.working_digits();
+    let gpm = gp.to_mpf(work);
+    let gqm = gq.to_mpf(work);
+    let g_mpf = p4_analysis::analyze_infinite_mpf(&gpm, &gqm, &cfg).unwrap();
+    assert!(g_mpf.sing_inf);
+    assert!(g_mpf.u1_v1_sings.iter().any(|s| s.chart() == ChartKind::U1));
+    assert!(g_mpf.u1_v1_sings.iter().any(|s| s.chart() == ChartKind::V1));
 }
