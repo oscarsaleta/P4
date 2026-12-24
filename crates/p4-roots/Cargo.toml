@@ -1,0 +1,17 @@
+[package]
+name = "p4-roots"
+description = "Univariate and bivariate real root isolation and polishing for P4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dashu-int.workspace = true
+dashu-ratio.workspace = true
+p4-poly.workspace = true
+thiserror.workspace = true

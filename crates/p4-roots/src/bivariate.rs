@@ -1,0 +1,563 @@
+//! Bivariate real root solver for `P(x, y) = 0, Q(x, y) = 0` using exact
+//! Sylvester resultant $\operatorname{Res}_y(P, Q)$, generic shearing, Sturm
+//! isolation, high-precision Aberth–Ehrlich back-substitution, and 2D Newton polishing.
+
+use dashu_int::ops::UnsignedAbs;
+use dashu_int::IBig;
+use dashu_ratio::RBig;
+use p4_poly::gcd::{gcd_poly2_rbig, resultant_poly2_y_rbig};
+use p4_poly::{MpFloat, Poly1, Poly2, RealScalar};
+
+use crate::numeric::real_roots_aberth_mpf;
+use crate::univariate::{isolate_real_roots_rbig, try_exact_rational_root, RealRoot};
+use crate::RootsError;
+
+const SHEAR_LAMBDAS: &[i64] = &[0, 1, -1, 2, -2, 3, -3, 5, -5];
+const MAX_NEWTON_2D_ITERS: usize = 64;
+
+/// Isolated real solution `(x, y)` of a bivariate polynomial system.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RealPoint {
+    /// Certified exact rational solution.
+    Exact { x: RBig, y: RBig },
+    /// High-precision numeric solution (irrational or numeric input).
+    Numeric { x: MpFloat, y: MpFloat },
+}
+
+impl RealPoint {
+    pub fn is_exact(&self) -> bool {
+        matches!(self, Self::Exact { .. })
+    }
+
+    pub fn to_mpf(&self, prec_digits: usize) -> (MpFloat, MpFloat) {
+        match self {
+            Self::Exact { x, y } => (
+                MpFloat::from_rbig(x, prec_digits),
+                MpFloat::from_rbig(y, prec_digits),
+            ),
+            Self::Numeric { x, y } => {
+                let cx = if x.prec_digits() >= prec_digits {
+                    x.clone()
+                } else {
+                    MpFloat::parse_decimal(&x.to_scientific_string(), prec_digits)
+                        .unwrap_or_else(|_| x.clone())
+                };
+                let cy = if y.prec_digits() >= prec_digits {
+                    y.clone()
+                } else {
+                    MpFloat::parse_decimal(&y.to_scientific_string(), prec_digits)
+                        .unwrap_or_else(|_| y.clone())
+                };
+                (cx, cy)
+            }
+        }
+    }
+
+    pub fn to_f64(&self) -> (f64, f64) {
+        match self {
+            Self::Exact { x, y } => (
+                MpFloat::from_rbig(x, 20).to_f64_lossy(),
+                MpFloat::from_rbig(y, 20).to_f64_lossy(),
+            ),
+            Self::Numeric { x, y } => (x.to_f64_lossy(), y.to_f64_lossy()),
+        }
+    }
+}
+
+struct SystemWithJac<'a> {
+    p: &'a Poly2<MpFloat>,
+    q: &'a Poly2<MpFloat>,
+    px: &'a Poly2<MpFloat>,
+    py: &'a Poly2<MpFloat>,
+    qx: &'a Poly2<MpFloat>,
+    qy: &'a Poly2<MpFloat>,
+}
+
+fn polish_2d_newton(
+    sys: &SystemWithJac<'_>,
+    mut x: MpFloat,
+    mut y: MpFloat,
+    prec: usize,
+) -> (MpFloat, MpFloat) {
+    let SystemWithJac {
+        p,
+        q,
+        px,
+        py,
+        qx,
+        qy,
+    } = sys;
+    let zero = MpFloat::zero(prec);
+    let one = MpFloat::from_i64(1, prec);
+    let tol = MpFloat::parse_decimal(&format!("1e-{}", prec.saturating_sub(6).max(12)), prec)
+        .unwrap_or(zero.clone());
+
+    for _ in 0..MAX_NEWTON_2D_ITERS {
+        let fv = p.eval(&x, &y);
+        let gv = q.eval(&x, &y);
+        let res = fv.abs().add_ref(&gv.abs());
+        if res.is_zero() || !res.is_finite() {
+            break;
+        }
+        let j11 = px.eval(&x, &y);
+        let j12 = py.eval(&x, &y);
+        let j21 = qx.eval(&x, &y);
+        let j22 = qy.eval(&x, &y);
+        let det = j11.mul_ref(&j22).sub_ref(&j12.mul_ref(&j21));
+        if det.is_zero() || !det.is_finite() {
+            break;
+        }
+        let dx = fv.mul_ref(&j22).sub_ref(&j12.mul_ref(&gv)).div_ref(&det);
+        let dy = j11.mul_ref(&gv).sub_ref(&fv.mul_ref(&j21)).div_ref(&det);
+        if !dx.is_finite() || !dy.is_finite() {
+            break;
+        }
+        let nx = x.sub_ref(&dx);
+        let ny = y.sub_ref(&dy);
+        let nres = p.eval(&nx, &ny).abs().add_ref(&q.eval(&nx, &ny).abs());
+        if nres <= res {
+            x = nx;
+            y = ny;
+        } else {
+            break;
+        }
+        let step_mag = dx.abs().add_ref(&dy.abs());
+        let scale = one.add_ref(&x.abs()).add_ref(&y.abs());
+        if step_mag <= tol.mul_ref(&scale) {
+            break;
+        }
+    }
+    (x, y)
+}
+
+fn try_exact_point(
+    p: &Poly2<RBig>,
+    q: &Poly2<RBig>,
+    x: &MpFloat,
+    y: &MpFloat,
+) -> Option<(RBig, RBig)> {
+    // Check x against univariate resultant or directly via continued fractions
+    let rx = try_exact_rational_from_mpf(x)?;
+    let py = p.eval_at_x(&rx);
+    let qy = q.eval_at_x(&rx);
+    let ry = if !py.is_zero() {
+        try_exact_rational_root(&py, y)?
+    } else if !qy.is_zero() {
+        try_exact_rational_root(&qy, y)?
+    } else {
+        return None;
+    };
+    if p.eval(&rx, &ry).is_zero() && q.eval(&rx, &ry).is_zero() {
+        Some((rx, ry))
+    } else {
+        None
+    }
+}
+
+fn try_exact_rational_from_mpf(x: &MpFloat) -> Option<RBig> {
+    if x.is_zero() {
+        return Some(RBig::ZERO);
+    }
+    let work = x.prec_digits().max(24);
+    let mut val = x.clone();
+    let mut p_prev = IBig::ZERO;
+    let mut p_cur = IBig::ONE;
+    let mut q_prev = IBig::ONE;
+    let mut q_cur = IBig::ZERO;
+    let tol =
+        MpFloat::parse_decimal(&format!("1e-{}", work.saturating_sub(10).max(12)), work).ok()?;
+
+    for _ in 0..24 {
+        let a_str = format!("{}", val.as_dbig().trunc());
+        let a = a_str.parse::<IBig>().ok()?;
+        let p_next = &a * &p_cur + &p_prev;
+        let q_next = &a * &q_cur + &q_prev;
+        let q_abs = q_next.clone().unsigned_abs();
+        if q_abs > 100_000u64.into() {
+            break;
+        }
+        if !q_next.is_zero() {
+            let cand = if q_next > IBig::ZERO {
+                RBig::from_parts(p_next.clone(), q_abs)
+            } else {
+                RBig::from_parts(-p_next.clone(), q_abs)
+            };
+            let cand_m = MpFloat::from_rbig(&cand, work);
+            if cand_m.sub_ref(x).abs() <= tol.mul_ref(&MpFloat::from_i64(1, work).add_ref(&x.abs()))
+            {
+                return Some(cand);
+            }
+        }
+        let a_m = MpFloat::parse_decimal(&a.to_string(), work).ok()?;
+        let frac = val.sub_ref(&a_m);
+        if frac.is_zero() {
+            break;
+        }
+        let inv = MpFloat::from_i64(1, work).div_ref(&frac);
+        if !inv.is_finite() {
+            break;
+        }
+        p_prev = p_cur;
+        p_cur = p_next;
+        q_prev = q_cur;
+        q_cur = q_next;
+        val = inv;
+    }
+    None
+}
+
+/// Convert an `MpFloat` into an exact rational `RBig` (decimal `m * 10^e` is exact!).
+fn mpf_to_rbig_exact(m: &MpFloat) -> Result<RBig, RootsError> {
+    if !m.is_finite() {
+        return Err(RootsError::InvalidInput(
+            "non-finite MpFloat coefficient".into(),
+        ));
+    }
+    if m.is_zero() {
+        return Ok(RBig::ZERO);
+    }
+    p4_poly::parser::parse_decimal_exact(&m.to_scientific_string())
+        .map_err(|e| RootsError::InvalidInput(format!("failed decimal->rational: {e}")))
+}
+
+fn solve_bivariate_with_shear(
+    p: &Poly2<RBig>,
+    q: &Poly2<RBig>,
+    lambda: i64,
+    precision: usize,
+    work_digits: usize,
+) -> Result<(Vec<RealPoint>, bool), RootsError> {
+    // Shear: x = u + lambda * y, so we substitute x -> u + lambda * y
+    let (ps, qs) = if lambda == 0 {
+        (p.clone(), q.clone())
+    } else {
+        let u = Poly2::var_x(&RBig::ZERO);
+        let y = Poly2::var_y(&RBig::ZERO);
+        let fx = u.add_ref(&y.scale(&RBig::from(lambda)));
+        (
+            p.compose(&fx, &y, &RBig::ZERO),
+            q.compose(&fx, &y, &RBig::ZERO),
+        )
+    };
+
+    let res_u = resultant_poly2_y_rbig(&ps, &qs)?;
+    if res_u.is_zero() {
+        return Err(RootsError::InfinitelyManySolutions(
+            "resultant is identically zero".into(),
+        ));
+    }
+
+    let u_roots = isolate_real_roots_rbig(&res_u, work_digits)?;
+    let p_m = p.to_mpf(work_digits);
+    let q_m = q.to_mpf(work_digits);
+    let px_m = p_m.partial_x();
+    let py_m = p_m.partial_y();
+    let qx_m = q_m.partial_x();
+    let qy_m = q_m.partial_y();
+
+    let tol_match = MpFloat::parse_decimal(&format!("1e-{}", precision.max(6)), work_digits)?;
+    let tol_im = MpFloat::parse_decimal(
+        &format!("1e-{}", (precision + 4).min(work_digits - 6)),
+        work_digits,
+    )?;
+    let dedup_tol =
+        MpFloat::parse_decimal(&format!("1e-{}", precision.saturating_add(4)), work_digits)?;
+    let lam_r = RBig::from(lambda);
+    let lam_m = MpFloat::from_i64(lambda, work_digits);
+
+    let mut need_shear = false;
+    let mut points = Vec::new();
+
+    for ur in u_roots {
+        let um = ur.to_mpf(work_digits);
+        // Check if leading coefficient in y of ps and qs vanish simultaneously at u
+        let py_u = ps.eval_at_x(&RBig::ZERO);
+        let _ = py_u;
+        let ps_y = {
+            let mut coeffs = vec![MpFloat::zero(work_digits); ps.degree_y().unwrap_or(0) + 1];
+            for (ex, ey, c) in ps.terms() {
+                let cm = MpFloat::from_rbig(c, work_digits);
+                let term = cm.mul_ref(&um.pow_usize(*ex));
+                coeffs[*ey] = coeffs[*ey].add_ref(&term);
+            }
+            Poly1::from_dense(coeffs)
+        };
+        let qs_y = {
+            let mut coeffs = vec![MpFloat::zero(work_digits); qs.degree_y().unwrap_or(0) + 1];
+            for (ex, ey, c) in qs.terms() {
+                let cm = MpFloat::from_rbig(c, work_digits);
+                let term = cm.mul_ref(&um.pow_usize(*ex));
+                coeffs[*ey] = coeffs[*ey].add_ref(&term);
+            }
+            Poly1::from_dense(coeffs)
+        };
+
+        // Pick non-degenerate polynomial in y to find candidates
+        let mut y_candidates = Vec::new();
+        if let RealRoot::Exact { value: ref ru, .. } = ur {
+            let py_exact = ps.eval_at_x(ru);
+            let qy_exact = qs.eval_at_x(ru);
+            if !py_exact.is_zero() && py_exact.degree().unwrap_or(0) >= 1 {
+                for yr in isolate_real_roots_rbig(&py_exact, work_digits)? {
+                    if let RealRoot::Exact { value: ry, .. } = yr {
+                        if qy_exact.eval(&ry).is_zero() {
+                            let rx = ru.add_ref(&lam_r.mul_ref(&ry));
+                            points.push(RealPoint::Exact { x: rx, y: ry });
+                        }
+                    } else {
+                        y_candidates.push(yr.to_mpf(work_digits));
+                    }
+                }
+            } else if !qy_exact.is_zero() && qy_exact.degree().unwrap_or(0) >= 1 {
+                for yr in isolate_real_roots_rbig(&qy_exact, work_digits)? {
+                    if let RealRoot::Exact { value: ry, .. } = yr {
+                        if py_exact.eval(&ry).is_zero() {
+                            let rx = ru.add_ref(&lam_r.mul_ref(&ry));
+                            points.push(RealPoint::Exact { x: rx, y: ry });
+                        }
+                    } else {
+                        y_candidates.push(yr.to_mpf(work_digits));
+                    }
+                }
+            } else if py_exact.is_zero() && qy_exact.is_zero() {
+                need_shear = true;
+            }
+        } else {
+            // Check degree drop in y (signals possible vertical asymptote -> try shear)
+            if ps_y.degree().unwrap_or(0) < ps.degree_y().unwrap_or(0)
+                && qs_y.degree().unwrap_or(0) < qs.degree_y().unwrap_or(0)
+            {
+                need_shear = true;
+            }
+            if !ps_y.is_zero() && ps_y.degree().unwrap_or(0) >= 1 {
+                let mut ys = real_roots_aberth_mpf(&ps_y, &tol_im, &dedup_tol)?;
+                y_candidates.append(&mut ys);
+            }
+            if y_candidates.is_empty() && !qs_y.is_zero() && qs_y.degree().unwrap_or(0) >= 1 {
+                let mut ys = real_roots_aberth_mpf(&qs_y, &tol_im, &dedup_tol)?;
+                y_candidates.append(&mut ys);
+            }
+        }
+
+        let sys = SystemWithJac {
+            p: &p_m,
+            q: &q_m,
+            px: &px_m,
+            py: &py_m,
+            qx: &qx_m,
+            qy: &qy_m,
+        };
+        for ym in y_candidates {
+            let xm0 = um.add_ref(&lam_m.mul_ref(&ym));
+            let (xm, ym_p) = polish_2d_newton(&sys, xm0, ym, work_digits);
+            let rp = p_m.eval(&xm, &ym_p).abs();
+            let rq = q_m.eval(&xm, &ym_p).abs();
+            if rp <= tol_match && rq <= tol_match {
+                if let Some((rx, ry)) = try_exact_point(p, q, &xm, &ym_p) {
+                    points.push(RealPoint::Exact { x: rx, y: ry });
+                } else {
+                    points.push(RealPoint::Numeric { x: xm, y: ym_p });
+                }
+            }
+        }
+    }
+
+    Ok((points, need_shear))
+}
+
+/// Find all isolated real solutions `(x, y)` of `P(x, y) = 0, Q(x, y) = 0` over $\mathbb{Q}$.
+///
+/// Returns `RootsError::InfinitelyManySolutions` if `gcd(P, Q)` is non-constant or either
+/// polynomial is identically zero.
+pub fn solve_bivariate_rbig(
+    p: &Poly2<RBig>,
+    q: &Poly2<RBig>,
+    precision: usize,
+    working_digits: usize,
+) -> Result<Vec<RealPoint>, RootsError> {
+    if p.is_zero() || q.is_zero() {
+        return Err(RootsError::InfinitelyManySolutions(
+            "at least one polynomial is identically zero".into(),
+        ));
+    }
+    let g = gcd_poly2_rbig(p, q)?;
+    if g.degree().unwrap_or(0) >= 1 {
+        return Err(RootsError::InfinitelyManySolutions(
+            "polynomials share a non-constant common factor".into(),
+        ));
+    }
+    if p.degree().unwrap_or(0) == 0 || q.degree().unwrap_or(0) == 0 {
+        return Ok(Vec::new());
+    }
+
+    let prec = precision.max(1);
+    let work = working_digits.max(2 * prec + 20).max(40);
+
+    // Handle pure univariate cases cleanly
+    if p.degree_y().unwrap_or(0) == 0 {
+        let px = p.eval_at_y(&RBig::ZERO);
+        let xs = isolate_real_roots_rbig(&px, work)?;
+        let mut out = Vec::new();
+        for xr in xs {
+            if let RealRoot::Exact { value: rx, .. } = xr {
+                let qy = q.eval_at_x(&rx);
+                if qy.is_zero() {
+                    return Err(RootsError::InfinitelyManySolutions(
+                        "vertical line factor".into(),
+                    ));
+                }
+                for yr in isolate_real_roots_rbig(&qy, work)? {
+                    match yr {
+                        RealRoot::Exact { value: ry, .. } => {
+                            out.push(RealPoint::Exact {
+                                x: rx.clone(),
+                                y: ry,
+                            });
+                        }
+                        _ => {
+                            out.push(RealPoint::Numeric {
+                                x: MpFloat::from_rbig(&rx, work),
+                                y: yr.to_mpf(work),
+                            });
+                        }
+                    }
+                }
+            } else {
+                let xm = xr.to_mpf(work);
+                let qy = q.eval_at_x(&mpf_to_rbig_exact(&xm)?).to_mpf_poly1(work);
+                let tol_im = MpFloat::parse_decimal(&format!("1e-{}", prec + 4), work)?;
+                let dedup = MpFloat::parse_decimal(&format!("1e-{}", prec + 4), work)?;
+                for ym in real_roots_aberth_mpf(&qy, &tol_im, &dedup)? {
+                    out.push(RealPoint::Numeric {
+                        x: xm.clone(),
+                        y: ym,
+                    });
+                }
+            }
+        }
+        return Ok(dedup_and_sort_points(out, prec, work));
+    }
+    if q.degree_y().unwrap_or(0) == 0 {
+        return solve_bivariate_rbig(q, p, prec, work);
+    }
+
+    let mut best_points = Vec::new();
+    for &lambda in SHEAR_LAMBDAS {
+        match solve_bivariate_with_shear(p, q, lambda, prec, work) {
+            Ok((pts, need_shear)) => {
+                if !need_shear {
+                    return Ok(dedup_and_sort_points(pts, prec, work));
+                }
+                if pts.len() > best_points.len() {
+                    best_points = pts;
+                }
+            }
+            Err(RootsError::InfinitelyManySolutions(msg)) => {
+                return Err(RootsError::InfinitelyManySolutions(msg));
+            }
+            Err(_) => continue,
+        }
+    }
+    Ok(dedup_and_sort_points(best_points, prec, work))
+}
+
+/// Find isolated real solutions `(x, y)` of a numeric `Poly2<MpFloat>` system.
+///
+/// Converts coefficients to exact decimal rationals for resultant elimination,
+/// polishes all candidates back against the original `MpFloat` polynomials, and
+/// returns `RealPoint::Numeric` entries.
+pub fn solve_bivariate_mpf(
+    p: &Poly2<MpFloat>,
+    q: &Poly2<MpFloat>,
+    precision: usize,
+    working_digits: usize,
+) -> Result<Vec<RealPoint>, RootsError> {
+    let work = working_digits.max(2 * precision + 20).max(40);
+    let convert = |poly: &Poly2<MpFloat>| -> Result<Poly2<RBig>, RootsError> {
+        let mut terms = Vec::with_capacity(poly.terms().len());
+        for (ex, ey, c) in poly.terms() {
+            // Round to a capped rational precision so resultant matrix stays compact
+            let sig = work.min(24);
+            let s = c.to_scientific_string_prec(sig);
+            let r = p4_poly::parser::parse_decimal_exact(&s).map_err(RootsError::InvalidInput)?;
+            terms.push((*ex, *ey, r));
+        }
+        Ok(Poly2::from_terms(terms))
+    };
+    let pr = convert(p)?;
+    let qr = convert(q)?;
+    let pts = solve_bivariate_rbig(&pr, &qr, precision.min(18), work)?;
+    let px_m = p.partial_x();
+    let py_m = p.partial_y();
+    let qx_m = q.partial_x();
+    let qy_m = q.partial_y();
+    let tol = MpFloat::parse_decimal(&format!("1e-{}", precision.max(4)), work)?;
+    let mut out = Vec::with_capacity(pts.len());
+    let sys = SystemWithJac {
+        p,
+        q,
+        px: &px_m,
+        py: &py_m,
+        qx: &qx_m,
+        qy: &qy_m,
+    };
+    for pt in pts {
+        let (x0, y0) = pt.to_mpf(work);
+        let (x, y) = polish_2d_newton(&sys, x0, y0, work);
+        if p.eval(&x, &y).abs() <= tol && q.eval(&x, &y).abs() <= tol {
+            out.push(RealPoint::Numeric { x, y });
+        }
+    }
+    Ok(dedup_and_sort_points(out, precision, work))
+}
+
+fn dedup_and_sort_points(
+    mut pts: Vec<RealPoint>,
+    precision: usize,
+    work_digits: usize,
+) -> Vec<RealPoint> {
+    let tol = MpFloat::parse_decimal(&format!("1e-{}", precision.max(4)), work_digits)
+        .unwrap_or_else(|_| MpFloat::zero(work_digits));
+    pts.sort_by(|a, b| {
+        let (ax, ay) = a.to_mpf(work_digits);
+        let (bx, by) = b.to_mpf(work_digits);
+        ax.partial_cmp(&bx)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| ay.partial_cmp(&by).unwrap_or(std::cmp::Ordering::Equal))
+    });
+    let mut out: Vec<RealPoint> = Vec::with_capacity(pts.len());
+    for p in pts {
+        let (px, py) = p.to_mpf(work_digits);
+        let mut merged = false;
+        for existing in &mut out {
+            let (ex, ey) = existing.to_mpf(work_digits);
+            if px.sub_ref(&ex).abs() <= tol && py.sub_ref(&ey).abs() <= tol {
+                // Prefer exact rational representation if either is exact
+                if p.is_exact() && !existing.is_exact() {
+                    *existing = p.clone();
+                }
+                merged = true;
+                break;
+            }
+        }
+        if !merged {
+            out.push(p);
+        }
+    }
+    out
+}
+
+trait ToMpfPoly1 {
+    fn to_mpf_poly1(&self, prec: usize) -> Poly1<MpFloat>;
+}
+
+impl ToMpfPoly1 for Poly1<RBig> {
+    fn to_mpf_poly1(&self, prec: usize) -> Poly1<MpFloat> {
+        Poly1::from_dense(
+            self.coeffs()
+                .iter()
+                .map(|c| MpFloat::from_rbig(c, prec))
+                .collect(),
+        )
+    }
+}
