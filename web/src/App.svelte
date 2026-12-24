@@ -1,10 +1,15 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
+  import HelpAboutDialogs from './components/HelpAboutDialogs.svelte';
   import Legend from './components/Legend.svelte';
   import PlotCanvas from './components/PlotCanvas.svelte';
+  import ZoomWindow from './components/ZoomWindow.svelte';
   import { CancelledError, EngineClient } from './lib/engineClient';
+  import { exportCanvasPng, sceneToSvg, triggerDownload } from './lib/exportSvg';
   import {
+    defaultPalette,
     defaultProject,
+    type ColorPalette,
     type LimitCycleDto,
     type OrbitDto,
     type PolylineDto,
@@ -12,7 +17,10 @@
     type StudyMode,
     type StudyResult,
     type ViewKind,
+    type ViewSettings,
   } from './lib/types';
+
+  type ToolMode = 'pan' | 'orbit_fwd' | 'orbit_bwd' | 'orbit_both' | 'pick_sep' | 'pick_lc';
 
   const STORAGE_KEY = 'p4-web-project-v1';
 
@@ -22,6 +30,8 @@
   let examples = $state<Project[]>([]);
   let wasmVersion = $state('...');
   let studyResult = $state<StudyResult | null>(null);
+  let studyKey = $state(0);
+  let overlayKey = $state(0);
   let orbits = $state<OrbitDto[]>([]);
   let separatrices = $state<OrbitDto[]>([]);
   let arbitraryCurves = $state<PolylineDto[]>([]);
@@ -32,9 +42,37 @@
   let progress = $state(0);
   let statusMsg = $state('Ready');
   let errorMsg = $state<string | null>(null);
-  let sidebarTab = $state<'equations' | 'piecewise' | 'study' | 'view'>('equations');
+  let sidebarTab = $state<'equations' | 'piecewise' | 'study' | 'tools' | 'view'>('equations');
   let outputTab = $state<'singularities' | 'fin' | 'inf'>('singularities');
+  let toolMode = $state<ToolMode>('pan');
+
+  // Plot tool inputs
+  let orbitX = $state(1.0);
+  let orbitY = $state(0.5);
+  let curveExpr = $state('x^2 + y^2 - 1');
+  let curveBound = $state(5);
+  let isoVfIndex = $state(0);
+  let isoSlope = $state('0');
+  let lcX0 = $state(0.5);
+  let lcY0 = $state(0);
+  let lcX1 = $state(3.5);
+  let lcY1 = $state(0);
+  let lcGrid = $state(24);
+  let lcDraftPoint = $state<[number, number] | null>(null);
+  let lcPendingR2 = $state<[number, number] | null>(null);
+
+  // Export & dialogs
+  let svgLegend = $state(true);
+  let pngScale = $state(2);
+  let helpOpen = $state(false);
+  let aboutOpen = $state(false);
+
+  // Secondary zoom windows
+  let nextZoomId = 1;
+  let zoomWindows = $state<{ id: number; view: ViewSettings }[]>([]);
+
   let fileInputEl: HTMLInputElement | undefined = $state();
+  let mainPlot: PlotCanvas | undefined = $state();
 
   function loadSavedProject(): Project {
     try {
@@ -75,17 +113,29 @@
     engine.dispose();
   });
 
+  function clearOverlays(): void {
+    orbits = [];
+    separatrices = [];
+    arbitraryCurves = [];
+    isoclines = [];
+    limitCycles = [];
+    lcDraftPoint = null;
+    lcPendingR2 = null;
+    overlayKey += 1;
+  }
+
+  async function syncIntegration(): Promise<void> {
+    if (!studyResult) return;
+    await engine.setIntegration($state.snapshot(project.integration));
+  }
+
   async function runStudy(): Promise<void> {
     if (busy) return;
     busy = true;
     errorMsg = null;
     progress = 0;
     statusMsg = 'Starting study...';
-    orbits = [];
-    separatrices = [];
-    arbitraryCurves = [];
-    isoclines = [];
-    limitCycles = [];
+    clearOverlays();
     try {
       const snapshot = $state.snapshot(project) as Project;
       const res = await engine.study(snapshot, (frac, msg) => {
@@ -93,6 +143,7 @@
         statusMsg = msg;
       });
       studyResult = res;
+      studyKey += 1;
       progress = 1;
       statusMsg = `Done — ${res.singularities.length} singularities`;
     } catch (err) {
@@ -111,11 +162,8 @@
     engine.cancel();
     busy = false;
     studyResult = null;
-    orbits = [];
-    separatrices = [];
-    arbitraryCurves = [];
-    isoclines = [];
-    limitCycles = [];
+    studyKey = 0;
+    clearOverlays();
     statusMsg = 'Cancelled';
   }
 
@@ -127,48 +175,230 @@
     await runStudy();
   }
 
+  async function integrateAt(x: number, y: number, mode: 'fwd' | 'bwd' | 'both'): Promise<void> {
+    if (!studyResult || busy) return;
+    errorMsg = null;
+    try {
+      await syncIntegration();
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const added: OrbitDto[] = [];
+      if (mode === 'fwd' || mode === 'both') {
+        added.push(await engine.integrateOrbit(x, y, 1, view));
+      }
+      if (mode === 'bwd' || mode === 'both') {
+        added.push(await engine.integrateOrbit(x, y, -1, view));
+      }
+      orbits = [...orbits, ...added];
+      overlayKey += 1;
+      statusMsg = `Added orbit at (${x.toFixed(3)}, ${y.toFixed(3)})`;
+    } catch (err) {
+      if (!(err instanceof CancelledError)) {
+        errorMsg = err instanceof Error ? err.message : String(err);
+      }
+    }
+  }
+
+  async function plotAllSeps(): Promise<void> {
+    if (!studyResult || busy) return;
+    errorMsg = null;
+    statusMsg = 'Integrating separatrices...';
+    try {
+      await syncIntegration();
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const seps = await engine.plotAllSeparatrices(view);
+      separatrices = seps;
+      overlayKey += 1;
+      statusMsg = `Plotted ${seps.length} separatrix branches`;
+    } catch (err) {
+      if (!(err instanceof CancelledError)) {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    }
+  }
+
+  async function plotCurve(): Promise<void> {
+    if (!studyResult || busy) return;
+    errorMsg = null;
+    try {
+      const b = Math.max(0.5, Math.abs(curveBound));
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const lines = await engine.computeArbitraryCurve(curveExpr, [-b, b, -b, b], view);
+      arbitraryCurves = [...arbitraryCurves, ...lines];
+      overlayKey += 1;
+      statusMsg = `Plotted curve ${curveExpr} = 0`;
+    } catch (err) {
+      if (!(err instanceof CancelledError)) {
+        errorMsg = err instanceof Error ? err.message : String(err);
+      }
+    }
+  }
+
+  async function plotIsocline(): Promise<void> {
+    if (!studyResult || busy) return;
+    errorMsg = null;
+    try {
+      const b = Math.max(0.5, Math.abs(curveBound));
+      const trimmed = isoSlope.trim();
+      const slope = trimmed === '' ? null : Number(trimmed);
+      if (slope !== null && !Number.isFinite(slope)) {
+        throw new Error('Isocline slope must be a finite number or blank for P = 0');
+      }
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const lines = await engine.computeIsoclines(isoVfIndex, slope, [-b, b, -b, b], view);
+      isoclines = [...isoclines, ...lines];
+      overlayKey += 1;
+      statusMsg = slope === null ? 'Plotted vertical nullcline P = 0' : `Plotted isocline slope ${slope}`;
+    } catch (err) {
+      if (!(err instanceof CancelledError)) {
+        errorMsg = err instanceof Error ? err.message : String(err);
+      }
+    }
+  }
+
+  async function searchLimitCycles(): Promise<void> {
+    if (!studyResult || busy) return;
+    errorMsg = null;
+    statusMsg = 'Searching limit cycles...';
+    busy = true;
+    try {
+      await syncIntegration();
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const found = await engine.findLimitCycles(
+        [lcX0, lcY0],
+        [lcX1, lcY1],
+        Math.max(4, Math.round(lcGrid)),
+        view,
+      );
+      limitCycles = [...limitCycles, ...found];
+      overlayKey += 1;
+      statusMsg =
+        found.length > 0
+          ? `Found ${found.length} limit cycle(s)`
+          : 'No limit cycles found on segment';
+    } catch (err) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function onCanvasClick(pt: { u: number; v: number; r2: [number, number] | null }): Promise<void> {
+    if (!studyResult || busy || toolMode === 'pan') return;
+    if (toolMode === 'pick_sep') {
+      errorMsg = null;
+      try {
+        await syncIntegration();
+        const view = $state.snapshot(project.view) as ViewSettings;
+        const idx = await engine.findNearestSingularity(pt.u, pt.v, view);
+        if (idx === null) {
+          statusMsg = 'No singularity near click';
+          return;
+        }
+        const seps = await engine.plotSingularitySeparatrices(idx, view);
+        separatrices = [...separatrices, ...seps];
+        overlayKey += 1;
+        statusMsg = `Plotted ${seps.length} separatrix branch(es) for singularity #${idx}`;
+      } catch (err) {
+        if (!(err instanceof CancelledError)) {
+          errorMsg = err instanceof Error ? err.message : String(err);
+        }
+      }
+      return;
+    }
+    if (!pt.r2) {
+      statusMsg = 'Click inside the Poincaré disc boundary';
+      return;
+    }
+    const [rx, ry] = pt.r2;
+    if (toolMode === 'orbit_fwd') {
+      orbitX = Number(rx.toFixed(4));
+      orbitY = Number(ry.toFixed(4));
+      await integrateAt(rx, ry, 'fwd');
+    } else if (toolMode === 'orbit_bwd') {
+      orbitX = Number(rx.toFixed(4));
+      orbitY = Number(ry.toFixed(4));
+      await integrateAt(rx, ry, 'bwd');
+    } else if (toolMode === 'orbit_both') {
+      orbitX = Number(rx.toFixed(4));
+      orbitY = Number(ry.toFixed(4));
+      await integrateAt(rx, ry, 'both');
+    } else if (toolMode === 'pick_lc') {
+      if (!lcPendingR2) {
+        lcPendingR2 = [rx, ry];
+        lcDraftPoint = [pt.u, pt.v];
+        lcX0 = Number(rx.toFixed(3));
+        lcY0 = Number(ry.toFixed(3));
+        statusMsg = 'Limit cycle segment start set — click end point';
+      } else {
+        lcX1 = Number(rx.toFixed(3));
+        lcY1 = Number(ry.toFixed(3));
+        lcPendingR2 = null;
+        lcDraftPoint = null;
+        await searchLimitCycles();
+      }
+    }
+  }
+
   function addVectorField(): void {
     project.vector_fields.push({ xdot: 'x', ydot: '-y', gcf: '0', params: [] });
   }
-
   function removeVectorField(i: number): void {
     if (project.vector_fields.length <= 1) return;
     project.vector_fields.splice(i, 1);
   }
-
   function addParam(vfIdx: number): void {
     project.vector_fields[vfIdx].params.push({ label: 'a', value: '1' });
   }
-
   function removeParam(vfIdx: number, pIdx: number): void {
     project.vector_fields[vfIdx].params.splice(pIdx, 1);
   }
-
   function addSeparatingCurve(): void {
     project.separating_curves.push({ expr: 'x', num_points: 400 });
   }
-
   function removeSeparatingCurve(i: number): void {
     project.separating_curves.splice(i, 1);
   }
-
   function addRegion(): void {
     const signs = project.separating_curves.map(() => 1);
     project.vf_regions.push({ index: 0, signs });
   }
-
   function removeRegion(i: number): void {
     project.vf_regions.splice(i, 1);
   }
 
+  function slugName(): string {
+    return project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'p4-plot';
+  }
+
   function saveJson(): void {
     const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'p4-project'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    triggerDownload(blob, `${slugName()}.json`);
+  }
+
+  function downloadSvg(): void {
+    if (!mainPlot) return;
+    const { width, height } = mainPlot.getSize();
+    const cam = mainPlot.getCamera();
+    const svg = sceneToSvg(scene, width, height, cam, svgLegend);
+    triggerDownload(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${slugName()}.svg`);
+  }
+
+  async function downloadPng(): Promise<void> {
+    if (!mainPlot) return;
+    try {
+      const { width, height } = mainPlot.getSize();
+      const cam = mainPlot.getCamera();
+      const blob = await exportCanvasPng(scene, width, height, cam, pngScale);
+      triggerDownload(blob, `${slugName()}@${pngScale}x.png`);
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+    }
   }
 
   async function handleFileImport(e: Event): Promise<void> {
@@ -179,11 +409,9 @@
     errorMsg = null;
     try {
       const text = await file.text();
-      if (file.name.toLowerCase().endsWith('.inp')) {
-        project = await engine.importInp(text);
-      } else {
-        project = await engine.parseProject(text);
-      }
+      project = file.name.toLowerCase().endsWith('.inp')
+        ? await engine.importInp(text)
+        : await engine.parseProject(text);
       await runStudy();
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
@@ -198,7 +426,7 @@
     }
     if (!studyResult || busy) return;
     try {
-      const v = $state.snapshot(project.view);
+      const v = $state.snapshot(project.view) as ViewSettings;
       const snap = await engine.projectFullScene(v);
       studyResult = snap.study;
       orbits = snap.orbits;
@@ -206,9 +434,51 @@
       limitCycles = snap.limit_cycles;
       arbitraryCurves = snap.arbitrary_curves;
       isoclines = snap.isoclines;
+      lcDraftPoint = null;
+      lcPendingR2 = null;
+      overlayKey += 1;
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
     }
+  }
+
+  function applyDarkCanvasPreset(): void {
+    project.colors = {
+      ...project.colors,
+      background: '#0f172a',
+      foreground: '#e2e8f0',
+      semi_elementary: '#cbd5e1',
+    };
+  }
+
+  function resetPalette(): void {
+    project.colors = defaultPalette();
+  }
+
+  function addZoomWindow(): void {
+    const id = nextZoomId++;
+    zoomWindows = [
+      ...zoomWindows,
+      {
+        id,
+        view: {
+          kind: 'plane',
+          projection: project.view.projection,
+          x_min: -3,
+          x_max: 3,
+          y_min: -3,
+          y_max: 3,
+        },
+      },
+    ];
+  }
+
+  function closeZoomWindow(id: number): void {
+    zoomWindows = zoomWindows.filter((z) => z.id !== id);
+  }
+
+  function updateZoomView(id: number, view: ViewSettings): void {
+    zoomWindows = zoomWindows.map((z) => (z.id === id ? { ...z, view } : z));
   }
 
   const scene = $derived({
@@ -220,6 +490,7 @@
     limitCycles,
     view: project.view,
     palette: project.colors,
+    lcDraftPoint,
   });
 
   const modeOptions: { value: StudyMode; label: string }[] = [
@@ -237,6 +508,33 @@
     { value: 'v1', label: 'Chart V1' },
     { value: 'v2', label: 'Chart V2' },
   ];
+
+  const paletteKeys: { key: keyof ColorPalette; label: string }[] = [
+    { key: 'background', label: 'Background' },
+    { key: 'foreground', label: 'Axes / frame' },
+    { key: 'orbit', label: 'Orbit' },
+    { key: 'sep_stable', label: 'Sep. stable' },
+    { key: 'sep_unstable', label: 'Sep. unstable' },
+    { key: 'gcf', label: 'GCF' },
+    { key: 'separating_curve', label: 'Sep. curve' },
+    { key: 'arbitrary_curve', label: 'Arb. curve' },
+    { key: 'isocline', label: 'Isocline' },
+    { key: 'limit_cycle_stable', label: 'LC stable' },
+    { key: 'limit_cycle_unstable', label: 'LC unstable' },
+    { key: 'saddle', label: 'Saddle' },
+    { key: 'node_stable', label: 'Node stable' },
+    { key: 'node_unstable', label: 'Node unstable' },
+    { key: 'center', label: 'Center' },
+  ];
+
+  const toolButtons: { mode: ToolMode; label: string }[] = [
+    { mode: 'pan', label: 'Pan' },
+    { mode: 'orbit_fwd', label: 'Orbit +' },
+    { mode: 'orbit_bwd', label: 'Orbit −' },
+    { mode: 'orbit_both', label: 'Orbit ±' },
+    { mode: 'pick_sep', label: 'Pick Sep.' },
+    { mode: 'pick_lc', label: 'LC Segment' },
+  ];
 </script>
 
 <div class="shell">
@@ -244,12 +542,7 @@
     <div class="brand">
       <strong>P4</strong>
       <span class="ver mono">v{wasmVersion}</span>
-      <input
-        type="text"
-        class="proj-name"
-        aria-label="Project name"
-        bind:value={project.name}
-      />
+      <input type="text" class="proj-name" aria-label="Project name" bind:value={project.name} />
     </div>
 
     <div class="actions">
@@ -272,14 +565,10 @@
       {/if}
 
       <button type="button" onclick={saveJson}>Save JSON</button>
-      <button type="button" disabled={busy} onclick={() => fileInputEl?.click()}>Import JSON / .inp</button>
-      <input
-        bind:this={fileInputEl}
-        type="file"
-        accept=".json,.inp"
-        hidden
-        onchange={handleFileImport}
-      />
+      <button type="button" disabled={busy} onclick={() => fileInputEl?.click()}>Import</button>
+      <input bind:this={fileInputEl} type="file" accept=".json,.inp" hidden onchange={handleFileImport} />
+      <button type="button" onclick={() => (helpOpen = true)}>Help</button>
+      <button type="button" onclick={() => (aboutOpen = true)}>About</button>
 
       {#if busy}
         <button type="button" class="danger" onclick={cancelStudy}>Cancel</button>
@@ -295,6 +584,7 @@
         <button type="button" role="tab" aria-selected={sidebarTab === 'equations'} class={{ active: sidebarTab === 'equations' }} onclick={() => (sidebarTab = 'equations')}>Equations</button>
         <button type="button" role="tab" aria-selected={sidebarTab === 'piecewise'} class={{ active: sidebarTab === 'piecewise' }} onclick={() => (sidebarTab = 'piecewise')}>Piecewise</button>
         <button type="button" role="tab" aria-selected={sidebarTab === 'study'} class={{ active: sidebarTab === 'study' }} onclick={() => (sidebarTab = 'study')}>Study</button>
+        <button type="button" role="tab" aria-selected={sidebarTab === 'tools'} class={{ active: sidebarTab === 'tools' }} onclick={() => (sidebarTab = 'tools')}>Tools</button>
         <button type="button" role="tab" aria-selected={sidebarTab === 'view'} class={{ active: sidebarTab === 'view' }} onclick={() => (sidebarTab = 'view')}>View</button>
       </div>
 
@@ -308,19 +598,9 @@
                   <button type="button" class="small danger" onclick={() => removeVectorField(i)}>Remove</button>
                 {/if}
               </legend>
-              <label>
-                dx/dt =
-                <input type="text" class="mono" bind:value={vf.xdot} />
-              </label>
-              <label>
-                dy/dt =
-                <input type="text" class="mono" bind:value={vf.ydot} />
-              </label>
-              <label>
-                GCF (0 = auto)
-                <input type="text" class="mono" bind:value={vf.gcf} />
-              </label>
-
+              <label>dx/dt = <input type="text" class="mono" bind:value={vf.xdot} /></label>
+              <label>dy/dt = <input type="text" class="mono" bind:value={vf.ydot} /></label>
+              <label>GCF (0 = auto) <input type="text" class="mono" bind:value={vf.gcf} /></label>
               <div class="sub-header">
                 <span>Parameters</span>
                 <button type="button" class="small" onclick={() => addParam(i)}>+ Param</button>
@@ -360,10 +640,7 @@
             </div>
             {#each project.vf_regions as r, i}
               <div class="row-3">
-                <label>
-                  VF #
-                  <input type="number" min="0" bind:value={r.index} />
-                </label>
+                <label>VF #<input type="number" min="0" bind:value={r.index} /></label>
                 <label>
                   Signs (comma)
                   <input
@@ -371,10 +648,9 @@
                     class="mono"
                     value={r.signs.join(',')}
                     onchange={(e) => {
-                      const vals = (e.currentTarget as HTMLInputElement).value
+                      r.signs = (e.currentTarget as HTMLInputElement).value
                         .split(',')
                         .map((s) => (s.trim().startsWith('-') ? -1 : 1));
-                      r.signs = vals;
                     }}
                   />
                 </label>
@@ -415,6 +691,89 @@
             {/if}
           </div>
 
+        {:else if sidebarTab === 'tools'}
+          <section class="card">
+            <strong>Orbits ({orbits.length})</strong>
+            <div class="grid-2">
+              <label>x<input type="number" step="0.1" bind:value={orbitX} /></label>
+              <label>y<input type="number" step="0.1" bind:value={orbitY} /></label>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="small" disabled={!studyResult} onclick={() => integrateAt(orbitX, orbitY, 'fwd')}>Forward</button>
+              <button type="button" class="small" disabled={!studyResult} onclick={() => integrateAt(orbitX, orbitY, 'bwd')}>Backward</button>
+              <button type="button" class="small" disabled={!studyResult} onclick={() => integrateAt(orbitX, orbitY, 'both')}>Both</button>
+              <button type="button" class="small" disabled={orbits.length === 0} onclick={async () => { await engine.undoOrbit(); orbits = orbits.slice(0, -1); overlayKey += 1; }}>Undo</button>
+              <button type="button" class="small danger" disabled={orbits.length === 0} onclick={async () => { await engine.clearOrbits(); orbits = []; overlayKey += 1; }}>Clear</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <strong>Separatrices ({separatrices.length})</strong>
+            <div class="btn-row">
+              <button type="button" class="small primary" disabled={!studyResult} onclick={plotAllSeps}>Plot All Separatrices</button>
+              <button type="button" class="small danger" disabled={separatrices.length === 0} onclick={async () => { await engine.clearSeparatrices(); separatrices = []; overlayKey += 1; }}>Clear</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <strong>Arbitrary Curve &amp; Isocline</strong>
+            <label>Curve g(x, y) = 0<input type="text" class="mono" bind:value={curveExpr} /></label>
+            <div class="grid-2">
+              <label>Box ±<input type="number" min="0.5" step="0.5" bind:value={curveBound} /></label>
+              <label>VF #<input type="number" min="0" bind:value={isoVfIndex} /></label>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="small" disabled={!studyResult} onclick={plotCurve}>Plot Curve</button>
+              <button type="button" class="small danger" disabled={arbitraryCurves.length === 0} onclick={async () => { await engine.clearArbitraryCurves(); arbitraryCurves = []; overlayKey += 1; }}>Clear Curves</button>
+            </div>
+            <label>Isocline slope k (blank = P=0)<input type="text" class="mono" bind:value={isoSlope} placeholder="0" /></label>
+            <div class="btn-row">
+              <button type="button" class="small" disabled={!studyResult} onclick={plotIsocline}>Plot Isocline</button>
+              <button type="button" class="small danger" disabled={isoclines.length === 0} onclick={async () => { await engine.clearIsoclines(); isoclines = []; overlayKey += 1; }}>Clear Iso.</button>
+            </div>
+          </section>
+
+          <section class="card">
+            <strong>Limit Cycles ({limitCycles.length})</strong>
+            <div class="grid-2">
+              <label>x0<input type="number" step="0.1" bind:value={lcX0} /></label>
+              <label>y0<input type="number" step="0.1" bind:value={lcY0} /></label>
+              <label>x1<input type="number" step="0.1" bind:value={lcX1} /></label>
+              <label>y1<input type="number" step="0.1" bind:value={lcY1} /></label>
+              <label class="span-2">Grid samples<input type="number" min="4" max="200" bind:value={lcGrid} /></label>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="small primary" disabled={!studyResult || busy} onclick={searchLimitCycles}>Search Limit Cycles</button>
+              <button type="button" class="small" disabled={limitCycles.length === 0} onclick={async () => { await engine.undoLimitCycle(); limitCycles = limitCycles.slice(0, -1); overlayKey += 1; }}>Undo</button>
+              <button type="button" class="small danger" disabled={limitCycles.length === 0} onclick={async () => { await engine.clearLimitCycles(); limitCycles = []; overlayKey += 1; }}>Clear</button>
+            </div>
+            {#if limitCycles.length > 0}
+              <ul class="lc-list">
+                {#each limitCycles as lc, i}
+                  <li class="mono">
+                    #{i} {lc.stability} — μ={lc.floquet_multiplier.toFixed(4)} @ ({lc.seed_r2[0].toFixed(2)}, {lc.seed_r2[1].toFixed(2)})
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
+
+          <details class="card">
+            <summary><strong>Integration Parameters (RK7/8)</strong></summary>
+            <div class="grid-2">
+              <label>h_min<input type="number" step="1e-6" bind:value={project.integration.h_min} onchange={syncIntegration} /></label>
+              <label>h_max<input type="number" step="0.01" bind:value={project.integration.h_max} onchange={syncIntegration} /></label>
+              <label>step<input type="number" step="0.001" bind:value={project.integration.step_size} onchange={syncIntegration} /></label>
+              <label>tol<input type="number" step="1e-8" bind:value={project.integration.tolerance} onchange={syncIntegration} /></label>
+              <label>max pts<input type="number" min="10" max="50000" bind:value={project.integration.max_points} onchange={syncIntegration} /></label>
+              <label>branch h<input type="number" step="1e-4" bind:value={project.integration.branch_h_min} onchange={syncIntegration} /></label>
+              <label class="checkbox span-2">
+                <input type="checkbox" bind:checked={project.integration.use_original_vf} onchange={syncIntegration} />
+                Use original VF
+              </label>
+            </div>
+          </details>
+
         {:else if sidebarTab === 'view'}
           <div class="grid-2">
             <label class="span-2">
@@ -434,6 +793,24 @@
             <label>y min<input type="number" step="0.5" bind:value={project.view.y_min} onchange={handleViewChange} /></label>
             <label>y max<input type="number" step="0.5" bind:value={project.view.y_max} onchange={handleViewChange} /></label>
           </div>
+
+          <section class="card">
+            <div class="sub-header">
+              <strong>Palette</strong>
+              <span class="btn-row">
+                <button type="button" class="small" onclick={applyDarkCanvasPreset}>Dark</button>
+                <button type="button" class="small" onclick={resetPalette}>Reset</button>
+              </span>
+            </div>
+            <div class="palette-grid">
+              {#each paletteKeys as pk}
+                <label class="color-row">
+                  <input type="color" bind:value={project.colors[pk.key]} />
+                  <span>{pk.label}</span>
+                </label>
+              {/each}
+            </div>
+          </section>
         {/if}
       </div>
 
@@ -452,9 +829,65 @@
     </aside>
 
     <section class="content">
-      <div class="plot-area">
-        <PlotCanvas {scene} />
+      <div class="toolbar">
+        <div class="btn-row" role="group" aria-label="Canvas click mode">
+          {#each toolButtons as tb}
+            <button
+              type="button"
+              class={{ small: true, primary: toolMode === tb.mode }}
+              onclick={() => {
+                toolMode = tb.mode;
+                lcDraftPoint = null;
+                lcPendingR2 = null;
+              }}
+            >
+              {tb.label}
+            </button>
+          {/each}
+        </div>
+
+        <div class="btn-row">
+          <button type="button" class="small" onclick={addZoomWindow}>+ Zoom View</button>
+          <label class="inline-check">
+            <input type="checkbox" bind:checked={svgLegend} />
+            Legend
+          </label>
+          <button type="button" class="small" onclick={downloadSvg}>Export SVG</button>
+          <select aria-label="PNG scale" class="scale-select" bind:value={pngScale}>
+            <option value={1}>1×</option>
+            <option value={2}>2×</option>
+            <option value={3}>3×</option>
+          </select>
+          <button type="button" class="small" onclick={downloadPng}>Export PNG</button>
+        </div>
       </div>
+
+      <div class="plot-area">
+        <PlotCanvas
+          bind:this={mainPlot}
+          {scene}
+          cursorLabel={toolMode === 'pan' ? 'grab' : 'crosshair'}
+          onclickpoint={onCanvasClick}
+        />
+      </div>
+
+      {#if zoomWindows.length > 0}
+        <div class="zoom-grid">
+          {#each zoomWindows as zw (zw.id)}
+            <ZoomWindow
+              id={zw.id}
+              {engine}
+              view={zw.view}
+              palette={project.colors}
+              {studyKey}
+              {overlayKey}
+              onclose={closeZoomWindow}
+              onupdateview={updateZoomView}
+            />
+          {/each}
+        </div>
+      {/if}
+
       <Legend palette={project.colors} />
 
       <section class="output-panel">
@@ -500,6 +933,14 @@
   </main>
 </div>
 
+<HelpAboutDialogs
+  {wasmVersion}
+  {helpOpen}
+  {aboutOpen}
+  onclosehelp={() => (helpOpen = false)}
+  oncloseabout={() => (aboutOpen = false)}
+/>
+
 <style>
   .shell {
     display: grid;
@@ -526,7 +967,7 @@
   .actions {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.45rem;
     flex-wrap: wrap;
   }
 
@@ -539,16 +980,16 @@
   }
 
   .proj-name {
-    inline-size: min(14rem, 100%);
+    inline-size: min(13rem, 100%);
   }
 
   .example-select {
-    inline-size: min(12rem, 100%);
+    inline-size: min(11.5rem, 100%);
   }
 
   .workspace {
     display: grid;
-    grid-template-columns: minmax(290px, 340px) 1fr;
+    grid-template-columns: minmax(295px, 345px) 1fr;
     min-block-size: 0;
   }
 
@@ -575,8 +1016,8 @@
 
   .tabs {
     display: flex;
-    gap: 0.2rem;
-    padding: 0.4rem 0.5rem 0;
+    gap: 0.15rem;
+    padding: 0.4rem 0.45rem 0;
     border-block-end: 1px solid var(--border);
     overflow-x: auto;
   }
@@ -585,7 +1026,8 @@
     border-radius: 6px 6px 0 0;
     border-block-end: none;
     background: transparent;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
+    padding: 0.3rem 0.55rem;
     white-space: nowrap;
   }
 
@@ -599,10 +1041,10 @@
   .panel-body {
     flex: 1;
     overflow: auto;
-    padding: 0.7rem;
+    padding: 0.65rem;
     display: flex;
     flex-direction: column;
-    gap: 0.65rem;
+    gap: 0.6rem;
   }
 
   .card {
@@ -614,7 +1056,8 @@
     background: var(--bg);
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
+    gap: 0.4rem;
+    font-size: 0.82rem;
   }
 
   .card legend {
@@ -625,12 +1068,24 @@
     font-weight: 600;
   }
 
+  details.card summary {
+    cursor: pointer;
+    font-size: 0.82rem;
+  }
+
   .sub-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
     font-size: 0.78rem;
     color: var(--muted);
+  }
+
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
   }
 
   .row-2 {
@@ -650,7 +1105,7 @@
   .grid-2 {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 0.5rem;
+    gap: 0.45rem;
   }
 
   .span-2 {
@@ -662,6 +1117,52 @@
     align-items: center;
     gap: 0.45rem;
     color: var(--text);
+  }
+
+  .inline-check {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+
+  .scale-select {
+    inline-size: 3.4rem;
+    padding: 0.15rem 0.25rem;
+    font-size: 0.78rem;
+  }
+
+  .palette-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.35rem;
+  }
+
+  .color-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.76rem;
+    color: var(--text);
+  }
+
+  .color-row input[type='color'] {
+    inline-size: 1.7rem;
+    block-size: 1.4rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: transparent;
+  }
+
+  .lc-list {
+    margin: 0;
+    padding-inline-start: 1.1rem;
+    font-size: 0.74rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
   }
 
   .status-bar {
@@ -694,22 +1195,39 @@
   }
 
   .content {
-    display: grid;
-    grid-template-rows: minmax(340px, 1fr) auto minmax(150px, 210px);
-    gap: 0.55rem;
-    padding: 0.65rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.6rem;
     min-block-size: 0;
     min-inline-size: 0;
+    overflow: auto;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.4rem;
   }
 
   .plot-area {
-    min-block-size: 0;
+    flex: 1 1 360px;
+    min-block-size: 320px;
+  }
+
+  .zoom-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 0.5rem;
   }
 
   .output-panel {
     display: flex;
     flex-direction: column;
-    min-block-size: 0;
+    max-block-size: 210px;
+    min-block-size: 140px;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--surface);
