@@ -33,7 +33,7 @@ flowchart LR
 
 ### Phase 0 — Repo Hygiene & CI *(Done)*
 - **[x]** Delete drifted `QtCreator/` duplicate (after keeping the fixed Windows `$$PWD/../../mpir` paths in `src-gui/lyapunov_mpf/lyapunov_mpf.pro`), remove committed ELF binaries, dead `tables.hpp`, and obsolete `.travis.yml`.
-- **[x]** Add **GitHub Actions** CI (`.github/workflows/ci.yml`) for the Rust workspace across Ubuntu, macOS, and Windows (`rustfmt`, `clippy -D warnings`, `cargo test`).
+- **[x]** Add **GitHub Actions** CI (`.github/workflows/ci.yml`) on `ubuntu-latest` for the Rust workspace (`rustfmt`, `clippy -D warnings`, `cargo test`) and WebAssembly/Svelte web app, plus manual-dispatch cross-platform Rust tests (`.github/workflows/cross-platform.yml`) on `macos-latest` and `windows-latest`.
 
 ### Phase 1 — Bootstrap Pure-Rust `p4-core` & Drop-In CLIs *(Done)*
 - **[x] `p4-poly` + `lyapunov` / `lyapunov_mpf` (`p4-analysis`, `p4-tools`)**: Eliminated $2^{2k-1}$ `sumtables` explosion with **$O(k^2)$ dynamic programming** over generic scalar `T` (`f64`, pure-Rust `MpFloat` via `dashu-float`, exact `dashu_ratio::RBig`). Zero native C library dependencies, zero temp-file leaks, zero UAFs, zero subnormal underflow.
