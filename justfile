@@ -80,7 +80,7 @@ preview port="4173": build-wasm build-web
 [doc('Run the Tauri desktop app in development mode')]
 dev-desktop:
     @if [ ! -f "{{ wasm_pkg_dir }}/p4_wasm.js" ]; then just build-wasm; fi
-    cargo tauri dev
+    PATH="{{ tool_path }}" cargo tauri dev
 
 [group('run')]
 [doc('Run the p4 CLI with arbitrary arguments')]
@@ -127,7 +127,7 @@ build-web:
 [group('build')]
 [doc('Build native desktop installers via Tauri v2')]
 build-desktop *args:
-    cargo tauri build {{ args }}
+    PATH="{{ tool_path }}" cargo tauri build {{ args }}
 
 # ---------------------------------------------------------------------------
 # Testing
