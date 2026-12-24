@@ -376,17 +376,28 @@
     return project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'p4-plot';
   }
 
-  function saveJson(): void {
-    const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
-    triggerDownload(blob, `${slugName()}.json`);
+  async function saveJson(): Promise<void> {
+    try {
+      const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
+      await triggerDownload(blob, `${slugName()}.json`);
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+    }
   }
 
-  function downloadSvg(): void {
+  async function downloadSvg(): Promise<void> {
     if (!mainPlot) return;
-    const { width, height } = mainPlot.getSize();
-    const cam = mainPlot.getCamera();
-    const svg = sceneToSvg(scene, width, height, cam, svgLegend);
-    triggerDownload(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }), `${slugName()}.svg`);
+    try {
+      const { width, height } = mainPlot.getSize();
+      const cam = mainPlot.getCamera();
+      const svg = sceneToSvg(scene, width, height, cam, svgLegend);
+      await triggerDownload(
+        new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+        `${slugName()}.svg`,
+      );
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+    }
   }
 
   async function downloadPng(): Promise<void> {
@@ -395,7 +406,7 @@
       const { width, height } = mainPlot.getSize();
       const cam = mainPlot.getCamera();
       const blob = await exportCanvasPng(scene, width, height, cam, pngScale);
-      triggerDownload(blob, `${slugName()}@${pngScale}x.png`);
+      await triggerDownload(blob, `${slugName()}@${pngScale}x.png`);
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
     }

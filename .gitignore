@@ -1,5 +1,7 @@
 # Rust
 /target
+/src-tauri/target
+/src-tauri/gen/schemas
 
 # Web / WASM build outputs
 /web/src/lib/wasm/pkg

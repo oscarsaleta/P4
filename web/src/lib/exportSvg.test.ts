@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { sceneToSvg } from './exportSvg';
+import { describe, expect, it, vi } from 'vitest';
+import { sceneToSvg, triggerDownload } from './exportSvg';
 import { defaultCamera, type SceneData } from './renderer';
 import { defaultProject } from './types';
 
@@ -95,5 +95,30 @@ describe('sceneToSvg', () => {
     expect(svg).toContain('viewBox="0 0 500 438"');
     expect(svg).toContain('Saddle</text>');
     expect(svg).toContain('Orbit</text>');
+  });
+});
+
+describe('triggerDownload', () => {
+  it('invokes Tauri save_file when __TAURI_INTERNALS__ is present', async () => {
+    const invoke = vi.fn().mockResolvedValue(true);
+    const originalWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      __TAURI_INTERNALS__: { invoke },
+    };
+    try {
+      const blob = new Blob(['hi'], { type: 'text/plain' });
+      await triggerDownload(blob, 'plot.svg');
+      expect(invoke).toHaveBeenCalledTimes(1);
+      expect(invoke).toHaveBeenCalledWith('save_file', {
+        filename: 'plot.svg',
+        bytes: [104, 105],
+      });
+    } finally {
+      if (originalWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = originalWindow;
+      }
+    }
   });
 });

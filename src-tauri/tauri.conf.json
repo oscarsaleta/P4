@@ -1,0 +1,51 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "P4",
+  "version": "9.0.0",
+  "identifier": "io.github.oscarsaleta.p4",
+  "build": {
+    "beforeDevCommand": "npm --prefix ../web run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm --prefix ../web run build:all",
+    "frontendDist": "../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "P4 — Polynomial Planar Phase Portraits",
+        "width": 1280,
+        "height": 840,
+        "minWidth": 900,
+        "minHeight": 640,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "nsis", "msi", "appimage", "deb"],
+    "category": "Education",
+    "shortDescription": "Qualitative planar phase portraits of polynomial ODEs",
+    "longDescription": "P4 (Polynomial Planar Phase Portraits) computes and plots qualitative planar phase portraits of polynomial ODEs and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov compactifications.",
+    "copyright": "J.C. Artés, P. De Maesschalck, F. Dumortier, C. Herssens, J. Llibre, O. Saleta, J. Torregrosa (1996–2026)",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    },
+    "linux": {
+      "deb": {
+        "section": "math"
+      }
+    }
+  }
+}

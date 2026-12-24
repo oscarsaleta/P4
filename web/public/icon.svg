@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1e293b" />
+      <stop offset="100%" stop-color="#0f172a" />
+    </linearGradient>
+    <radialGradient id="disc-fill" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#1e3a5f" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#0b1220" stop-opacity="0.92" />
+    </radialGradient>
+  </defs>
+
+  <!-- Rounded dark-navy badge -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#bg)" stroke="#334155" stroke-width="12" />
+
+  <!-- Poincaré disc background -->
+  <circle cx="512" cy="512" r="376" fill="url(#disc-fill)" />
+
+  <!-- Subtle equator/axis crosshairs inside disc -->
+  <g stroke="#475569" stroke-width="6" stroke-linecap="round" opacity="0.55">
+    <line x1="146" y1="512" x2="878" y2="512" />
+    <line x1="512" y1="146" x2="512" y2="878" />
+  </g>
+
+  <!-- Phase portrait trajectories (explicitly bounded inside r = 376) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Outer smooth cyan/teal orbits -->
+    <path d="M 216 286 C 325 205, 455 178, 595 206 C 728 232, 822 332, 862 462"
+          stroke="#38bdf8" stroke-width="18" opacity="0.78" />
+    <path d="M 808 738 C 699 819, 569 846, 429 818 C 296 792, 202 692, 162 562"
+          stroke="#38bdf8" stroke-width="18" opacity="0.78" />
+
+    <!-- Saddle separatrices (red) connecting the disc boundary across the center -->
+    <path d="M 252 772 C 344 680, 428 596, 512 512 C 596 428, 680 344, 772 252"
+          stroke="#f87171" stroke-width="20" opacity="0.92" />
+    <path d="M 252 252 C 344 344, 428 428, 512 512 C 596 596, 680 680, 772 772"
+          stroke="#f87171" stroke-width="20" opacity="0.6" />
+
+    <!-- Closed amber/gold tilted limit cycle (explicit rotated Bezier loop centered at 512,512) -->
+    <path d="M 296 608 C 254 512, 317 386, 437 333 C 556 280, 687 315, 728 416 C 770 512, 707 638, 587 691 C 468 744, 337 709, 296 608 Z"
+          stroke="#f59e0b" stroke-width="28" />
+
+    <!-- Inner cyan/teal spiral orbits around the center -->
+    <path d="M 512 396 C 588 396, 646 448, 636 516 C 626 588, 558 634, 488 622 C 414 608, 374 544, 388 476 C 402 414, 456 378, 512 378"
+          stroke="#38bdf8" stroke-width="16" opacity="0.95" />
+    <path d="M 512 438 C 562 438, 594 474, 586 520 C 578 564, 536 590, 492 582 C 452 574, 430 538, 440 498"
+          stroke="#7dd3fc" stroke-width="12" opacity="0.88" />
+  </g>
+
+  <!-- Poincaré disc boundary ring -->
+  <circle cx="512" cy="512" r="376" fill="none" stroke="#60a5fa" stroke-width="22" />
+
+  <!-- Equator tick marks on infinity circle -->
+  <g stroke="#94a3b8" stroke-width="10" stroke-linecap="round">
+    <line x1="512" y1="112" x2="512" y2="148" />
+    <line x1="512" y1="876" x2="512" y2="912" />
+    <line x1="112" y1="512" x2="148" y2="512" />
+    <line x1="876" y1="512" x2="912" y2="512" />
+  </g>
+
+  <!-- Singularity markers -->
+  <!-- Central violet diamond (center) -->
+  <polygon points="512,458 566,512 512,566 458,512"
+           fill="#a78bfa" stroke="#0f172a" stroke-width="14" stroke-linejoin="round" />
+
+  <!-- Red squares (saddles) on the separatrix axes -->
+  <rect x="272" y="272" width="52" height="52" rx="6"
+        fill="#ef4444" stroke="#0f172a" stroke-width="12" />
+  <rect x="700" y="700" width="52" height="52" rx="6"
+        fill="#ef4444" stroke="#0f172a" stroke-width="12" />
+
+  <!-- Infinite singularity markers (blue stable nodes, orange unstable nodes) -->
+  <rect x="748" y="220" width="56" height="56" rx="8"
+        fill="#3b82f6" stroke="#0f172a" stroke-width="12" />
+  <rect x="220" y="748" width="56" height="56" rx="8"
+        fill="#3b82f6" stroke="#0f172a" stroke-width="12" />
+  <rect x="484" y="108" width="56" height="56" rx="8"
+        fill="#f97316" stroke="#0f172a" stroke-width="12" />
+  <rect x="484" y="860" width="56" height="56" rx="8"
+        fill="#f97316" stroke="#0f172a" stroke-width="12" />
+</svg>

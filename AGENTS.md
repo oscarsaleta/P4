@@ -16,7 +16,9 @@ P4 (**v9.0.0**, LGPLv3+) is a **Maple-free, Qt-free pure-Rust** engine (`dashu`,
 | `crates/p4-engine/` | WASM-safe JSON project model, legacy P4/P5 `.inp` importer, example library, interactive `Session` | `#![forbid(unsafe_code)]`; zero fs/threads |
 | `crates/p4-wasm/` | Thin `wasm-bindgen` bindings over `p4-engine` JSON API for browser Web Workers | Zero hand-written `unsafe` (`#[wasm_bindgen]` macro emits glue) |
 | `crates/p4-tools/` | Native Rust CLIs (`p4`, `lyapunov`, `lyapunov_mpf`, `separatrice`) | Pure Rust (`dashu`), zero `sumtables/` |
-| `web/` | Static Svelte 5 + TypeScript + Vite web app (Web Worker, HiDPI Canvas 2D, SVG/PNG export) | Vitest + `svelte-check`; deploys via `.github/workflows/pages.yml` |
+| `web/` | Static Svelte 5 + TypeScript + Vite web app / offline PWA (Web Worker, HiDPI Canvas 2D, SVG/PNG export) | Vitest + `svelte-check`; deploys via `.github/workflows/pages.yml` |
+| `src-tauri/` | Thin Tauri v2 desktop wrapper around `web/dist` (native Save dialogs) | Excluded from root Cargo workspace; releases built via `.github/workflows/release.yml` |
+| `assets/` | Master vector app icon (`icon.svg`) used to generate PWA and desktop icons | Rasterized into `web/public/icons/` and `src-tauri/icons/` |
 | `justfile` | Optional development task runner (`setup`, `run`, `build`, `test`, `lint`, `clean`) | Requires optional [`just`](https://github.com/casey/just); raw `cargo`/`wasm-pack`/`npm` commands also work |
 | `docs/` | User guide, math theory, engineering standards, and archived historical legacy docs | See routing table below |
 
@@ -29,6 +31,7 @@ Read **only** the docs relevant to your task before editing code:
 | If you are working on... | Read |
 |---|---|
 | End-user web app usage, plot tools, import/export | [`docs/user-guide.md`](docs/user-guide.md) |
+| Building from source, architecture, desktop dev, releasing | [`docs/development.md`](docs/development.md) |
 | Equations, compactifications, singularity classification, Lyapunov theory, blow-ups, limit cycles | [`docs/mathematics.md`](docs/mathematics.md) |
 | `.inp`, JSON project schema, legacy `P4LYP_*`/`P4SEP_*` IPC schemas | [`docs/file-formats-and-ipc.md`](docs/file-formats-and-ipc.md) |
 | Numerical rigor, perf rules, Rust hygiene, canonical ODE benchmark suite, PR workflow | [`docs/engineering-standards.md`](docs/engineering-standards.md) |
