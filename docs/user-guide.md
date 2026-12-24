@@ -2,7 +2,7 @@
 
 P4 (Polynomial Planar Phase Portraits) analyzes and plots qualitative phase portraits of planar polynomial vector fields and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov `(p, q)` compactifications.
 
-Everything runs locally in your browser via WebAssembly inside a Web Worker — no server, Maple, or Qt installation is required.
+Everything runs locally on your own computer — either in your browser (with offline PWA support) at [https://oscarsaleta.github.io/P4/](https://oscarsaleta.github.io/P4/) via WebAssembly inside a Web Worker, or inside the standalone Windows/macOS/Linux desktop app. No server, Maple, or Qt installation is required; see the [README](../README.md) for installation instructions.
 
 ## 1. Defining a Vector Field
 

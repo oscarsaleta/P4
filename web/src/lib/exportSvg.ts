@@ -232,7 +232,23 @@ export function exportCanvasPng(
   });
 }
 
-export function triggerDownload(blob: Blob, filename: string): void {
+interface TauriInternals {
+  invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+}
+
+function getTauriInternals(): TauriInternals | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__;
+}
+
+export async function triggerDownload(blob: Blob, filename: string): Promise<void> {
+  const tauri = getTauriInternals();
+  if (tauri?.invoke) {
+    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+    await tauri.invoke('save_file', { filename, bytes });
+    return;
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;

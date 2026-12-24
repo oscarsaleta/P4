@@ -1,0 +1,284 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create as draft (e.g. v9.0.0); leave blank to build artifacts only'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Desktop (${{ matrix.label }})
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Universal
+            platform: macos-latest
+            args: '--target universal-apple-darwin'
+            rust_targets: 'wasm32-unknown-unknown,aarch64-apple-darwin,x86_64-apple-darwin'
+            bundle_dir: 'src-tauri/target/universal-apple-darwin/release/bundle'
+            artifact_name: 'desktop-macos-universal'
+          - label: Windows x64
+            platform: windows-latest
+            args: ''
+            rust_targets: 'wasm32-unknown-unknown'
+            bundle_dir: 'src-tauri/target/release/bundle'
+            artifact_name: 'desktop-windows-x64'
+          - label: Linux x64
+            platform: ubuntu-22.04
+            args: ''
+            rust_targets: 'wasm32-unknown-unknown'
+            bundle_dir: 'src-tauri/target/release/bundle'
+            artifact_name: 'desktop-linux-x64'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            src-tauri
+
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: latest
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Build Tauri desktop bundles
+        uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: '.'
+          args: ${{ matrix.args }}
+
+      - name: Collect desktop installers (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find "${{ matrix.bundle_dir }}" -type f \( -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} release-assets/ \;
+          ls -lh release-assets/
+          test -n "$(ls -A release-assets)"
+
+      - name: Collect desktop installers (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Get-ChildItem -Path "${{ matrix.bundle_dir }}" -Recurse -File -Include '*.exe','*.msi' | Copy-Item -Destination release-assets/
+          $files = Get-ChildItem -Path release-assets
+          if (-not $files) { throw "No Windows installers found in ${{ matrix.bundle_dir }}" }
+          $files | Format-Table Name, Length
+
+      - name: Upload desktop installers artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  build-cli:
+    name: CLI (${{ matrix.label }})
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Universal
+            platform: macos-latest
+            rust_targets: 'aarch64-apple-darwin,x86_64-apple-darwin'
+            artifact_name: 'cli-macos-universal'
+          - label: Windows x64
+            platform: windows-latest
+            rust_targets: ''
+            artifact_name: 'cli-windows-x64'
+          - label: Linux x64
+            platform: ubuntu-22.04
+            rust_targets: ''
+            artifact_name: 'cli-linux-x64'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build and package macOS Universal CLI
+        if: matrix.platform == 'macos-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release -p p4-tools --target aarch64-apple-darwin
+          cargo build --release -p p4-tools --target x86_64-apple-darwin
+          mkdir -p pkg release-assets
+          for bin in p4 lyapunov lyapunov_mpf separatrice; do
+            lipo -create \
+              "target/aarch64-apple-darwin/release/$bin" \
+              "target/x86_64-apple-darwin/release/$bin" \
+              -output "pkg/$bin"
+            chmod +x "pkg/$bin"
+          done
+          cp LICENSE COPYING.LESSER pkg/
+          tar -czf release-assets/p4-cli-macos-universal.tar.gz -C pkg .
+          ls -lh release-assets/
+
+      - name: Build and package Linux x64 CLI
+        if: matrix.platform == 'ubuntu-22.04'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release -p p4-tools
+          mkdir -p pkg release-assets
+          for bin in p4 lyapunov lyapunov_mpf separatrice; do
+            cp "target/release/$bin" "pkg/$bin"
+          done
+          cp LICENSE COPYING.LESSER pkg/
+          tar -czf release-assets/p4-cli-linux-x86_64.tar.gz -C pkg .
+          ls -lh release-assets/
+
+      - name: Build and package Windows x64 CLI
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        run: |
+          cargo build --release -p p4-tools
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path pkg, release-assets | Out-Null
+          foreach ($bin in @('p4.exe', 'lyapunov.exe', 'lyapunov_mpf.exe', 'separatrice.exe')) {
+            Copy-Item "target/release/$bin" "pkg/$bin"
+          }
+          Copy-Item LICENSE, COPYING.LESSER pkg/
+          Compress-Archive -Path pkg/* -DestinationPath release-assets/p4-cli-windows-x86_64.zip -Force
+          Get-ChildItem -Path release-assets | Format-Table Name, Length
+
+      - name: Upload CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: release-assets/*
+          if-no-files-found: error
+
+  create-draft-release:
+    name: Create Draft Release
+    needs: [build-desktop, build-cli]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve release tag
+        id: resolve
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_TAG" ]; then
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          elif [[ "$REF" == refs/tags/* ]]; then
+            echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip release creation (no tag provided)
+        if: steps.resolve.outputs.tag == ''
+        run: echo "No release tag provided; desktop and CLI artifacts were built and uploaded to this workflow run."
+
+      - name: Download all build artifacts
+        if: steps.resolve.outputs.tag != ''
+        uses: actions/download-artifact@v4
+        with:
+          path: all-assets
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        if: steps.resolve.outputs.tag != ''
+        working-directory: all-assets
+        run: |
+          set -euo pipefail
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create draft GitHub release
+        if: steps.resolve.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
+            if [ "$IS_DRAFT" = "true" ]; then
+              echo "Replacing existing draft release $RELEASE_TAG"
+              gh release delete "$RELEASE_TAG" --yes
+            else
+              echo "Error: published release $RELEASE_TAG already exists." >&2
+              exit 1
+            fi
+          fi
+
+          cat > /tmp/release-notes.md <<'EOF'
+          ## Use P4 Without Installing
+
+          Open **[https://oscarsaleta.github.io/P4/](https://oscarsaleta.github.io/P4/)** in any modern browser. All mathematical computations run locally on your own computer via WebAssembly — nothing is sent to any server, and there are no operating-system security warnings.
+
+          ## Desktop App Downloads
+
+          - **Windows (x64):** `.exe` (NSIS setup installer) or `.msi` installer
+          - **macOS (Apple Silicon & Intel Universal):** `.dmg` disk image — drag **P4** to **Applications**
+          - **Linux (x64):** `.AppImage` (portable; mark executable and launch) or `.deb` (Ubuntu/Debian)
+
+          > **Unsigned builds note:** On first launch, Windows SmartScreen may ask you to click **More info → Run anyway**, and macOS Gatekeeper may require **System Settings → Privacy & Security → Open Anyway** (or `xattr -cr /Applications/P4.app` in Terminal). See the [README](https://github.com/oscarsaleta/P4#readme) for step-by-step instructions.
+
+          ## Optional Command-Line Tools
+
+          Prebuilt archives (`p4`, `lyapunov`, `lyapunov_mpf`, `separatrice`) are attached as `p4-cli-*` for scripting and batch workflows.
+
+          Checksums are provided in `SHA256SUMS.txt`.
+          EOF
+
+          EXTRA_ARGS=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            EXTRA_ARGS+=(--prerelease)
+          fi
+
+          gh release create "$RELEASE_TAG" all-assets/* \
+            --draft \
+            --title "P4 $RELEASE_TAG" \
+            --notes-file /tmp/release-notes.md \
+            "${EXTRA_ARGS[@]}"

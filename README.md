@@ -2,93 +2,96 @@
 
 P4 (**v9.0.0**, LGPLv3+) computes and plots qualitative planar phase portraits of polynomial ODEs and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov $(p, q)$ compactifications.
 
-Everything runs **Maple-free and Qt-free** in pure Rust (`dashu` arbitrary-precision arithmetic, `#![forbid(unsafe_code)]` across all math/IO crates), compiled both to native CLIs and to **WebAssembly** powering a static Svelte 5 + TypeScript web interface.
+Unlike older versions, P4 requires **no Maple, no Qt, and no compiler setup**. Everything runs **100% locally on your own computer** — whether you open it in your browser or install the desktop app.
 
 ---
 
-## Architecture
+## Option 1: Use P4 in Your Browser *(Easiest — No Installation)*
 
-| Path | Description |
-|---|---|
-| `crates/p4-poly/` | Polynomials, expression parser, exact GCD/resultant, chart transforms, `f64`/`RBig`/`MpFloat` |
-| `crates/p4-roots/` | Univariate Sturm/Aberth–Ehrlich and bivariate Sylvester resultant real root solvers |
-| `crates/p4-analysis/` | Lyapunov constants, separatrix validation, finite/infinite singularity classification, Newton-polygon blow-up |
-| `crates/p4-curves/` | Adaptive quadtree + Marching Squares + Newton implicit curve tracer |
-| `crates/p4-ode/` | Typed compactification charts, RK7(8) integrator, orbits, separatrices, Brent/Floquet limit cycles, Filippov crossings |
-| `crates/p4-engine/` | WASM-safe JSON project model, legacy P4/P5 `.inp` importer, built-in examples, interactive `Session` |
-| `crates/p4-wasm/` | Thin `wasm-bindgen` bindings over `p4-engine` for Web Workers |
-| `crates/p4-tools/` | Native CLIs: `p4`, `lyapunov`, `lyapunov_mpf`, `separatrice` |
-| `web/` | Static Svelte 5 + TypeScript + Vite web app (HiDPI Canvas 2D, SVG/PNG export) |
-| `docs/` | User guide, mathematics, standards, and archived historical design docs |
+Open P4 directly in any modern browser (Chrome, Edge, Safari, or Firefox):
 
-See [`docs/user-guide.md`](docs/user-guide.md) for interactive usage and [`docs/mathematics.md`](docs/mathematics.md) for theory and sign conventions.
+**[https://oscarsaleta.github.io/P4/](https://oscarsaleta.github.io/P4/)**
+
+- **Private & local:** When you open the page, your browser downloads P4 once and runs all mathematical computations on your own CPU using WebAssembly. Your equations, parameters, `.inp` files, and plots **never leave your computer**.
+- **Works everywhere:** Windows, macOS, Linux, and tablets — with **no installer and no operating-system security warnings**.
+
+### Use Offline *(Optional — Install as an App)*
+
+After opening P4 once while online, it caches itself for offline use. You can also add it to your desktop, taskbar, or dock like a regular app:
+
+- **Google Chrome / Microsoft Edge:** Click the **Install** icon (computer with a downward arrow) at the right end of the address bar and confirm **Install**.
+- **Safari on macOS:** Open **File → Add to Dock…** and click **Add**.
+- **Safari on iPad / iPhone:** Tap **Share → Add to Home Screen**.
 
 ---
 
-## Development & Building
+## Option 2: Download the Desktop App *(Offline Installer)*
 
-### Prerequisites
-- Rust stable toolchain (1.80+) with `wasm32-unknown-unknown` target (for web builds)
-- `wasm-pack`
-- Node.js 22+ and `npm`
-- **Optional (development):** [`just`](https://github.com/casey/just) task runner for using [`justfile`](justfile) (install via `brew install just` or `cargo install just`). Not required — all underlying `cargo`, `wasm-pack`, and `npm` commands below work directly without `just`.
+Prefer a traditional standalone app with its own window and native **Save** dialogs? Download the latest release for your system from:
 
-### Quick Start with `just` *(optional)*
+**[https://github.com/oscarsaleta/P4/releases/latest](https://github.com/oscarsaleta/P4/releases/latest)**
 
-If you have the optional `just` CLI installed, you can run development tasks via [`justfile`](justfile):
+> **Note about security warnings:** P4 is currently distributed as an **unsigned** open-source build (without paid Apple/Microsoft code-signing certificates). On first launch, macOS and Windows may warn that the developer is unknown. This is normal for unsigned academic software; you only need to allow it once using the steps below. *(If your institution restricts running unsigned apps, use **Option 1** in your browser — it is identical and triggers no warnings.)*
 
-```bash
-just          # list available grouped recipes
-just doctor   # check installed Rust, WASM, and Node.js tools
-just setup    # add wasm32-unknown-unknown target and install web deps
-just dev      # build WASM (if missing) and start Vite dev server
-just ci       # run full fmt, clippy, test, WASM, and web build gate
-```
+### Windows *(Windows 10 / 11, 64-bit)*
 
-### Test the Rust Core & CLIs
+1. Download **`P4_9.0.0_x64-setup.exe`** (recommended) or **`P4_9.0.0_x64_en-US.msi`**.
+2. Double-click the downloaded file to run the installer.
+3. If **Windows protected your PC** (SmartScreen) appears:
+   - Click **More info**.
+   - Click **Run anyway**.
+4. Launch **P4** from the Start Menu or desktop shortcut.
 
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-```
+### macOS *(Apple Silicon & Intel — Universal App)*
 
-### Build & Run the Web App
+1. Download **`P4_9.0.0_universal.dmg`**. *(This single file works on both Apple Silicon M1–M4 and Intel Macs.)*
+2. Double-click the `.dmg` file and drag **P4** into your **Applications** folder.
+3. Open **P4** from **Applications**. If macOS says it cannot verify P4:
+   - Click **Done** (or **Cancel**).
+   - Open **System Settings → Privacy & Security**.
+   - Scroll down to the message about **P4** and click **Open Anyway**.
+   - Confirm by clicking **Open** (enter your password if prompted).
+4. *(Alternative if "Open Anyway" does not appear:)* open **Terminal** and run:
+   ```sh
+   xattr -cr /Applications/P4.app
+   ```
+   Then launch **P4** normally.
 
-If `rustup` is installed keg-only via Homebrew on macOS:
+### Linux *(64-bit)*
 
-```bash
-export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
-```
+- **Portable (any distribution):**
+  1. Download **`P4_9.0.0_amd64.AppImage`**.
+  2. Right-click the file → **Properties → Permissions** and enable **Allow executing file as program** (or run `chmod +x P4_9.0.0_amd64.AppImage`).
+  3. Double-click it to launch P4.
+- **Ubuntu / Debian:**
+  1. Download **`P4_9.0.0_amd64.deb`**.
+  2. Double-click it to install with your Software Center, or run:
+     ```sh
+     sudo apt install ./P4_9.0.0_amd64.deb
+     ```
 
-Build the WebAssembly module, install frontend dependencies, test, and start the dev server:
+---
 
-```bash
-wasm-pack build crates/p4-wasm --target web --out-dir ../../web/src/lib/wasm/pkg
-npm --prefix web install
-npm --prefix web run check
-npm --prefix web test
-npm --prefix web run dev
-```
+## Quick Start
 
-To build the static production bundle (output in `web/dist/`):
+1. **Choose or enter a system:** Open the **Examples…** dropdown in the top bar to try a classic phase portrait, or enter `dx/dt` and `dy/dt` (plus optional parameters and piecewise curves) in the **Equations** tab.
+2. **Run a study:** Pick a compactification (`(1, 1)` for the Poincaré sphere, or positive integers `(p, q)` for Poincaré–Lyapunov) and click **Run Study**. You can click **Cancel** at any time to stop a long computation.
+3. **Explore the portrait:** Click the canvas to trace orbits or separatrices, plot isoclines or implicit curves, search for limit cycles, drag to pan, scroll to zoom, and open synchronized **Zoom Views**.
+4. **Save or export:** Use **Import** to load saved JSON projects or legacy P4/P5 `.inp` files, **Save JSON** to save your work, and **Export SVG / PNG** to create publication-ready figures.
 
-```bash
-npm --prefix web run build
-npm --prefix web run preview
-```
+For full documentation of all tools and singularity symbols, see the **[User Guide](docs/user-guide.md)**. For mathematical definitions and sign conventions, see **[Mathematics](docs/mathematics.md)**.
 
-### CLI Usage
+---
 
-```bash
-# Run a study from a JSON project or legacy .inp file
-cargo run -p p4-tools --bin p4 -- study system.inp -o result.json
+## Command-Line Tools *(Optional)*
 
-# Convert a legacy P4/P5 .inp file to JSON
-cargo run -p p4-tools --bin p4 -- convert system.inp -o project.json
-```
+For scripting, batch studies, or legacy workflows, prebuilt command-line archives (`p4`, `lyapunov`, `lyapunov_mpf`, `separatrice`) are attached to each release on the [Releases page](https://github.com/oscarsaleta/P4/releases/latest) (`p4-cli-windows-x86_64.zip`, `p4-cli-macos-universal.tar.gz`, `p4-cli-linux-x86_64.tar.gz`). They require no external `sumtables/` or GMP/MPFR libraries.
 
-Legacy compatibility CLIs (`lyapunov`, `lyapunov_mpf`, `separatrice`) are also provided in `p4-tools` with zero external `sumtables/` or GMP/MPFR dependencies.
+---
+
+## For Developers
+
+Want to inspect the architecture, build from source, run tests, or cut a release? See **[`docs/development.md`](docs/development.md)**.
 
 ---
 

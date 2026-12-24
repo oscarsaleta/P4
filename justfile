@@ -77,6 +77,12 @@ preview port="4173": build-wasm build-web
     npm --prefix {{ web_dir }} run preview -- --port {{ port }} --host 127.0.0.1
 
 [group('run')]
+[doc('Run the Tauri desktop app in development mode')]
+dev-desktop:
+    @if [ ! -f "{{ wasm_pkg_dir }}/p4_wasm.js" ]; then just build-wasm; fi
+    PATH="{{ tool_path }}" cargo tauri dev
+
+[group('run')]
 [doc('Run the p4 CLI with arbitrary arguments')]
 p4 *args:
     cargo run -p p4-tools --bin p4 -- {{ args }}
@@ -117,6 +123,11 @@ build-wasm:
 [doc('Build the static Svelte 5 web bundle into web/dist')]
 build-web:
     npm --prefix {{ web_dir }} run build
+
+[group('build')]
+[doc('Build native desktop installers via Tauri v2')]
+build-desktop *args:
+    PATH="{{ tool_path }}" cargo tauri build {{ args }}
 
 # ---------------------------------------------------------------------------
 # Testing

@@ -1,0 +1,27 @@
+[package]
+name = "p4-desktop"
+description = "Thin Tauri v2 desktop wrapper for P4 (Polynomial Planar Phase Portraits)"
+version = "9.0.0"
+edition = "2021"
+rust-version = "1.80"
+license = "LGPL-3.0-or-later"
+repository = "https://github.com/oscarsaleta/P4"
+
+[lib]
+name = "p4_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "p4-desktop"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
