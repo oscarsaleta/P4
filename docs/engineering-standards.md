@@ -68,6 +68,7 @@
 3. **Keep PRs focused:** Branch from `main`; separate bug fixes, refactors, and formatting churn.
 4. **Verify and report evidence:** List exact build/test commands run and numerical results observed (never claim tests passed without running them).
 5. **Maintain documentation:** Update the affected `docs/*.md` in the same PR whenever architecture, schemas, or bugs change. Keep `AGENTS.md` short and strictly a router.
+6. **CI workflows:** PRs and pushes to `main` run [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) on `ubuntu-latest` (`rustfmt`, `clippy -D warnings`, `cargo test --workspace`, `wasm-pack`, and the Svelte/Vitest web suite). Cross-platform Rust tests on `macos-latest` and `windows-latest` live in [`.github/workflows/cross-platform.yml`](../.github/workflows/cross-platform.yml) and run via manual `workflow_dispatch`.
 
 ---
 
