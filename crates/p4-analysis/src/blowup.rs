@@ -11,10 +11,12 @@
 
 use std::collections::BTreeSet;
 
+use dashu_ratio::RBig;
+use p4_poly::parser::parse_decimal_exact;
 use p4_poly::{Poly1, Poly2, Vf2};
-use p4_roots::real_roots_aberth_f64;
+use p4_roots::{isolate_real_roots_rbig, real_roots_aberth_f64};
 
-use crate::classify::{transform_vf, translate_vf};
+use crate::classify::{prune_vf_f64, transform_vf, translate_vf};
 use crate::types::{BlowupStep, BlowupTrajectory, ChartKind, SectorKind, Singularity, StudyConfig};
 use crate::AnalysisError;
 
@@ -276,12 +278,17 @@ fn sign_i8(v: f64) -> i8 {
     }
 }
 
-fn first_term_info(f: &Poly1<f64>, tol: f64) -> Option<(usize, f64)> {
+fn first_term_info_min_deg(f: &Poly1<f64>, min_deg: usize, tol: f64) -> Option<(usize, f64)> {
     f.coeffs()
         .iter()
         .enumerate()
-        .find(|(_, c)| c.abs() > tol)
+        .skip(min_deg)
+        .find(|(_, c)| c.is_finite() && c.abs() > tol)
         .map(|(deg, c)| (deg, *c))
+}
+
+fn first_term_info(f: &Poly1<f64>, tol: f64) -> Option<(usize, f64)> {
+    first_term_info_min_deg(f, 0, tol)
 }
 
 fn center_type1(f: &Poly1<f64>, l1: f64, dir: i8, tol: f64) -> i8 {
@@ -368,11 +375,27 @@ fn center_manifold_blow_up(g: &Vf2<f64>, n: usize, tol: f64) -> (Poly1<f64>, Pol
                 coeffs.push((k, lambda));
             }
         }
+        let raw_dx = vf1.eval_at_y(&0.0);
+        let max_ge2 = raw_dx
+            .coeffs()
+            .iter()
+            .skip(2)
+            .filter(|c| c.is_finite())
+            .map(|c| c.abs())
+            .fold(0.0_f64, f64::max);
+        let dust = (max_ge2 * 1e-12).max(tol);
         dx = Poly1::from_dense(
-            vf1.eval_at_y(&0.0)
+            raw_dx
                 .coeffs()
                 .iter()
-                .map(|c| if c.abs() > tol { *c } else { 0.0 })
+                .enumerate()
+                .map(|(deg, c)| {
+                    if deg >= 2 && c.is_finite() && c.abs() > dust {
+                        *c
+                    } else {
+                        0.0
+                    }
+                })
                 .collect(),
         );
         if dx.is_zero() && n1 < 24 {
@@ -383,11 +406,74 @@ fn center_manifold_blow_up(g: &Vf2<f64>, n: usize, tol: f64) -> (Poly1<f64>, Pol
     (Poly1::from_terms(&coeffs, &0.0), dx)
 }
 
-fn real_roots_sorted_f64(poly: &Poly1<f64>, tol: f64, xpos: i8) -> Vec<f64> {
+fn real_roots_sorted_f64(
+    poly: &Poly1<f64>,
+    tol: f64,
+    xpos: i8,
+    config: &StudyConfig,
+) -> Result<Vec<f64>, AnalysisError> {
     if poly.is_zero() || poly.degree().unwrap_or(0) == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    let mut roots = real_roots_aberth_f64(poly, tol.max(1e-8), tol.max(1e-8)).unwrap_or_default();
+    let max_c = poly
+        .coeffs()
+        .iter()
+        .filter(|c| c.is_finite())
+        .map(|c| c.abs())
+        .fold(0.0_f64, f64::max);
+    if max_c == 0.0 || !max_c.is_finite() {
+        return Ok(Vec::new());
+    }
+
+    let cutoff = tol * max_c;
+    let mut rbig_coeffs = Vec::with_capacity(poly.coeffs().len());
+    let mut rbig_ok = true;
+    for &c in poly.coeffs() {
+        if !c.is_finite() {
+            return Err(AnalysisError::NonFinite(
+                "non-finite coefficient in blow-up divisor polynomial".into(),
+            ));
+        }
+        if c.abs() <= cutoff {
+            rbig_coeffs.push(RBig::ZERO);
+        } else if let Ok(r) = parse_decimal_exact(&format!("{c}")) {
+            rbig_coeffs.push(r);
+        } else {
+            rbig_ok = false;
+            break;
+        }
+    }
+
+    let mut roots = if rbig_ok {
+        let poly_r = Poly1::from_dense(rbig_coeffs);
+        if poly_r.is_zero() || poly_r.degree().unwrap_or(0) == 0 {
+            Vec::new()
+        } else {
+            let mut isolated: Vec<f64> = isolate_real_roots_rbig(&poly_r, config.working_digits())?
+                .into_iter()
+                .map(|r| r.to_f64())
+                .filter(|r| r.is_finite())
+                .collect();
+            // Also catch f64-perturbed even-multiplicity roots via critical points of deriv()
+            if poly_r.degree().unwrap_or(0) >= 2 {
+                let d_poly = poly_r.deriv();
+                let res_tol = tol.max(1e-8) * max_c.max(1.0);
+                if let Ok(crit_roots) = isolate_real_roots_rbig(&d_poly, config.working_digits()) {
+                    for rc in crit_roots {
+                        let rf = rc.to_f64();
+                        if rf.is_finite() && poly.eval(&rf).abs() <= res_tol {
+                            isolated.push(rf);
+                        }
+                    }
+                }
+            }
+            isolated
+        }
+    } else {
+        let abs_tol = tol.max(1e-8);
+        real_roots_aberth_f64(poly, abs_tol, abs_tol)?
+    };
+
     // Prune tiny near-zero dust to exact 0.0
     for r in &mut roots {
         if r.abs() <= tol {
@@ -396,13 +482,13 @@ fn real_roots_sorted_f64(poly: &Poly1<f64>, tol: f64, xpos: i8) -> Vec<f64> {
     }
     roots.sort_by(|a, b| {
         if xpos == 1 {
-            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+            a.total_cmp(b)
         } else {
-            b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal)
+            b.total_cmp(a)
         }
     });
-    roots.dedup_by(|a, b| (*a - *b).abs() <= tol.max(1e-8));
-    roots
+    roots.dedup_by(|a, b| (*a - *b).abs() <= tol.max(1e-7));
+    Ok(roots)
 }
 
 fn blowing_up_y_top(
@@ -426,7 +512,7 @@ fn blowing_up_y_top(
     let l2 = z.tg.eval_deriv(&0.0);
     let steps = vec![step];
 
-    if l1.abs() <= tol || l2.abs() <= tol || l1 * l2 <= tol {
+    if l1.abs() <= tol || l2.abs() <= tol || l1 * l2 < 0.0 {
         let vec = if (l1 - l2).abs() > tol {
             z.vf.q.partial_x().eval(&0.0, &0.0) / (l1 - l2)
         } else {
@@ -451,7 +537,7 @@ fn blowing_up_y_top(
             (stype, sep)
         } else {
             let (sep, dx) = center_manifold_blow_up(&g, config.taylor_level, tol);
-            let am = first_term_info(&dx, tol).map_or(0.0, |(_, c)| c);
+            let am = first_term_info_min_deg(&dx, 2, tol).map_or(0.0, |(_, c)| c);
             let stype = if l2 > tol {
                 if am > 0.0 {
                     5
@@ -592,7 +678,7 @@ fn blowing_up2(
     }
     let tol = ctx.config.tol_f64().max(1e-10);
     let vf2 = if pt.abs() > tol {
-        translate_vf(&vf.p, &vf.q, &0.0, &pt)
+        prune_vf_f64(&translate_vf(&vf.p, &vf.q, &0.0, &pt), tol)
     } else {
         vf.clone()
     };
@@ -631,7 +717,7 @@ fn blowing_up2(
         d4: 1,
         d: q.d as i32,
     });
-    sing_eigenv(&z, 1, lvl, sx, xpos, ctx)?;
+    sing_eigenv(&z, xpos, lvl, sx, xpos, ctx)?;
 
     let mut s2 = steps;
     s2.push(BlowupStep {
@@ -664,13 +750,13 @@ fn sing_eigenv(
     let taylor_level = ctx.config.taylor_level;
 
     if z.tg.coeffs().iter().any(|c| c.abs() > tol) {
-        let roots = real_roots_sorted_f64(&z.tg, tol, xpos);
+        let roots = real_roots_sorted_f64(&z.tg, tol, xpos, ctx.config)?;
         for pt in roots {
             let l1 = z.pg.eval(&pt);
             let l2 = z.tg.eval_deriv(&pt);
             if l1.abs() <= tol && l2.abs() <= tol {
                 blowing_up2(&z.vf, pt, lvl + 1, steps.clone(), xpos, false, ctx)?;
-            } else if l1.abs() <= tol || l2.abs() <= tol || l1 * l2 <= tol {
+            } else if l1.abs() <= tol || l2.abs() <= tol || l1 * l2 < 0.0 {
                 let vec = if (l1 - l2).abs() > tol {
                     z.vf.q.partial_x().eval(&0.0, &pt) / (l1 - l2)
                 } else {
@@ -696,7 +782,7 @@ fn sing_eigenv(
                     (st, s)
                 } else {
                     let (s, dx) = center_manifold_blow_up(&g, taylor_level, tol);
-                    let am = first_term_info(&dx, tol).map_or(0.0, |(_, c)| c);
+                    let am = first_term_info_min_deg(&dx, 2, tol).map_or(0.0, |(_, c)| c);
                     let st = if l2 > tol {
                         if am > 0.0 {
                             5
@@ -758,7 +844,7 @@ fn sing_eigenv(
     } else {
         // Line of singularities (star-like/dicritical point)
         ctx.state.star_like = true;
-        let contact_roots = real_roots_sorted_f64(&z.pg, tol, xpos);
+        let contact_roots = real_roots_sorted_f64(&z.pg, tol, xpos, ctx.config)?;
         for pt in contact_roots {
             blowing_up2(&z.vf, pt, lvl + 1, steps.clone(), xpos, true, ctx)?;
         }

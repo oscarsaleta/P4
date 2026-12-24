@@ -112,6 +112,79 @@ fn wrap_around_elliptic_sector_includes_star_types() {
     assert_eq!(pb_index, 2);
 }
 
+#[test]
+fn multiple_roots_on_divisor_are_not_dropped() {
+    let cfg = StudyConfig::default();
+
+    // Double root on exceptional divisor: tg(y) = (y - 1)^2
+    // P = x^2, Q = y^2 - x*y + x^2 => at x = +1, tg = y^2 - 2y + 1 = (y - 1)^2
+    let r2 = blow_up_singularity(&vf_f64("x^2", "y^2 - x*y + x^2"), 0.0, 0.0, &cfg).unwrap();
+    assert!(
+        r2.trajectories
+            .iter()
+            .any(|t| (t.point.1 - 1.0).abs() < 1e-4),
+        "expected divisor root at y = 1 for multiplicity 2, got {:?}",
+        r2.trajectories.iter().map(|t| t.point).collect::<Vec<_>>()
+    );
+
+    // Quadruple root on exceptional divisor: tg(y) = (y - 1)^4
+    let r4 = blow_up_singularity(
+        &vf_f64("x^4", "y^4 - 3*x*y^3 + 6*x^2*y^2 - 4*x^3*y + x^4"),
+        0.0,
+        0.0,
+        &cfg,
+    )
+    .unwrap();
+    assert!(
+        r4.trajectories
+            .iter()
+            .any(|t| (t.point.1 - 1.0).abs() < 1e-4),
+        "expected divisor root at y = 1 for multiplicity 4, got {:?}",
+        r4.trajectories.iter().map(|t| t.point).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn small_eigenvalue_divisor_node_is_not_classified_as_saddle() {
+    let cfg = StudyConfig {
+        precision: 8,
+        ..StudyConfig::default()
+    };
+    // P = 1e-5 * x^2, Q = 2e-5 * x*y => on x=+1 divisor: pg = 1e-5, tg = 1e-5 * y
+    // l1 = 1e-5, l2 = 1e-5 => both > tol=1e-8, l1*l2 = 1e-10 (<= tol in old buggy check!)
+    // Must be classified as node (stype = 3), not saddle (stype = 1).
+    let res = blow_up_singularity(&vf_f64("1/100000*x^2", "2/100000*x*y"), 0.0, 0.0, &cfg).unwrap();
+    let x_pos_origin = res
+        .trajectories
+        .iter()
+        .find(|t| {
+            t.steps.len() == 1
+                && t.steps[0].d2 == 0
+                && t.steps[0].c1 == 1.0
+                && t.point.1.abs() < 1e-8
+        })
+        .expect("expected divisor singularity at (0, 0) on x+ blow-up");
+    assert_eq!(
+        x_pos_origin.stype, 3,
+        "small positive eigenvalues must give node (3), not saddle (1)"
+    );
+}
+
+#[test]
+fn level2_left_half_plane_uses_xpos_orientation() {
+    let cfg = StudyConfig::default();
+    // Level-1 x=-1 blow-up gives a nilpotent point at y=0, level-2 gives divisor with saddle-node.
+    // Simple check that left-half-plane blow-up of x' = y^2, y' = x^2*y + x^3 runs cleanly and preserves finite index.
+    let res = blow_up_singularity(&vf_f64("y^2", "x^2*y + x^3"), 0.0, 0.0, &cfg).unwrap();
+    assert!(
+        res.trajectories
+            .iter()
+            .any(|t| !t.steps.is_empty() && t.steps[0].c1 < 0.0),
+        "expected left half-plane trajectories"
+    );
+    assert!(res.pb_index.abs() <= 4);
+}
+
 trait IntoPoly2Zero {
     fn into_poly2_zero(self) -> p4_poly::Poly2<f64>;
 }
