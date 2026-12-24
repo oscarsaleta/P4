@@ -83,6 +83,10 @@
     return cam ?? defaultCamera(width, heightPx, scene.view);
   }
 
+  export function getSize(): { width: number; height: number } {
+    return { width, height: heightPx };
+  }
+
   function onPointerDown(e: PointerEvent): void {
     if (e.button !== 0) return;
     dragging = true;

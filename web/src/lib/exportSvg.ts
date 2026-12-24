@@ -1,0 +1,242 @@
+import {
+  renderScene,
+  singularityColor,
+  singularityShape,
+  worldToScreen,
+  type Camera,
+  type SceneData,
+} from './renderer';
+import type { PolylineDto, SingularityDto } from './types';
+
+function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function fmt(n: number): string {
+  return Number.isFinite(n) ? n.toFixed(2) : '0';
+}
+
+function polylinePath(
+  line: PolylineDto,
+  width: number,
+  height: number,
+  cam: Camera,
+): string | null {
+  if (line.points.length < 2) return null;
+  const parts: string[] = [];
+  let penDown = false;
+  for (const [u, v] of line.points) {
+    if (!Number.isFinite(u) || !Number.isFinite(v)) {
+      penDown = false;
+      continue;
+    }
+    const [x, y] = worldToScreen(u, v, width, height, cam);
+    parts.push(`${penDown ? 'L' : 'M'}${fmt(x)},${fmt(y)}`);
+    penDown = true;
+  }
+  return parts.length > 0 ? parts.join(' ') : null;
+}
+
+function singularitySvg(
+  s: SingularityDto,
+  width: number,
+  height: number,
+  cam: Camera,
+  scene: SceneData,
+): string {
+  if (!s.view_pos) return '';
+  const [u, v] = s.view_pos;
+  if (!Number.isFinite(u) || !Number.isFinite(v)) return '';
+  const [x, y] = worldToScreen(u, v, width, height, cam);
+  const color = escapeXml(singularityColor(s, scene.palette));
+  const shape = singularityShape(s.kind);
+  const r = 5;
+
+  if (shape === 'square') {
+    return `<rect x="${fmt(x - r)}" y="${fmt(y - r)}" width="${r * 2}" height="${r * 2}" fill="${color}" />`;
+  }
+  if (shape === 'diamond') {
+    const pts = `${fmt(x)},${fmt(y - r - 1)} ${fmt(x + r + 1)},${fmt(y)} ${fmt(x)},${fmt(y + r + 1)} ${fmt(x - r - 1)},${fmt(y)}`;
+    return `<polygon points="${pts}" fill="${color}" />`;
+  }
+  if (shape === 'triangle') {
+    const pts = `${fmt(x)},${fmt(y - r - 1)} ${fmt(x + r + 1)},${fmt(y + r)} ${fmt(x - r - 1)},${fmt(y + r)}`;
+    return `<polygon points="${pts}" fill="${color}" />`;
+  }
+  return `<path d="M${fmt(x - r)},${fmt(y - r)} L${fmt(x + r)},${fmt(y + r)} M${fmt(x + r)},${fmt(y - r)} L${fmt(x - r)},${fmt(y + r)}" stroke="${color}" stroke-width="2" stroke-linecap="round" />`;
+}
+
+/**
+ * Generate a self-contained vector SVG matching the Canvas 2D phase portrait.
+ */
+export function sceneToSvg(
+  scene: SceneData,
+  width: number,
+  height: number,
+  cam: Camera,
+  includeLegend = false,
+): string {
+  const w = Math.max(100, Math.round(width));
+  const h = Math.max(100, Math.round(height));
+  const legendH = includeLegend ? 38 : 0;
+  const totalH = h + legendH;
+  const { palette, view, study } = scene;
+  const bg = escapeXml(palette.background);
+  const fg = escapeXml(palette.foreground);
+
+  const body: string[] = [];
+  body.push(`<rect x="0" y="0" width="${w}" height="${totalH}" fill="${bg}" />`);
+  body.push(`<g clip-path="url(#p4-clip)">`);
+
+  // Coordinate axes
+  const [ox, oy] = worldToScreen(0, 0, w, h, cam);
+  body.push(
+    `<g stroke="${fg}" stroke-opacity="0.2" stroke-width="1">` +
+      `<line x1="0" y1="${fmt(oy)}" x2="${w}" y2="${fmt(oy)}" />` +
+      `<line x1="${fmt(ox)}" y1="0" x2="${fmt(ox)}" y2="${h}" />` +
+      `</g>`,
+  );
+
+  // Poincaré disc boundary / PL inner annulus
+  if (view.kind === 'disc') {
+    body.push(
+      `<circle cx="${fmt(ox)}" cy="${fmt(oy)}" r="${fmt(cam.scale)}" fill="none" stroke="${fg}" stroke-opacity="0.85" stroke-width="1.6" />`,
+    );
+    if (study && (study.p !== 1 || study.q !== 1)) {
+      body.push(
+        `<circle cx="${fmt(ox)}" cy="${fmt(oy)}" r="${fmt(cam.scale * 0.25)}" fill="none" stroke="${fg}" stroke-opacity="0.35" stroke-width="1" stroke-dasharray="4 4" />`,
+      );
+    }
+  }
+
+  const emitLine = (line: PolylineDto, color: string, sw: number, dash?: string) => {
+    const d = polylinePath(line, w, h, cam);
+    if (!d) return;
+    const da = dash ? ` stroke-dasharray="${dash}"` : '';
+    body.push(
+      `<path d="${d}" fill="none" stroke="${escapeXml(color)}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"${da} />`,
+    );
+  };
+
+  if (study) {
+    for (const c of study.gcf_curves) emitLine(c, palette.gcf, 1.5, '6 4');
+    for (const c of study.separating_curves) emitLine(c, palette.separating_curve, 1.8, '8 4');
+  }
+  for (const c of scene.arbitraryCurves) emitLine(c, palette.arbitrary_curve, 1.5);
+  for (const c of scene.isoclines) emitLine(c, palette.isocline, 1.2, '3 3');
+  for (const orb of scene.orbits) {
+    for (const seg of orb.segments) emitLine(seg, palette.orbit, 1.5);
+  }
+  for (const sep of scene.separatrices) {
+    for (const seg of sep.segments) {
+      emitLine(seg, seg.stable === false ? palette.sep_unstable : palette.sep_stable, 1.8);
+    }
+  }
+  for (const lc of scene.limitCycles) {
+    const col =
+      lc.stability === 'unstable' ? palette.limit_cycle_unstable : palette.limit_cycle_stable;
+    for (const seg of lc.orbit.segments) emitLine(seg, col, 2.4);
+  }
+
+  if (study) {
+    for (const s of study.singularities) {
+      const el = singularitySvg(s, w, h, cam, scene);
+      if (el) body.push(el);
+    }
+  }
+
+  body.push(`</g>`);
+
+  if (includeLegend) {
+    const ly = h + 22;
+    const entries: { label: string; color: string; kind: string }[] = [
+      { label: 'Saddle', color: palette.saddle, kind: 'sq' },
+      { label: 'Node (+)', color: palette.node_unstable, kind: 'sq' },
+      { label: 'Node (-)', color: palette.node_stable, kind: 'sq' },
+      { label: 'Focus', color: palette.focus_stable, kind: 'dm' },
+      { label: 'Center', color: palette.center, kind: 'dm' },
+      { label: 'Semi-elem.', color: palette.semi_elementary, kind: 'tr' },
+      { label: 'Non-elem.', color: palette.non_elementary, kind: 'x' },
+      { label: 'Orbit', color: palette.orbit, kind: 'ln' },
+    ];
+    let x = 14;
+    body.push(
+      `<line x1="0" y1="${h}" x2="${w}" y2="${h}" stroke="${fg}" stroke-opacity="0.18" stroke-width="1" />`,
+    );
+    body.push(`<g font-family="system-ui, sans-serif" font-size="11" fill="${fg}">`);
+    for (const e of entries) {
+      const c = escapeXml(e.color);
+      if (e.kind === 'sq') {
+        body.push(`<rect x="${x}" y="${ly - 8}" width="8" height="8" fill="${c}" />`);
+      } else if (e.kind === 'dm') {
+        body.push(
+          `<polygon points="${x + 4},${ly - 9} ${x + 9},${ly - 4} ${x + 4},${ly + 1} ${x - 1},${ly - 4}" fill="${c}" />`,
+        );
+      } else if (e.kind === 'tr') {
+        body.push(
+          `<polygon points="${x + 4},${ly - 9} ${x + 9},${ly} ${x - 1},${ly}" fill="${c}" />`,
+        );
+      } else if (e.kind === 'x') {
+        body.push(
+          `<path d="M${x},${ly - 8} L${x + 8},${ly} M${x + 8},${ly - 8} L${x},${ly}" stroke="${c}" stroke-width="1.8" />`,
+        );
+      } else {
+        body.push(
+          `<line x1="${x}" y1="${ly - 4}" x2="${x + 12}" y2="${ly - 4}" stroke="${c}" stroke-width="2" />`,
+        );
+      }
+      body.push(`<text x="${x + 14}" y="${ly}">${escapeXml(e.label)}</text>`);
+      x += 18 + e.label.length * 6.5 + 10;
+    }
+    body.push(`</g>`);
+  }
+
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${totalH}" width="${w}" height="${totalH}">\n` +
+    `<defs><clipPath id="p4-clip"><rect x="0" y="0" width="${w}" height="${h}" /></clipPath></defs>\n` +
+    body.join('\n') +
+    `\n</svg>\n`
+  );
+}
+
+/**
+ * Render the scene onto an offscreen canvas at `scale` (1x, 2x, 3x) and export as PNG.
+ */
+export function exportCanvasPng(
+  scene: SceneData,
+  width: number,
+  height: number,
+  cam: Camera,
+  scale = 2,
+): Promise<Blob> {
+  const s = Math.max(1, Math.min(4, Math.round(scale)));
+  const w = Math.max(100, Math.round(width));
+  const h = Math.max(100, Math.round(height));
+  const canvas = document.createElement('canvas');
+  canvas.width = w * s;
+  canvas.height = h * s;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return Promise.reject(new Error('Canvas 2D context unavailable'));
+  ctx.setTransform(s, 0, 0, s, 0, 0);
+  renderScene(ctx, w, h, cam, scene);
+  return new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error('Failed to encode PNG'));
+    }, 'image/png');
+  });
+}
+
+export function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}

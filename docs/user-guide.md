@@ -1,0 +1,52 @@
+# P4 User Guide
+
+P4 (Polynomial Planar Phase Portraits) analyzes and plots qualitative phase portraits of planar polynomial vector fields and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov `(p, q)` compactifications.
+
+Everything runs locally in your browser via WebAssembly inside a Web Worker — no server, Maple, or Qt installation is required.
+
+## 1. Defining a Vector Field
+
+In the **Equations** tab:
+
+- Enter polynomial expressions for `dx/dt` and `dy/dt` using variables `x` and `y` and operators `+`, `-`, `*`, `/`, `^`.
+- Leave `GCF` as `0` to compute and remove `gcd(P, Q)` automatically, or supply a polynomial factor.
+- Add named **Parameters** (e.g. `mu = 0.2`, `a = sqrt(2)`, `k = Pi/4`). Exact rational values stay exact (`RBig`); irrational constants trigger arbitrary-precision arithmetic (`MpFloat`).
+- For **piecewise** systems, add multiple vector field pieces, define **Separating Curves** (`f(x, y) = 0`) in the **Piecewise** tab, and map sign vectors (`-1, +1`) to each vector field index.
+
+## 2. Running a Qualitative Study
+
+In the **Study** tab:
+
+- **Mode**: `All (Finite + Infinite)`, `Finite only`, `Infinite only`, or `One point`.
+- **Weights `(p, q)`**: `(1, 1)` selects the standard Poincaré sphere compactification. Other positive integers select Poincaré–Lyapunov compactification with inner annulus radius `0.25`.
+- **Weakness level**: maximum Lyapunov constant order `V_k` for weak foci/centers.
+- **Max blow-up**: recursion limit for Newton-polygon quasi-homogeneous blow-up of non-elementary singularities.
+
+Click **Run Study** to run the analysis in the background Web Worker. Use **Cancel** at any time to abort and reset the worker.
+
+## 3. Reading Singularity Symbols
+
+| Symbol | Singularity Type |
+|---|---|
+| Filled square | Elementary saddle (red), stable node (blue), unstable node (orange) |
+| Filled diamond | Strong/weak focus (teal/amber) or center (violet) |
+| Filled upward triangle | Semi-elementary singularity |
+| `×` cross | Non-elementary (degenerate) singularity |
+
+Use the **Singularities**, **Finite Log**, and **Infinite Log** tabs below the plot for exact classification details and Poincaré–Bendixson indices.
+
+## 4. Interactive Plot Tools
+
+Select a click mode above the canvas or use the **Tools** tab:
+
+- **Orbits**: click the canvas (in Orbit `+`, `-`, or `±` mode) or enter `(x, y)` manually to integrate trajectories with adaptive RK7(8).
+- **Separatrices**: click **Plot All Separatrices** or pick a singularity directly on the canvas to trace its stable/unstable manifolds.
+- **Arbitrary Curves & Isoclines**: plot implicit curves `g(x, y) = 0` or isoclines `Q - k·P = 0` (leave slope empty for vertical nullcline `P = 0`).
+- **Limit Cycles**: click two endpoints on the canvas (or enter `[x0, y0]–[x1, y1]`) defining a transverse Poincaré section and search for limit cycles with Brent's method and Floquet multiplier stability classification.
+- **Zoom Views**: click **+ Zoom View** to open secondary synchronized viewports (`Plane`, `Disc`, `U1`, `U2`, `V1`, `V2`).
+- **Pan & Zoom**: drag to pan, scroll wheel to zoom, and click **Reset view** to recenter.
+
+## 5. Saving, Importing & Exporting
+
+- **Save JSON / Import JSON or `.inp`**: save projects in the versioned P4 JSON format or import legacy P4/P5 `.inp` files. Projects also autosave to `localStorage`.
+- **Export SVG / PNG**: download vector SVG (optionally including the legend) or high-DPI PNG (1×, 2×, 3×). Legacy EPS, XFig, and JPEG exports were removed in favor of SVG and PNG.

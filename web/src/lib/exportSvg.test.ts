@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { sceneToSvg } from './exportSvg';
+import { defaultCamera, type SceneData } from './renderer';
+import { defaultProject } from './types';
+
+function makeSampleScene(): SceneData {
+  const proj = defaultProject();
+  return {
+    study: {
+      singularities: [
+        {
+          index: 0,
+          kind: 'saddle',
+          label: 'saddle',
+          chart: 'R2',
+          x0: 0,
+          y0: 0,
+          view_pos: [0, 0],
+          stability: null,
+          weakness_order: null,
+          center_reason: null,
+          pb_index: null,
+          stype1: null,
+          is_infinite: false,
+        },
+        {
+          index: 1,
+          kind: 'center',
+          label: 'center',
+          chart: 'R2',
+          x0: 0.2,
+          y0: 0.2,
+          view_pos: [0.2, 0.2],
+          stability: null,
+          weakness_order: null,
+          center_reason: 'hamiltonian',
+          pb_index: null,
+          stype1: null,
+          is_infinite: false,
+        },
+      ],
+      gcf_curves: [],
+      separating_curves: [],
+      fin_log: '',
+      inf_log: '',
+      used_numeric_constants: false,
+      sing_inf: false,
+      p: 1,
+      q: 1,
+    },
+    orbits: [
+      {
+        segments: [
+          {
+            points: [
+              [0.1, 0.1],
+              [0.2, 0.3],
+              [0.4, 0.2],
+            ],
+            stable: null,
+            label: null,
+          },
+        ],
+        crossings: [],
+        stop_reason: 'max_points',
+      },
+    ],
+    separatrices: [],
+    arbitraryCurves: [],
+    isoclines: [],
+    limitCycles: [],
+    view: proj.view,
+    palette: proj.colors,
+  };
+}
+
+describe('sceneToSvg', () => {
+  it('emits valid SVG with viewBox, background, disc, orbit path, and singularity shapes', () => {
+    const scene = makeSampleScene();
+    const cam = defaultCamera(500, 400, scene.view);
+    const svg = sceneToSvg(scene, 500, 400, cam, false);
+    expect(svg).toContain('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 400"');
+    expect(svg).toContain(`fill="${scene.palette.background}"`);
+    expect(svg).toContain('<circle');
+    expect(svg).toContain('<path d="M');
+    expect(svg).toContain(`fill="${scene.palette.saddle}"`);
+    expect(svg).toContain(`<polygon points=`);
+    expect(svg).not.toContain('Saddle</text>');
+  });
+
+  it('expands height and includes legend when includeLegend is true', () => {
+    const scene = makeSampleScene();
+    const cam = defaultCamera(500, 400, scene.view);
+    const svg = sceneToSvg(scene, 500, 400, cam, true);
+    expect(svg).toContain('viewBox="0 0 500 438"');
+    expect(svg).toContain('Saddle</text>');
+    expect(svg).toContain('Orbit</text>');
+  });
+});
