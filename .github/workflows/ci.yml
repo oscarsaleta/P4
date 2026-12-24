@@ -45,3 +45,35 @@ jobs:
           version: latest
       - name: Build p4-wasm
         run: wasm-pack build crates/p4-wasm --target web --out-dir ../../web/src/lib/wasm/pkg
+
+  web:
+    name: Web UI (Svelte + Vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: latest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build p4-wasm
+        run: wasm-pack build crates/p4-wasm --target web --out-dir ../../web/src/lib/wasm/pkg
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+      - name: Type-check Svelte
+        working-directory: web
+        run: npm run check
+      - name: Run Vitest
+        working-directory: web
+        run: npm test
+      - name: Build web bundle
+        working-directory: web
+        run: npm run build

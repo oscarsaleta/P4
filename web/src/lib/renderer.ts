@@ -1,0 +1,345 @@
+import type {
+  ColorPalette,
+  LimitCycleDto,
+  OrbitDto,
+  PolylineDto,
+  SingularityDto,
+  StudyResult,
+  ViewSettings,
+} from './types';
+
+export interface Camera {
+  cx: number;
+  cy: number;
+  scale: number;
+}
+
+export interface SceneData {
+  study: StudyResult | null;
+  orbits: OrbitDto[];
+  separatrices: OrbitDto[];
+  arbitraryCurves: PolylineDto[];
+  isoclines: PolylineDto[];
+  limitCycles: LimitCycleDto[];
+  view: ViewSettings;
+  palette: ColorPalette;
+  lcDraftPoint?: [number, number] | null;
+}
+
+export function defaultCamera(width: number, height: number, view: ViewSettings): Camera {
+  const pad = 0.86;
+  if (view.kind === 'disc') {
+    return { cx: 0, cy: 0, scale: (Math.min(width, height) * pad) / 2 };
+  }
+  const dx = Math.max(1e-6, view.x_max - view.x_min);
+  const dy = Math.max(1e-6, view.y_max - view.y_min);
+  return {
+    cx: (view.x_min + view.x_max) / 2,
+    cy: (view.y_min + view.y_max) / 2,
+    scale: Math.min(width / dx, height / dy) * pad,
+  };
+}
+
+export function worldToScreen(
+  u: number,
+  v: number,
+  width: number,
+  height: number,
+  cam: Camera,
+): [number, number] {
+  return [width / 2 + (u - cam.cx) * cam.scale, height / 2 - (v - cam.cy) * cam.scale];
+}
+
+export function screenToWorld(
+  px: number,
+  py: number,
+  width: number,
+  height: number,
+  cam: Camera,
+): [number, number] {
+  return [cam.cx + (px - width / 2) / cam.scale, cam.cy - (py - height / 2) / cam.scale];
+}
+
+/**
+ * Inverse map from Poincaré disc view coordinate `(u, v)` to Cartesian `(x, y)`
+ * matching `crates/p4-ode/src/charts.rs` for interactive clicking.
+ */
+export function viewToR2(u: number, v: number, view: ViewSettings): [number, number] | null {
+  if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
+  if (view.kind === 'plane') return [u, v];
+  if (view.kind === 'disc') {
+    const r2 = u * u + v * v;
+    if (r2 >= 1 - 1e-6) return null;
+    if (view.projection === 0) {
+      const z = Math.sqrt(Math.max(1e-12, 1 - r2));
+      return [u / z, v / z];
+    }
+    const p = view.projection;
+    const p2 = p * p;
+    const disc = Math.sqrt(Math.max(0, p2 * (1 - r2) + r2));
+    const k = (disc - r2) / (p2 + r2);
+    const z = -k * p;
+    if (Math.abs(z) < 1e-12) return null;
+    return [((1 + k) * u) / z, ((1 + k) * v) / z];
+  }
+  return [u, v];
+}
+
+export function singularityShape(kind: SingularityDto['kind']): 'square' | 'diamond' | 'triangle' | 'cross' {
+  switch (kind) {
+    case 'saddle':
+    case 'node':
+      return 'square';
+    case 'strong_focus':
+    case 'weak_focus':
+    case 'center':
+      return 'diamond';
+    case 'semi_elementary':
+      return 'triangle';
+    default:
+      return 'cross';
+  }
+}
+
+export function singularityColor(s: SingularityDto, p: ColorPalette): string {
+  switch (s.kind) {
+    case 'saddle':
+      return p.saddle;
+    case 'node':
+      return s.stability === 'unstable' ? p.node_unstable : p.node_stable;
+    case 'strong_focus':
+    case 'weak_focus':
+      return s.stability === 'unstable' ? p.focus_unstable : p.focus_stable;
+    case 'center':
+      return p.center;
+    case 'semi_elementary':
+      return p.semi_elementary;
+    default:
+      return p.non_elementary;
+  }
+}
+
+function drawPolyline(
+  ctx: CanvasRenderingContext2D,
+  line: PolylineDto,
+  width: number,
+  height: number,
+  cam: Camera,
+  color: string,
+  lineWidth: number,
+  dash?: number[],
+): void {
+  if (line.points.length < 2) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if (dash) ctx.setLineDash(dash);
+  ctx.beginPath();
+  let started = false;
+  for (const [u, v] of line.points) {
+    if (!Number.isFinite(u) || !Number.isFinite(v)) {
+      started = false;
+      continue;
+    }
+    const [x, y] = worldToScreen(u, v, width, height, cam);
+    if (!started) {
+      ctx.moveTo(x, y);
+      started = true;
+    } else {
+      ctx.lineTo(x, y);
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSingularity(
+  ctx: CanvasRenderingContext2D,
+  s: SingularityDto,
+  width: number,
+  height: number,
+  cam: Camera,
+  palette: ColorPalette,
+): void {
+  if (!s.view_pos) return;
+  const [u, v] = s.view_pos;
+  if (!Number.isFinite(u) || !Number.isFinite(v)) return;
+  const [x, y] = worldToScreen(u, v, width, height, cam);
+  const color = singularityColor(s, palette);
+  const shape = singularityShape(s.kind);
+  const r = 5;
+
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+
+  if (shape === 'square') {
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  } else if (shape === 'diamond') {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r - 1);
+    ctx.lineTo(x + r + 1, y);
+    ctx.lineTo(x, y + r + 1);
+    ctx.lineTo(x - r - 1, y);
+    ctx.closePath();
+    ctx.fill();
+  } else if (shape === 'triangle') {
+    ctx.beginPath();
+    ctx.moveTo(x, y - r - 1);
+    ctx.lineTo(x + r + 1, y + r);
+    ctx.lineTo(x - r - 1, y + r);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(x - r, y - r);
+    ctx.lineTo(x + r, y + r);
+    ctx.moveTo(x + r, y - r);
+    ctx.lineTo(x - r, y + r);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cam: Camera,
+  scene: SceneData,
+): void {
+  const { palette, view, study } = scene;
+  ctx.save();
+  ctx.strokeStyle = palette.foreground;
+  ctx.fillStyle = palette.foreground;
+  ctx.globalAlpha = 0.2;
+  ctx.lineWidth = 1;
+
+  // Coordinate axes
+  const [ox, oy] = worldToScreen(0, 0, width, height, cam);
+  ctx.beginPath();
+  ctx.moveTo(0, oy);
+  ctx.lineTo(width, oy);
+  ctx.moveTo(ox, 0);
+  ctx.lineTo(ox, height);
+  ctx.stroke();
+
+  if (view.kind === 'disc') {
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(ox, oy, cam.scale, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Poincaré–Lyapunov inner annulus ring when (p, q) != (1, 1) (PL_ANNULUS_RADIUS = 0.25)
+    if (study && (study.p !== 1 || study.q !== 1)) {
+      ctx.globalAlpha = 0.35;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(ox, oy, cam.scale * 0.25, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  } else if (view.kind === 'plane') {
+    ctx.globalAlpha = 0.45;
+    ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, monospace';
+    const [x0, y0] = screenToWorld(0, height, width, height, cam);
+    const [x1, y1] = screenToWorld(width, 0, width, height, cam);
+    const span = Math.max(x1 - x0, y1 - y0);
+    const rawStep = span / 8;
+    const mag = Math.pow(10, Math.floor(Math.log10(Math.max(1e-9, rawStep))));
+    const step = rawStep / mag >= 5 ? 5 * mag : rawStep / mag >= 2 ? 2 * mag : mag;
+    for (let t = Math.ceil(x0 / step) * step; t <= x1; t += step) {
+      const [sx] = worldToScreen(t, 0, width, height, cam);
+      ctx.beginPath();
+      ctx.moveTo(sx, oy - 3);
+      ctx.lineTo(sx, oy + 3);
+      ctx.stroke();
+      if (Math.abs(t) > step * 0.1) {
+        ctx.fillText(Number(t.toPrecision(3)).toString(), sx + 2, oy + 12);
+      }
+    }
+    for (let t = Math.ceil(y0 / step) * step; t <= y1; t += step) {
+      const [, sy] = worldToScreen(0, t, width, height, cam);
+      ctx.beginPath();
+      ctx.moveTo(ox - 3, sy);
+      ctx.lineTo(ox + 3, sy);
+      ctx.stroke();
+      if (Math.abs(t) > step * 0.1) {
+        ctx.fillText(Number(t.toPrecision(3)).toString(), ox + 5, sy - 2);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+export function renderScene(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  cam: Camera,
+  scene: SceneData,
+): void {
+  const { palette, study } = scene;
+  ctx.save();
+  ctx.fillStyle = palette.background;
+  ctx.fillRect(0, 0, width, height);
+
+  drawFrame(ctx, width, height, cam, scene);
+
+  if (study) {
+    for (const c of study.gcf_curves) {
+      drawPolyline(ctx, c, width, height, cam, palette.gcf, 1.5, [6, 4]);
+    }
+    for (const c of study.separating_curves) {
+      drawPolyline(ctx, c, width, height, cam, palette.separating_curve, 1.8, [8, 4]);
+    }
+  }
+
+  for (const c of scene.arbitraryCurves) {
+    drawPolyline(ctx, c, width, height, cam, palette.arbitrary_curve, 1.5);
+  }
+  for (const c of scene.isoclines) {
+    drawPolyline(ctx, c, width, height, cam, palette.isocline, 1.2, [3, 3]);
+  }
+  for (const orb of scene.orbits) {
+    for (const seg of orb.segments) {
+      drawPolyline(ctx, seg, width, height, cam, palette.orbit, 1.5);
+    }
+  }
+  for (const sep of scene.separatrices) {
+    for (const seg of sep.segments) {
+      const col = seg.stable === false ? palette.sep_unstable : palette.sep_stable;
+      drawPolyline(ctx, seg, width, height, cam, col, 1.8);
+    }
+  }
+  for (const lc of scene.limitCycles) {
+    const col = lc.stability === 'unstable' ? palette.limit_cycle_unstable : palette.limit_cycle_stable;
+    for (const seg of lc.orbit.segments) {
+      drawPolyline(ctx, seg, width, height, cam, col, 2.4);
+    }
+  }
+
+  if (scene.lcDraftPoint) {
+    const [u, v] = scene.lcDraftPoint;
+    const [sx, sy] = worldToScreen(u, v, width, height, cam);
+    ctx.save();
+    ctx.strokeStyle = palette.limit_cycle_stable;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (study) {
+    for (const s of study.singularities) {
+      drawSingularity(ctx, s, width, height, cam, palette);
+    }
+  }
+
+  ctx.restore();
+}
