@@ -259,6 +259,7 @@ version = "8.0.1"
 dependencies = [
  "dashu-ratio",
  "p4-poly",
+ "p4-roots",
  "proptest",
  "thiserror",
 ]

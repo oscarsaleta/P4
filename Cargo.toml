@@ -28,4 +28,5 @@ dashu-float = "0.6"
 thiserror = "2"
 proptest = "1"
 p4-poly = { path = "crates/p4-poly" }
+p4-roots = { path = "crates/p4-roots" }
 p4-analysis = { path = "crates/p4-analysis" }

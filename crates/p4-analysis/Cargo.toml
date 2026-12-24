@@ -11,7 +11,9 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+dashu-ratio.workspace = true
 p4-poly.workspace = true
+p4-roots.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
