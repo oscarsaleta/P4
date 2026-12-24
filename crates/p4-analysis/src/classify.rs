@@ -689,22 +689,13 @@ fn build_semi_elementary_f64(
 }
 
 fn build_non_elementary_f64(
-    _vf_f64: &Vf2<f64>,
+    vf_f64: &Vf2<f64>,
     x0: f64,
     y0: f64,
     config: &StudyConfig,
     chart: ChartKind,
 ) -> Result<Singularity, AnalysisError> {
-    // Non-elementary placeholder (Layer 6 blowup populates trajectories/sectors)
-    Ok(Singularity::NonElementary {
-        x0,
-        y0,
-        epsilon: config.epsilon,
-        trajectories: Vec::new(),
-        sectors: Vec::new(),
-        pb_index: 0,
-        chart,
-    })
+    crate::blowup::analyze_non_elementary(vf_f64, x0, y0, config, chart)
 }
 
 /// Classify a single singularity `(x0, y0)` given its Jacobian `[a, b, c, d]`

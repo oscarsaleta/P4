@@ -11,12 +11,14 @@
 //! - [`types`] & [`classify`]: Finite singularity classification, affine normal forms,
 //!   invariant/center manifold Taylor jets, and in-process separatrix validation.
 
+pub mod blowup;
 pub mod classify;
 pub mod error;
 pub mod lyapunov;
 pub mod separatrice;
 pub mod types;
 
+pub use blowup::{blow_up_singularity, classify_sectors_and_index, newton_polygon, BlowupResult};
 pub use error::AnalysisError;
 pub use types::{
     BlowupStep, BlowupTrajectory, CenterReason, ChartKind, SectorKind, SeparatrixBranch,
