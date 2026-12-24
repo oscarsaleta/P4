@@ -50,3 +50,8 @@ Select a click mode above the canvas or use the **Tools** tab:
 
 - **Save JSON / Import JSON or `.inp`**: save projects in the versioned P4 JSON format or import legacy P4/P5 `.inp` files. Projects also autosave to `localStorage`.
 - **Export SVG / PNG**: download vector SVG (optionally including the legend) or high-DPI PNG (1×, 2×, 3×). Legacy EPS, XFig, and JPEG exports were removed in favor of SVG and PNG.
+
+## 6. Appearance & Build Info
+
+- **Theme switcher**: use the theme control in the top bar to choose **Auto** (follows system preference), **Light**, or **Dark**. Your preference is saved to `localStorage` and automatically adapts the default plot palette when switching themes.
+- **Version tooltip**: hover over the version badge to view the deployed commit SHA and build timestamp (when built with release metadata).

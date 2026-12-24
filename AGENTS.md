@@ -36,7 +36,8 @@ Read **only** the docs relevant to your task before editing code:
 | `.inp`, JSON project schema, legacy `P4LYP_*`/`P4SEP_*` IPC schemas | [`docs/file-formats-and-ipc.md`](docs/file-formats-and-ipc.md) |
 | Numerical rigor, perf rules, Rust hygiene, canonical ODE benchmark suite, PR workflow | [`docs/engineering-standards.md`](docs/engineering-standards.md) |
 | Roadmap & modernization record | [`docs/modernization-and-rust-roadmap.md`](docs/modernization-and-rust-roadmap.md) |
-| Historical legacy C++/Qt/Maple reference *(archived)* | `docs/architecture.md`, `docs/numerical-core.md`, `docs/symbolic-maple.md`, `docs/build-and-macos-porting.md`, `docs/known-bugs-and-debt.md` |
+| Post-v9.0 roadmap, deferred items, and proposed enhancements | [`docs/next-steps-plan.md`](docs/next-steps-plan.md) |
+| `p4-tools` CLIs & archived legacy C++/Qt/Maple reference | [`docs/standalone-tools.md`](docs/standalone-tools.md), `docs/architecture.md`, `docs/numerical-core.md`, `docs/symbolic-maple.md`, `docs/build-and-macos-porting.md`, `docs/known-bugs-and-debt.md` |
 
 ---
 

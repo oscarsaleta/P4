@@ -1,6 +1,6 @@
 # Build System, Packaging & macOS (Apple Silicon) / Qt 6 Porting Guide *(Archived)*
 
-> **Historical note:** qmake, Qt 5, `mpfr/`, `mpir/`, and legacy packaging scripts were removed. Current build commands live in [`README.md`](../README.md).
+> **Historical note:** qmake, Qt 5, `mpfr/`, `mpir/`, and legacy packaging scripts were removed. Current build commands live in [`docs/development.md`](development.md).
 
 > **Read this when:** reviewing pre-9.0 build and packaging history.
 
