@@ -31,6 +31,17 @@ See [`docs/user-guide.md`](docs/user-guide.md) for interactive usage and [`docs/
 - Rust stable toolchain (1.80+) with `wasm32-unknown-unknown` target (for web builds)
 - `wasm-pack`
 - Node.js 22+ and `npm`
+- [`just`](https://github.com/casey/just) (optional task runner)
+
+### Quick Start with `just`
+
+```bash
+just          # list available grouped recipes
+just doctor   # check installed Rust, WASM, and Node.js tools
+just setup    # add wasm32-unknown-unknown target and install web deps
+just dev      # build WASM (if missing) and start Vite dev server
+just ci       # run full fmt, clippy, test, WASM, and web build gate
+```
 
 ### Test the Rust Core & CLIs
 
