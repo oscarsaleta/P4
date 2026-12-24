@@ -1,4 +1,5 @@
 use p4_poly::PolyError;
+use p4_roots::RootsError;
 use thiserror::Error;
 
 /// Errors returned by `p4-analysis` solvers and IPC parsers.
@@ -24,7 +25,15 @@ pub enum AnalysisError {
     #[error("degenerate (zero) vector field encountered at sample {sample}")]
     DegenerateVectorField { sample: usize },
 
+    /// Blow-up recursion exceeded configured `max_level`.
+    #[error("blow-up recursion exceeded max depth {0}")]
+    BlowupDepthExceeded(usize),
+
     /// Underlying polynomial or scalar error.
     #[error(transparent)]
     Poly(#[from] PolyError),
+
+    /// Underlying root-finding error.
+    #[error(transparent)]
+    Roots(#[from] RootsError),
 }
