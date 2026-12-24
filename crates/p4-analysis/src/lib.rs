@@ -14,12 +14,18 @@
 pub mod blowup;
 pub mod classify;
 pub mod error;
+pub mod infinity;
 pub mod lyapunov;
 pub mod separatrice;
+pub mod study;
 pub mod types;
 
 pub use blowup::{blow_up_singularity, classify_sectors_and_index, newton_polygon, BlowupResult};
 pub use error::AnalysisError;
+pub use infinity::{analyze_infinite_mpf, analyze_infinite_rbig, InfiniteAnalysis};
+pub use study::{
+    study_vector_field_mpf, study_vector_field_rbig, GcfInfo, StudyType, VfStudyResult,
+};
 pub use types::{
     BlowupStep, BlowupTrajectory, CenterReason, ChartKind, SectorKind, SeparatrixBranch,
     Singularity, Stability, StudyConfig, WeakFocusKind,

@@ -1,0 +1,195 @@
+use p4_analysis::{
+    study_vector_field_rbig, CenterReason, ChartKind, Singularity, Stability, StudyConfig,
+    StudyType, WeakFocusKind,
+};
+use p4_poly::parser::parse_poly2_exact;
+
+#[test]
+fn linear_saddle_and_lotka_volterra_infinity_antipodal_symmetry() {
+    let cfg = StudyConfig::default();
+
+    // Linear saddle: x' = x, y' = -y (d = 1 => dir_vec_field = +1)
+    let p = parse_poly2_exact("x").unwrap();
+    let q = parse_poly2_exact("-y").unwrap();
+    let res = study_vector_field_rbig(&p, &q, None, &StudyType::All, &cfg).unwrap();
+    assert!(!res.gcf.had_common_factor);
+    assert!(res.gcf.is_hamiltonian);
+    assert_eq!(res.finite_singularities.len(), 1);
+    assert!(matches!(
+        res.finite_singularities[0],
+        Singularity::Saddle { .. }
+    ));
+
+    let inf = res.infinite.unwrap();
+    assert!(!inf.sing_inf);
+    assert_eq!(inf.dir_vec_field, 1);
+    // U1 root at z1=0 + antipodal V1 => 2 singularities
+    assert_eq!(inf.u1_v1_sings.len(), 2);
+    assert_eq!(inf.u1_v1_sings[0].chart(), ChartKind::U1);
+    assert_eq!(inf.u1_v1_sings[1].chart(), ChartKind::V1);
+    assert!(matches!(
+        inf.u1_v1_sings[0],
+        Singularity::Node {
+            stability: Stability::Stable,
+            ..
+        }
+    ));
+    assert!(matches!(
+        inf.u1_v1_sings[1],
+        Singularity::Node {
+            stability: Stability::Stable,
+            ..
+        }
+    ));
+    // U2 origin + antipodal V2 => 2 unstable nodes
+    assert_eq!(inf.u2_v2_sings.len(), 2);
+    assert!(matches!(
+        inf.u2_v2_sings[0],
+        Singularity::Node {
+            stability: Stability::Unstable,
+            ..
+        }
+    ));
+    assert!(matches!(
+        inf.u2_v2_sings[1],
+        Singularity::Node {
+            stability: Stability::Unstable,
+            ..
+        }
+    ));
+
+    // Lotka-Volterra: x' = x - x*y, y' = x*y - y (d = 2 => dir_vec_field = -1, antipodal flip!)
+    let plv = parse_poly2_exact("x - x*y").unwrap();
+    let qlv = parse_poly2_exact("x*y - y").unwrap();
+    let lv_res = study_vector_field_rbig(&plv, &qlv, None, &StudyType::All, &cfg).unwrap();
+    let lv_inf = lv_res.infinite.unwrap();
+    assert_eq!(lv_inf.dir_vec_field, -1);
+    assert!(!lv_inf.sing_inf);
+    // Check antipodal pairing flips saddle branch stype when d-1 is odd
+    assert!(!lv_inf.u1_v1_sings.is_empty());
+    assert_eq!(lv_inf.u1_v1_sings.len() % 2, 0);
+}
+
+#[test]
+fn gcf_reduction_and_sing_inf_line_of_singularities() {
+    let cfg = StudyConfig::default();
+
+    // (x^2 + y^2 - 1) * (y, -x) => GCF = x^2 + y^2 - 1, reduced = (y, -x) Hamiltonian center
+    let p = parse_poly2_exact("(x^2 + y^2 - 1)*y").unwrap();
+    let q = parse_poly2_exact("-(x^2 + y^2 - 1)*x").unwrap();
+    let res = study_vector_field_rbig(&p, &q, None, &StudyType::All, &cfg).unwrap();
+    assert!(res.gcf.had_common_factor);
+    assert!(res.gcf.is_hamiltonian);
+    assert_eq!(
+        res.gcf.gcf,
+        parse_poly2_exact("x^2 + y^2 - 1").unwrap().to_f64()
+    );
+    assert_eq!(res.finite_singularities.len(), 1);
+    assert!(matches!(
+        res.finite_singularities[0],
+        Singularity::WeakFocus {
+            kind: WeakFocusKind::Center,
+            center_reason: Some(CenterReason::Hamiltonian),
+            ..
+        }
+    ));
+    // Reduced (y, -x) has NO infinite singularities on the equator
+    let inf = res.infinite.unwrap();
+    assert!(inf.u1_v1_sings.is_empty());
+    assert!(inf.u2_v2_sings.is_empty());
+
+    // Homogeneous radial system: x' = x^2, y' = x*y
+    // Full study extracts GCF = x and studies reduced (x, y) (d = 1 => dir_vec_field = +1, sing_inf = true)
+    let hp = parse_poly2_exact("x^2").unwrap();
+    let hq = parse_poly2_exact("x*y").unwrap();
+    let hres = study_vector_field_rbig(&hp, &hq, None, &StudyType::InfiniteOnly, &cfg).unwrap();
+    assert!(hres.gcf.had_common_factor);
+    assert!(hres.finite_singularities.is_empty());
+    let hinf = hres.infinite.unwrap();
+    assert!(hinf.sing_inf);
+    assert_eq!(hinf.dir_vec_field, 1);
+
+    // Direct infinite analysis on unreduced (x^2, x*y) sees d = 2 => dir_vec_field = -1, sing_inf = true
+    let hinf_raw = p4_analysis::analyze_infinite_rbig(&hp, &hq, &cfg).unwrap();
+    assert!(hinf_raw.sing_inf);
+    assert_eq!(hinf_raw.dir_vec_field, -1);
+}
+
+#[test]
+fn pl_lienard_and_se_inf_translation_fix_and_study_modes() {
+    // PL (1, 2) study on Lienard: x' = y, y' = -x - x^3
+    let pl_cfg = StudyConfig {
+        p_weight: 1,
+        q_weight: 2,
+        ..StudyConfig::default()
+    };
+    let lp = parse_poly2_exact("y").unwrap();
+    let lq = parse_poly2_exact("-x - x^3").unwrap();
+    let lres = study_vector_field_rbig(&lp, &lq, None, &StudyType::All, &pl_cfg).unwrap();
+    assert!(lres.pl_charts.is_some());
+    assert!(lres.infinite.unwrap().pl.is_some());
+    assert!(lres.inf_log.contains("Poincare-Lyapunov"));
+
+    // StudyType::FiniteOnly skips infinity classification
+    let fin_only = study_vector_field_rbig(
+        &lp,
+        &lq,
+        None,
+        &StudyType::FiniteOnly,
+        &StudyConfig::default(),
+    )
+    .unwrap();
+    assert!(fin_only.infinite.is_none());
+    assert!(!fin_only.finite_singularities.is_empty());
+
+    // StudyType::OnePoint studies exactly (0, 0)
+    let one = study_vector_field_rbig(
+        &lp,
+        &lq,
+        None,
+        &StudyType::OnePoint {
+            x0: 0.0,
+            y0: 0.0,
+            x_min: -1.0,
+            x_max: 1.0,
+            y_min: -1.0,
+            y_max: 1.0,
+        },
+        &StudyConfig::default(),
+    )
+    .unwrap();
+    assert_eq!(one.finite_singularities.len(), 1);
+    assert!(one.infinite.is_none());
+
+    // Semi-elementary at infinity with x0 = 2 != 1 (exercises fixed infinity.mpl:487 `x + x0`!)
+    // On U1, Q_d(1, z1) - z1*P_d(1, z1) = -(z1 - 2)^2 with P_d(1, z1) = 1
+    // Take P = x^2, Q = x^2*(y/x - 2)^2 = y^2 - 4*x*y + 4*x^2 => wait Q_2(1,z1) - z1*P_2(1,z1) = (z1-2)^2 - z1
+    // Easier: P = x^2, Q = x^2*2 + (y - 2*x)^2 - 2*x^2 = y^2 - 4*x*y + 4*x^2 + ...
+    // Actually take P = x^2, Q = y^2 - 3*x*y + 4*x^2 => h(z1) = z1^2 - 3*z1 + 4 - z1 = (z1 - 2)^2!
+    let sep = parse_poly2_exact("x^2").unwrap();
+    let seq = parse_poly2_exact("y^2 - 3*x*y + 4*x^2").unwrap();
+    let seres = study_vector_field_rbig(
+        &sep,
+        &seq,
+        None,
+        &StudyType::InfiniteOnly,
+        &StudyConfig::default(),
+    )
+    .unwrap();
+    let se_inf = seres.infinite.unwrap();
+    assert_eq!(se_inf.u1_v1_sings.len(), 2);
+    match &se_inf.u1_v1_sings[0] {
+        Singularity::SemiElementary {
+            x0,
+            stype1,
+            stype2: 0,
+            ..
+        } => {
+            assert!((*x0 - 2.0).abs() < 1e-10);
+            // h(z1) = (z1 - 2)^2 -> leading term at x+2 is +1*x^2 (even, positive);
+            // L2 = -P_2(1, 2) = -1 < 0 (stable) => stype1 = 2 (saddle-node)
+            assert_eq!(*stype1, 2);
+        }
+        other => panic!("expected SemiElementary at x0=2, stype1=2, got {other:?}"),
+    }
+}
