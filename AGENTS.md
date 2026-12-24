@@ -10,7 +10,7 @@ P4 (**v8.0.1-beta**, LGPLv3+) is a legacy (1996–2018) hybrid **C++/Qt5 + Maple
 
 | Path | Role | Status / Notes |
 |---|---|---|
-| `crates/p4-poly/` | Pure-Rust polynomial, scalar (`f64`, `RBig`, `MpFloat`), and complex primitives | `#![forbid(unsafe_code)]`; Horner & `HomPoly2` |
+| `crates/p4-poly/` | Pure-Rust polynomial, expression parser, exact GCD/resultant, chart transforms, scalar (`f64`, `RBig`, `MpFloat`), and complex primitives | `#![forbid(unsafe_code)]`; Horner, `HomPoly2`, `Poly3`, `PolyBundle` |
 | `crates/p4-analysis/` | Pure-Rust $O(k^2)$ DP Lyapunov solver & bounded `separatrice` validator | IPC parsers + golden math tests |
 | `crates/p4-tools/` | Drop-in Rust CLIs (`lyapunov`, `lyapunov_mpf`, `separatrice`) | Pure Rust (`dashu`), zero `sumtables/` |
 | `src-gui/p4/` | Main Qt5 GUI, rendering, export, and C++ numerical/chart core | **Canonical** source built by `P4.pro` |

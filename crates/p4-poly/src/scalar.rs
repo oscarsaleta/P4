@@ -54,6 +54,22 @@ pub trait RealScalar: Clone + Debug + PartialEq + PartialOrd {
     fn half(&self) -> Self {
         self.div_i64(2)
     }
+
+    /// Raise `self` to a non-negative integer power via binary exponentiation.
+    fn pow_usize(&self, mut exp: usize) -> Self {
+        let mut result = self.one_like();
+        let mut base = self.clone();
+        while exp > 0 {
+            if exp & 1 == 1 {
+                result = result.mul_ref(&base);
+            }
+            exp >>= 1;
+            if exp > 0 {
+                base = base.mul_ref(&base);
+            }
+        }
+        result
+    }
 }
 
 impl RealScalar for f64 {
@@ -286,6 +302,164 @@ impl MpFloat {
         }
         let frac = sig_digits.saturating_sub(1);
         format!("{:.frac$e}", self.val)
+    }
+
+    /// Convert to `f64` (lossy when `prec_digits > 15` or exponent is out of range).
+    pub fn to_f64_lossy(&self) -> f64 {
+        if self.val.repr().is_infinite() {
+            return if self.val < DBig::ZERO {
+                f64::NEG_INFINITY
+            } else {
+                f64::INFINITY
+            };
+        }
+        if self.val.repr().significand().is_zero() {
+            return 0.0;
+        }
+        self.to_scientific_string_prec(17)
+            .parse::<f64>()
+            .unwrap_or(f64::NAN)
+    }
+
+    /// Construct from a finite `f64` rounded to `prec_digits` significant decimal digits.
+    pub fn from_f64(v: f64, prec_digits: usize) -> Result<Self, PolyError> {
+        if prec_digits == 0 {
+            return Err(PolyError::InvalidPrecision(prec_digits));
+        }
+        if !v.is_finite() {
+            return Err(PolyError::InvalidDecimal {
+                input: v.to_string(),
+                reason: "non-finite f64".to_owned(),
+            });
+        }
+        if v == 0.0 {
+            return Ok(Self::zero(prec_digits));
+        }
+        Self::parse_decimal(&format!("{v:e}"), prec_digits)
+    }
+
+    /// Compute $\sqrt{x}$ to `self.prec_digits` using Newton's method (bounded iterations).
+    pub fn sqrt(&self) -> Result<Self, PolyError> {
+        if !self.is_finite() {
+            return Err(PolyError::InvalidDecimal {
+                input: self.to_scientific_string(),
+                reason: "sqrt of non-finite value".to_owned(),
+            });
+        }
+        if self.is_zero() {
+            return Ok(self.zero_like());
+        }
+        if self < &self.zero_like() {
+            return Err(PolyError::InvalidDecimal {
+                input: self.to_scientific_string(),
+                reason: "sqrt of negative value".to_owned(),
+            });
+        }
+        let work_prec = self.prec_digits.saturating_add(16);
+        let target = Self {
+            val: self.val.clone(),
+            prec_digits: work_prec,
+        };
+        let init_f = target.to_f64_lossy();
+        let mut x = if init_f.is_finite() && init_f > 0.0 {
+            Self::from_f64(init_f.sqrt(), work_prec)?
+        } else {
+            // Shift exponent by half for subnormal/huge values
+            let exp = target.val.repr().exponent();
+            let half_exp = exp / 2;
+            Self::parse_decimal(&format!("1e{half_exp}"), work_prec)?
+        };
+        let tol = Self::parse_decimal(&format!("1e-{}", work_prec.saturating_sub(4)), work_prec)?;
+        for _ in 0..256 {
+            let next = x.add_ref(&target.div_ref(&x)).half();
+            let diff = next.sub_ref(&x).abs();
+            x = next;
+            if diff <= tol.mul_ref(&x.abs()) {
+                break;
+            }
+        }
+        Ok(Self {
+            val: x.val.with_precision(self.prec_digits).value(),
+            prec_digits: self.prec_digits,
+        })
+    }
+
+    /// Compute $\pi$ to `prec_digits` decimal digits using Machin's formula:
+    /// $\pi/4 = 4 \arctan(1/5) - \arctan(1/239)$.
+    pub fn pi(prec_digits: usize) -> Self {
+        let prec = prec_digits.max(1);
+        let work = prec.saturating_add(20);
+        let arctan_inv = |k: i64| -> Self {
+            let k_val = Self::from_i64(k, work);
+            let k2 = k_val.mul_ref(&k_val);
+            let mut term = Self::from_i64(1, work).div_ref(&k_val);
+            let mut sum = term.clone();
+            let tol = Self::parse_decimal(&format!("1e-{}", work.saturating_sub(2)), work)
+                .unwrap_or_else(|_| Self::zero(work));
+            for n in 1usize..50_000 {
+                term = term.div_ref(&k2).neg_val();
+                let contrib = term.div_i64((2 * n + 1) as i64);
+                sum = sum.add_ref(&contrib);
+                if contrib.abs() <= tol {
+                    break;
+                }
+            }
+            sum
+        };
+        let four = Self::from_i64(4, work);
+        let pi_over_4 = four.mul_ref(&arctan_inv(5)).sub_ref(&arctan_inv(239));
+        let pi_w = four.mul_ref(&pi_over_4);
+        Self {
+            val: pi_w.val.with_precision(prec).value(),
+            prec_digits: prec,
+        }
+    }
+
+    /// Compute $e^x$ to `self.prec_digits` using argument halving and Taylor series.
+    pub fn exp(&self) -> Result<Self, PolyError> {
+        if !self.is_finite() {
+            return Err(PolyError::InvalidDecimal {
+                input: self.to_scientific_string(),
+                reason: "exp of non-finite value".to_owned(),
+            });
+        }
+        if self.is_zero() {
+            return Ok(self.one_like());
+        }
+        let work = self.prec_digits.saturating_add(20);
+        let mut x = Self {
+            val: self.val.clone(),
+            prec_digits: work,
+        };
+        // Halve until |x| <= 1
+        let one = Self::from_i64(1, work);
+        let mut halvings = 0usize;
+        while x.abs() > one {
+            x = x.half();
+            halvings += 1;
+            if halvings > 1000 {
+                return Err(PolyError::LimitExceeded(
+                    "exp argument magnitude exceeds safe range".to_owned(),
+                ));
+            }
+        }
+        let tol = Self::parse_decimal(&format!("1e-{}", work.saturating_sub(2)), work)?;
+        let mut sum = one.clone();
+        let mut term = one;
+        for n in 1usize..10_000 {
+            term = term.mul_ref(&x).div_i64(n as i64);
+            sum = sum.add_ref(&term);
+            if term.abs() <= tol.mul_ref(&sum.abs()) {
+                break;
+            }
+        }
+        for _ in 0..halvings {
+            sum = sum.mul_ref(&sum);
+        }
+        Ok(Self {
+            val: sum.val.with_precision(self.prec_digits).value(),
+            prec_digits: self.prec_digits,
+        })
     }
 
     fn apply_ctx(res: dashu_float::FpResult<DBig>, prec_digits: usize) -> Self {
