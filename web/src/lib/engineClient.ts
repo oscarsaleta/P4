@@ -1,13 +1,22 @@
 import type {
+  IntegrationSettings,
   LimitCycleDto,
   OrbitDto,
   PolylineDto,
   Project,
+  SceneSnapshot,
   StudyResult,
   ViewSettings,
   WorkerRequest,
   WorkerResponse,
 } from './types';
+
+export class CancelledError extends Error {
+  constructor(message = 'Study cancelled.') {
+    super(message);
+    this.name = 'CancelledError';
+  }
+}
 
 interface Pending {
   resolve: (value: unknown) => void;
@@ -68,7 +77,7 @@ export class EngineClient {
   cancel(): void {
     this.worker.terminate();
     for (const [, entry] of this.pending) {
-      entry.reject(new Error('Study cancelled.'));
+      entry.reject(new CancelledError());
     }
     this.pending.clear();
     this.worker = this.spawn();
@@ -146,6 +155,42 @@ export class EngineClient {
 
   projectScene(view: ViewSettings): Promise<StudyResult> {
     return this.call({ op: 'project_scene', view });
+  }
+
+  projectFullScene(view: ViewSettings): Promise<SceneSnapshot> {
+    return this.call({ op: 'project_full_scene', view });
+  }
+
+  setIntegration(integration: IntegrationSettings): Promise<void> {
+    return this.call({ op: 'set_integration', integration });
+  }
+
+  undoOrbit(): Promise<void> {
+    return this.call({ op: 'undo_orbit' });
+  }
+
+  clearOrbits(): Promise<void> {
+    return this.call({ op: 'clear_orbits' });
+  }
+
+  clearSeparatrices(): Promise<void> {
+    return this.call({ op: 'clear_separatrices' });
+  }
+
+  clearArbitraryCurves(): Promise<void> {
+    return this.call({ op: 'clear_arbitrary_curves' });
+  }
+
+  clearIsoclines(): Promise<void> {
+    return this.call({ op: 'clear_isoclines' });
+  }
+
+  undoLimitCycle(): Promise<void> {
+    return this.call({ op: 'undo_limit_cycle' });
+  }
+
+  clearLimitCycles(): Promise<void> {
+    return this.call({ op: 'clear_limit_cycles' });
   }
 }
 

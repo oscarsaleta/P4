@@ -21,22 +21,24 @@
 
   let containerEl: HTMLDivElement | undefined = $state();
   let canvasEl: HTMLCanvasElement | undefined = $state();
-  let width = $state(600);
-  let heightPx = $state(480);
+  let width = $state(0);
+  let heightPx = $state(0);
   let cam: Camera | null = $state(null);
+  let userMoved = false;
   let dragging = $state(false);
   let moved = $state(false);
   let lastPos = $state<[number, number]>([0, 0]);
   let hoverCoords = $state<[number, number] | null>(null);
 
   const viewKey = $derived(
-    `${scene.view.kind}:${scene.view.x_min}:${scene.view.x_max}:${scene.view.y_min}:${scene.view.y_max}`,
+    `${scene.view.kind}:${scene.view.projection}:${scene.view.x_min}:${scene.view.x_max}:${scene.view.y_min}:${scene.view.y_max}`,
   );
   let lastViewKey = '';
 
   $effect(() => {
     if (viewKey !== lastViewKey && width > 0 && heightPx > 0) {
       lastViewKey = viewKey;
+      userMoved = false;
       cam = defaultCamera(width, heightPx, scene.view);
     }
   });
@@ -48,7 +50,8 @@
       if (!rect || rect.width < 10 || rect.height < 10) return;
       width = Math.round(rect.width);
       heightPx = Math.round(rect.height);
-      if (!cam) {
+      if (!cam || !userMoved) {
+        lastViewKey = viewKey;
         cam = defaultCamera(width, heightPx, scene.view);
       }
     });
@@ -68,6 +71,7 @@
   });
 
   export function resetView(): void {
+    userMoved = false;
     cam = defaultCamera(width, heightPx, scene.view);
   }
 
@@ -97,7 +101,10 @@
     if (!dragging) return;
     const dx = e.clientX - lastPos[0];
     const dy = e.clientY - lastPos[1];
-    if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
+    if (Math.abs(dx) + Math.abs(dy) > 2) {
+      moved = true;
+      userMoved = true;
+    }
     lastPos = [e.clientX, e.clientY];
     cam = {
       ...cam,
@@ -118,13 +125,18 @@
         heightPx,
         cam,
       );
-      onclickpoint({ u, v, r2: viewToR2(u, v, scene.view) });
+      onclickpoint({
+        u,
+        v,
+        r2: viewToR2(u, v, scene.view, scene.study?.p ?? 1, scene.study?.q ?? 1),
+      });
     }
   }
 
   function onWheel(e: WheelEvent): void {
     e.preventDefault();
     if (!canvasEl || !cam) return;
+    userMoved = true;
     const rect = canvasEl.getBoundingClientRect();
     const px = e.clientX - rect.left;
     const py = e.clientY - rect.top;

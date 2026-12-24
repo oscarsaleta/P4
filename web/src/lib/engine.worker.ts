@@ -43,16 +43,21 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         break;
       }
       case 'study': {
-        if (session) {
-          session.free();
-          session = null;
+        const nextSession = new Session(JSON.stringify(req.project));
+        try {
+          const resJson = nextSession.study((fraction: number, message: string) => {
+            reply({ type: 'progress', id: req.id, fraction, message });
+            return true;
+          });
+          if (session) {
+            session.free();
+          }
+          session = nextSession;
+          reply({ type: 'result', id: req.id, data: JSON.parse(resJson) });
+        } catch (err) {
+          nextSession.free();
+          throw err;
         }
-        session = new Session(JSON.stringify(req.project));
-        const resJson = session.study((fraction: number, message: string) => {
-          reply({ type: 'progress', id: req.id, fraction, message });
-          return true;
-        });
-        reply({ type: 'result', id: req.id, data: JSON.parse(resJson) });
         break;
       }
       case 'integrate_orbit': {
@@ -125,6 +130,53 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         if (!session) throw new Error('Run a study first.');
         const json = session.project_scene(JSON.stringify(req.view));
         reply({ type: 'result', id: req.id, data: JSON.parse(json) });
+        break;
+      }
+      case 'project_full_scene': {
+        if (!session) throw new Error('Run a study first.');
+        const json = session.project_full_scene(JSON.stringify(req.view));
+        reply({ type: 'result', id: req.id, data: JSON.parse(json) });
+        break;
+      }
+      case 'set_integration': {
+        if (!session) throw new Error('Run a study first.');
+        session.set_integration(JSON.stringify(req.integration));
+        reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
+      case 'undo_orbit': {
+        session?.undo_orbit();
+        reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
+      case 'clear_orbits': {
+        session?.clear_orbits();
+        reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
+      case 'clear_separatrices': {
+        session?.clear_separatrices();
+        reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
+      case 'clear_arbitrary_curves': {
+        session?.clear_arbitrary_curves();
+        reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
+      case 'clear_isoclines': {
+        session?.clear_isoclines();
+        reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
+      case 'undo_limit_cycle': {
+        session?.undo_limit_cycle();
+        reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
+      case 'clear_limit_cycles': {
+        session?.clear_limit_cycles();
+        reply({ type: 'result', id: req.id, data: null });
         break;
       }
     }

@@ -61,28 +61,63 @@ export function screenToWorld(
 }
 
 /**
- * Inverse map from Poincaré disc view coordinate `(u, v)` to Cartesian `(x, y)`
- * matching `crates/p4-ode/src/charts.rs` for interactive clicking.
+ * Inverse map from view coordinate `(u, v)` to Cartesian `(x, y)`
+ * matching `crates/p4-ode/src/charts.rs` for interactive clicking across
+ * Poincaré discs, Poincaré–Lyapunov `(p, q)` annuli, Planar views, and `U1/V1/U2/V2` charts.
  */
-export function viewToR2(u: number, v: number, view: ViewSettings): [number, number] | null {
+export function viewToR2(
+  u: number,
+  v: number,
+  view: ViewSettings,
+  p = 1,
+  q = 1,
+): [number, number] | null {
   if (!Number.isFinite(u) || !Number.isFinite(v)) return null;
   if (view.kind === 'plane') return [u, v];
+  const isPl = p !== 1 || q !== 1;
   if (view.kind === 'disc') {
+    if (isPl) {
+      const rView = Math.hypot(u, v);
+      if (rView >= 1 - 1e-6) return null;
+      const inner = 0.25;
+      if (rView <= inner) {
+        return [u / inner, v / inner];
+      }
+      const r = (1 - rView) / (1 - inner);
+      if (r <= 1e-12) return null;
+      const theta = Math.atan2(v, u);
+      return [Math.cos(theta) / r ** p, Math.sin(theta) / r ** q];
+    }
+    if (!Number.isFinite(view.projection) || view.projection > 0) return null;
     const r2 = u * u + v * v;
     if (r2 >= 1 - 1e-6) return null;
     if (view.projection === 0) {
       const z = Math.sqrt(Math.max(1e-12, 1 - r2));
       return [u / z, v / z];
     }
-    const p = view.projection;
-    const p2 = p * p;
+    const proj = view.projection;
+    const p2 = proj * proj;
     const disc = Math.sqrt(Math.max(0, p2 * (1 - r2) + r2));
     const k = (disc - r2) / (p2 + r2);
-    const z = -k * p;
+    const z = -k * proj;
     if (Math.abs(z) < 1e-12) return null;
     return [((1 + k) * u) / z, ((1 + k) * v) / z];
   }
-  return [u, v];
+  // Directional infinity charts: u1, v1, u2, v2 (v = z2, u = z1)
+  if (Math.abs(v) < 1e-9 || (isPl && v <= 0)) return null;
+  const vp = v ** p;
+  const vq = v ** q;
+  if (Math.abs(vp) < 1e-30 || Math.abs(vq) < 1e-30) return null;
+  switch (view.kind) {
+    case 'u1':
+      return [1 / vp, u / vq];
+    case 'v1':
+      return [-1 / vp, u / vq];
+    case 'u2':
+      return [u / vp, 1 / vq];
+    case 'v2':
+      return [u / vp, -1 / vq];
+  }
 }
 
 export function singularityShape(kind: SingularityDto['kind']): 'square' | 'diamond' | 'triangle' | 'cross' {

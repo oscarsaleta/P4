@@ -33,6 +33,25 @@ describe('renderer geometry', () => {
     expect(ortho).not.toBeNull();
     expect(ortho![0]).toBeCloseTo(0.6 / Math.sqrt(1 - 0.36), 10);
     expect(viewToR2(1.0, 0, view)).toBeNull();
+    // Positive projection pole must be rejected
+    expect(viewToR2(0.2, 0.2, { ...view, projection: 0.5 })).toBeNull();
+
+    // Poincaré-Lyapunov (p=2, q=1) inner disk & outer annulus inverse
+    const plInner = viewToR2(0.2, 0, view, 2, 1);
+    expect(plInner).not.toBeNull();
+    expect(plInner![0]).toBeCloseTo(0.8, 10);
+    expect(plInner![1]).toBeCloseTo(0, 10);
+    const plOuter = viewToR2(0.625, 0, view, 2, 1);
+    expect(plOuter).not.toBeNull();
+    expect(plOuter![0]).toBeCloseTo(4.0, 10);
+    expect(plOuter![1]).toBeCloseTo(0, 10);
+
+    // Directional infinity chart inverses (u1, v1, u2, v2)
+    expect(viewToR2(0.5, 0.2, { ...view, kind: 'u1' })).toEqual([5, 2.5]);
+    expect(viewToR2(0.5, 0.2, { ...view, kind: 'v1' })).toEqual([-5, 2.5]);
+    expect(viewToR2(0.5, 0.2, { ...view, kind: 'u2' })).toEqual([2.5, 5]);
+    expect(viewToR2(0.5, 0.2, { ...view, kind: 'v2' })).toEqual([2.5, -5]);
+    expect(viewToR2(0.5, 0, { ...view, kind: 'u1' })).toBeNull();
   });
 
   it('maps singularity kinds to legacy shapes and colors', () => {

@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import Legend from './components/Legend.svelte';
   import PlotCanvas from './components/PlotCanvas.svelte';
-  import { EngineClient } from './lib/engineClient';
+  import { CancelledError, EngineClient } from './lib/engineClient';
   import {
     defaultProject,
     type LimitCycleDto,
@@ -96,8 +96,12 @@
       progress = 1;
       statusMsg = `Done — ${res.singularities.length} singularities`;
     } catch (err) {
-      errorMsg = err instanceof Error ? err.message : String(err);
-      statusMsg = 'Error';
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
     } finally {
       busy = false;
     }
@@ -106,10 +110,17 @@
   function cancelStudy(): void {
     engine.cancel();
     busy = false;
+    studyResult = null;
+    orbits = [];
+    separatrices = [];
+    arbitraryCurves = [];
+    isoclines = [];
+    limitCycles = [];
     statusMsg = 'Cancelled';
   }
 
   async function loadExample(idx: number): Promise<void> {
+    if (busy) return;
     const ex = examples[idx];
     if (!ex) return;
     project = structuredClone($state.snapshot(ex)) as Project;
@@ -161,6 +172,7 @@
   }
 
   async function handleFileImport(e: Event): Promise<void> {
+    if (busy) return;
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
@@ -181,10 +193,19 @@
   }
 
   async function handleViewChange(): Promise<void> {
+    if (!Number.isFinite(project.view.projection) || project.view.projection > 0) {
+      project.view.projection = 0;
+    }
     if (!studyResult || busy) return;
     try {
       const v = $state.snapshot(project.view);
-      studyResult = await engine.projectScene(v);
+      const snap = await engine.projectFullScene(v);
+      studyResult = snap.study;
+      orbits = snap.orbits;
+      separatrices = snap.separatrices;
+      limitCycles = snap.limit_cycles;
+      arbitraryCurves = snap.arbitrary_curves;
+      isoclines = snap.isoclines;
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
     }
@@ -236,6 +257,7 @@
         <select
           aria-label="Load example"
           class="example-select"
+          disabled={busy}
           onchange={(e) => {
             const idx = Number((e.currentTarget as HTMLSelectElement).value);
             if (!Number.isNaN(idx) && idx >= 0) loadExample(idx);
@@ -250,7 +272,7 @@
       {/if}
 
       <button type="button" onclick={saveJson}>Save JSON</button>
-      <button type="button" onclick={() => fileInputEl?.click()}>Import JSON / .inp</button>
+      <button type="button" disabled={busy} onclick={() => fileInputEl?.click()}>Import JSON / .inp</button>
       <input
         bind:this={fileInputEl}
         type="file"
@@ -405,7 +427,7 @@
             </label>
             <label class="span-2">
               Projection z-pole
-              <input type="number" step="0.1" bind:value={project.view.projection} onchange={handleViewChange} />
+              <input type="number" max="0" step="0.1" bind:value={project.view.projection} onchange={handleViewChange} />
             </label>
             <label>x min<input type="number" step="0.5" bind:value={project.view.x_min} onchange={handleViewChange} /></label>
             <label>x max<input type="number" step="0.5" bind:value={project.view.x_max} onchange={handleViewChange} /></label>

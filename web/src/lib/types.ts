@@ -122,6 +122,7 @@ export interface SingularityDto {
   pb_index: number | null;
   stype1: number | null;
   is_infinite: boolean;
+  is_virtual?: boolean;
 }
 
 export interface PolylineDto {
@@ -162,6 +163,15 @@ export interface StudyResult {
   sing_inf: boolean;
   p: number;
   q: number;
+}
+
+export interface SceneSnapshot {
+  study: StudyResult;
+  orbits: OrbitDto[];
+  separatrices: OrbitDto[];
+  limit_cycles: LimitCycleDto[];
+  arbitrary_curves: PolylineDto[];
+  isoclines: PolylineDto[];
 }
 
 export function defaultPalette(): ColorPalette {
@@ -272,7 +282,16 @@ export type WorkerRequest =
       view?: ViewSettings;
     }
   | { id: number; op: 'find_nearest_singularity'; u: number; v: number; view?: ViewSettings }
-  | { id: number; op: 'project_scene'; view: ViewSettings };
+  | { id: number; op: 'project_scene'; view: ViewSettings }
+  | { id: number; op: 'project_full_scene'; view: ViewSettings }
+  | { id: number; op: 'set_integration'; integration: IntegrationSettings }
+  | { id: number; op: 'undo_orbit' }
+  | { id: number; op: 'clear_orbits' }
+  | { id: number; op: 'clear_separatrices' }
+  | { id: number; op: 'clear_arbitrary_curves' }
+  | { id: number; op: 'clear_isoclines' }
+  | { id: number; op: 'undo_limit_cycle' }
+  | { id: number; op: 'clear_limit_cycles' };
 
 export type WorkerResponse =
   | { type: 'progress'; id: number; fraction: number; message: string }
