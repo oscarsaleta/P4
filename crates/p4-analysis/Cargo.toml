@@ -16,3 +16,4 @@ thiserror.workspace = true
 
 [dev-dependencies]
 dashu-ratio.workspace = true
+proptest.workspace = true

@@ -16,3 +16,6 @@ dashu-float.workspace = true
 dashu-int.workspace = true
 dashu-ratio.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
