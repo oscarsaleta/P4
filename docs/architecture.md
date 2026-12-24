@@ -1,6 +1,8 @@
-# P4 Architecture Overview
+# P4 Architecture Overview *(Archived — Legacy C++/Qt5 + Maple)*
 
-> **Read this when:** working on application startup, global state, dialogs/windows, `P4InputVF`/`P4ParentStudy`/`P4VFStudy`, `P4Sphere` rendering, printing/export, `QSettings`, or filesystem path resolution.
+> **Historical note:** The legacy C++/Qt5 + Maple sources described below were removed after P4 was rewritten in pure Rust + Svelte 5/WebAssembly (`crates/*`, `web/`). This file is retained as historical context.
+
+> **Read this when:** working on historical context from the pre-9.0 desktop application.
 
 ---
 

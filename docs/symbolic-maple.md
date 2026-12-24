@@ -1,6 +1,8 @@
-# Symbolic / Maple Subsystem (`src-mpl/`)
+# Symbolic / Maple Subsystem (`src-mpl/`) *(Archived)*
 
-> **Read this when:** modifying any `.tex`/`.mpl` Maple file, running `mplstrip` or `MakeTexMaple`, debugging Maple execution errors, or planning the Maple-free Rust replacement.
+> **Historical note:** `src-mpl/` and all Maple dependencies were removed and replaced by pure-Rust crates (`p4-poly`, `p4-roots`, `p4-analysis`, `p4-curves`). Retained for mathematical reference only.
+
+> **Read this when:** checking legacy Maple algorithms or bug history.
 
 ---
 

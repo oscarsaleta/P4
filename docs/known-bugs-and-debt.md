@@ -1,6 +1,8 @@
-# Known Bugs, Issues & Technical Debt Audit
+# Known Bugs, Issues & Technical Debt Audit *(Historical Legacy Audit)*
 
-> **Read this when:** fixing bugs, triaging open GitHub issues, auditing mathematical correctness, or deciding what must be fixed before/during a rewrite.
+> **Historical note:** All legacy C++/Qt5/Maple modules audited below were removed after their fixes were carried forward into the pure-Rust crates (`crates/*`) and Svelte 5 web app (`web/`).
+
+> **Read this when:** reviewing which legacy bugs were fixed in the pure-Rust rewrite.
 
 All bugs below were verified directly against `main` (`054303b8`, v8.0.1-beta).
 
