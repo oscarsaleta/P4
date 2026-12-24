@@ -72,6 +72,18 @@ pub fn integrate_orbit_json(
     serde_json::to_string(&dto).map_err(|e| e.to_string())
 }
 
+pub fn continue_last_orbit_json(
+    session: &mut Session,
+    dir: Option<i8>,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dto = session
+        .continue_last_orbit(dir, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dto).map_err(|e| e.to_string())
+}
+
 pub fn plot_all_separatrices_json(
     session: &mut Session,
     view_json: Option<&str>,

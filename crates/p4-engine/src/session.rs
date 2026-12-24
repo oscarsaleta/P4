@@ -312,6 +312,41 @@ impl Session {
                 "integration parameters must be finite".into(),
             ));
         }
+        if settings.h_min <= 0.0 {
+            return Err(EngineError::InvalidProject(
+                "h_min must be strictly positive".into(),
+            ));
+        }
+        if settings.h_max <= 0.0 {
+            return Err(EngineError::InvalidProject(
+                "h_max must be strictly positive".into(),
+            ));
+        }
+        if settings.h_min > settings.h_max {
+            return Err(EngineError::InvalidProject(
+                "h_min must be less than or equal to h_max".into(),
+            ));
+        }
+        if settings.step_size <= 0.0 {
+            return Err(EngineError::InvalidProject(
+                "step_size must be strictly positive".into(),
+            ));
+        }
+        if settings.tolerance <= 0.0 {
+            return Err(EngineError::InvalidProject(
+                "tolerance must be strictly positive".into(),
+            ));
+        }
+        if settings.branch_h_min <= 0.0 {
+            return Err(EngineError::InvalidProject(
+                "branch_h_min must be strictly positive".into(),
+            ));
+        }
+        if settings.max_points == 0 {
+            return Err(EngineError::InvalidProject(
+                "max_points must be at least 1".into(),
+            ));
+        }
         self.project.integration = settings;
         Ok(())
     }
@@ -328,8 +363,16 @@ impl Session {
         self.separatrices.clear();
     }
 
+    pub fn undo_arbitrary_curve(&mut self) {
+        self.arbitrary_curves.pop();
+    }
+
     pub fn clear_arbitrary_curves(&mut self) {
         self.arbitrary_curves.clear();
+    }
+
+    pub fn undo_isocline(&mut self) {
+        self.isoclines.pop();
     }
 
     pub fn clear_isoclines(&mut self) {
@@ -617,6 +660,41 @@ impl Session {
         let dto = OrbitDto::from_orbit(&orbit, comp, vm, None, None);
         self.orbits.push(orbit);
         Ok(dto)
+    }
+
+    /// Continue integrating the most recent orbit from its terminal point.
+    ///
+    /// If `dir` is `None`, continues in the same time direction as the last point.
+    /// If the last orbit already stopped for a terminal condition (other than
+    /// `MaxPoints`) in the requested direction, returns it unchanged without
+    /// appending duplicate points or crossings.
+    pub fn continue_last_orbit(
+        &mut self,
+        dir: Option<i8>,
+        view: Option<ViewSettings>,
+    ) -> Result<OrbitDto, EngineError> {
+        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
+        let params = to_int_params(&self.project);
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        let last = self
+            .orbits
+            .last_mut()
+            .ok_or_else(|| EngineError::InvalidProject("no orbit to continue".into()))?;
+        let last_pt = *last
+            .points
+            .last()
+            .ok_or_else(|| EngineError::InvalidProject("last orbit has no points".into()))?;
+        let continue_dir = dir.unwrap_or(last_pt.dir);
+        if last.stop_reason != p4_ode::StopReason::MaxPoints && continue_dir == last_pt.dir {
+            return Ok(OrbitDto::from_orbit(last, comp, vm, None, None));
+        }
+        let ext = integrate_orbit(sys, last_pt.point, continue_dir, &params)?;
+        last.points.extend(ext.points.into_iter().skip(1));
+        last.crossings.extend(ext.crossings);
+        last.stop_reason = ext.stop_reason;
+        Ok(OrbitDto::from_orbit(last, comp, vm, None, None))
     }
 
     /// Integrate all separatrices of all non-virtual studied singularities.

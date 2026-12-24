@@ -104,12 +104,34 @@ fn session_full_json_workflow() {
     assert!(!full.isoclines.is_empty());
 
     // Undo / clear overlays
+    let cont_raw = shim::continue_last_orbit_json(&mut session, None, Some(&plane_view))
+        .expect("continue_last_orbit");
+    let cont: OrbitDto = serde_json::from_str(&cont_raw).unwrap();
+    assert!(!cont.segments.is_empty());
+
+    session.undo_arbitrary_curve();
+    session.undo_isocline();
+    let after_undo_curves: SceneSnapshot =
+        serde_json::from_str(&shim::project_full_scene_json(&session, &plane_view).unwrap())
+            .unwrap();
+    assert!(after_undo_curves.arbitrary_curves.is_empty());
+    assert!(after_undo_curves.isoclines.is_empty());
+
     session.undo_orbit();
     session.clear_orbits();
     let after_clear: SceneSnapshot =
         serde_json::from_str(&shim::project_full_scene_json(&session, &plane_view).unwrap())
             .unwrap();
     assert!(after_clear.orbits.is_empty());
+
+    // Invalid integration settings return Err
+    let bad_int = serde_json::to_string(&IntegrationSettings {
+        h_min: 0.5,
+        h_max: 0.1,
+        ..IntegrationSettings::default()
+    })
+    .unwrap();
+    assert!(shim::set_integration_json(&mut session, &bad_int).is_err());
 
     // Invalid JSON returns Err
     assert!(shim::parse_project_json("{").is_err());

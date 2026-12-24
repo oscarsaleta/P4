@@ -115,6 +115,10 @@ export class EngineClient {
     return this.call({ op: 'integrate_orbit', x, y, dir, view });
   }
 
+  continueLastOrbit(dir?: number, view?: ViewSettings): Promise<OrbitDto> {
+    return this.call({ op: 'continue_last_orbit', dir, view });
+  }
+
   plotAllSeparatrices(view?: ViewSettings): Promise<OrbitDto[]> {
     return this.call({ op: 'plot_all_separatrices', view });
   }
@@ -177,8 +181,16 @@ export class EngineClient {
     return this.call({ op: 'clear_separatrices' });
   }
 
+  undoArbitraryCurve(): Promise<void> {
+    return this.call({ op: 'undo_arbitrary_curve' });
+  }
+
   clearArbitraryCurves(): Promise<void> {
     return this.call({ op: 'clear_arbitrary_curves' });
+  }
+
+  undoIsocline(): Promise<void> {
+    return this.call({ op: 'undo_isocline' });
   }
 
   clearIsoclines(): Promise<void> {

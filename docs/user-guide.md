@@ -39,9 +39,9 @@ Use the **Singularities**, **Finite Log**, and **Infinite Log** tabs below the p
 
 Select a click mode above the canvas or use the **Tools** tab:
 
-- **Orbits**: click the canvas (in Orbit `+`, `-`, or `±` mode) or enter `(x, y)` manually to integrate trajectories with adaptive RK7(8).
+- **Orbits**: click the canvas (in Orbit `+`, `-`, or `±` mode) or enter `(x, y)` manually to integrate trajectories with adaptive RK7(8). Use **Continue** to extend the most recent orbit from its terminal point, or **Undo**/**Clear** to remove orbits.
 - **Separatrices**: click **Plot All Separatrices** or pick a singularity directly on the canvas to trace its stable/unstable manifolds.
-- **Arbitrary Curves & Isoclines**: plot implicit curves `g(x, y) = 0` or isoclines `Q - k·P = 0` (leave slope empty for vertical nullcline `P = 0`).
+- **Arbitrary Curves & Isoclines**: plot implicit curves `g(x, y) = 0` or isoclines `Q - k·P = 0` (leave slope empty for vertical nullcline `P = 0`). Use **Undo** to remove the last plotted curve or isocline without clearing the rest.
 - **Limit Cycles**: click two endpoints on the canvas (or enter `[x0, y0]–[x1, y1]`) defining a transverse Poincaré section and search for limit cycles with Brent's method and Floquet multiplier stability classification.
 - **Zoom Views**: click **+ Zoom View** to open secondary synchronized viewports (`Plane`, `Disc`, `U1`, `U2`, `V1`, `V2`).
 - **Pan & Zoom**: drag to pan, scroll wheel to zoom, and click **Reset view** to recenter.
