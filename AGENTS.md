@@ -16,6 +16,7 @@ P4 (**v8.0.1-beta**, LGPLv3+) is a legacy (1996–2018) hybrid **C++/Qt5 + Maple
 | `crates/p4-curves/` | Pure-Rust adaptive quadtree + Marching Squares + Newton implicit curve tracer | `#![forbid(unsafe_code)]`; replaces `p4gcf.m` & `plots[implicitplot]` |
 | `crates/p4-ode/` | Pure-Rust typed compactification charts, RK7(8) integrator, orbits, separatrices, Brent/Floquet limit cycles, and Filippov crossings | `#![forbid(unsafe_code)]`; replaces `math_*.cpp` |
 | `crates/p4-engine/` | WASM-safe JSON project model, legacy P4/P5 `.inp` importer, example library, and interactive `Session` | `#![forbid(unsafe_code)]`; zero filesystem/thread deps |
+| `crates/p4-wasm/` | Thin `wasm-bindgen` bindings over `p4-engine` JSON API for browser Web Workers | Zero hand-written `unsafe` (`#[wasm_bindgen]` macro emits glue) |
 | `crates/p4-tools/` | Drop-in Rust CLIs (`p4`, `lyapunov`, `lyapunov_mpf`, `separatrice`) | Pure Rust (`dashu`), zero `sumtables/` |
 | `src-gui/p4/` | Main Qt5 GUI, rendering, export, and C++ numerical/chart core | **Canonical** source built by `P4.pro` |
 | `src-gui/lyapunov/` | Double-precision weak-focus Lyapunov constant CLI | **Canonical**; reads `sumtables/` |
