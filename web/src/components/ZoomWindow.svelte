@@ -3,10 +3,7 @@
   import type { EngineClient } from '../lib/engineClient';
   import type {
     ColorPalette,
-    LimitCycleDto,
-    OrbitDto,
-    PolylineDto,
-    StudyResult,
+    SceneSnapshot,
     ViewKind,
     ViewSettings,
   } from '../lib/types';
@@ -17,42 +14,50 @@
     view: ViewSettings;
     palette: ColorPalette;
     studyKey: number;
+    overlayKey: number;
     onclose: (id: number) => void;
     onupdateview: (id: number, view: ViewSettings) => void;
   }
 
-  let { id, engine, view, palette, studyKey, onclose, onupdateview }: Props = $props();
+  let { id, engine, view, palette, studyKey, overlayKey, onclose, onupdateview }: Props = $props();
 
-  let localStudy = $state<StudyResult | null>(null);
-  let emptyOrbits: OrbitDto[] = [];
-  let emptyCurves: PolylineDto[] = [];
-  let emptyCycles: LimitCycleDto[] = [];
+  let localScene = $state<SceneSnapshot | null>(null);
   let err = $state<string | null>(null);
+  let reqSeq = 0;
 
-  async function refresh(nextView?: ViewSettings): Promise<void> {
-    if (nextView) onupdateview(id, nextView);
-    if (studyKey === 0) return;
+  async function refresh(v: ViewSettings): Promise<void> {
+    if (studyKey === 0) {
+      localScene = null;
+      return;
+    }
+    const seq = ++reqSeq;
     err = null;
     try {
-      const v = $state.snapshot(nextView ?? view) as ViewSettings;
-      localStudy = await engine.projectScene(v);
+      const snap = await engine.projectFullScene(v);
+      if (seq === reqSeq) {
+        localScene = snap;
+      }
     } catch (e) {
-      err = e instanceof Error ? e.message : String(e);
+      if (seq === reqSeq) {
+        err = e instanceof Error ? e.message : String(e);
+      }
     }
   }
 
   $effect(() => {
     void studyKey;
-    void refresh();
+    void overlayKey;
+    const v = $state.snapshot(view) as ViewSettings;
+    void refresh(v);
   });
 
   const scene = $derived({
-    study: localStudy,
-    orbits: emptyOrbits,
-    separatrices: emptyOrbits,
-    arbitraryCurves: emptyCurves,
-    isoclines: emptyCurves,
-    limitCycles: emptyCycles,
+    study: localScene?.study ?? null,
+    orbits: localScene?.orbits ?? [],
+    separatrices: localScene?.separatrices ?? [],
+    arbitraryCurves: localScene?.arbitrary_curves ?? [],
+    isoclines: localScene?.isoclines ?? [],
+    limitCycles: localScene?.limit_cycles ?? [],
     view,
     palette,
   });
@@ -75,7 +80,7 @@
         aria-label="Zoom view kind"
         value={view.kind}
         onchange={(e) =>
-          refresh({ ...view, kind: (e.currentTarget as HTMLSelectElement).value as ViewKind })}
+          onupdateview(id, { ...view, kind: (e.currentTarget as HTMLSelectElement).value as ViewKind })}
       >
         {#each kinds as k}
           <option value={k.value}>{k.label}</option>
@@ -87,28 +92,28 @@
           step="0.5"
           aria-label="x min"
           value={view.x_min}
-          onchange={(e) => refresh({ ...view, x_min: Number((e.currentTarget as HTMLInputElement).value) })}
+          onchange={(e) => onupdateview(id, { ...view, x_min: Number((e.currentTarget as HTMLInputElement).value) })}
         />
         <input
           type="number"
           step="0.5"
           aria-label="x max"
           value={view.x_max}
-          onchange={(e) => refresh({ ...view, x_max: Number((e.currentTarget as HTMLInputElement).value) })}
+          onchange={(e) => onupdateview(id, { ...view, x_max: Number((e.currentTarget as HTMLInputElement).value) })}
         />
         <input
           type="number"
           step="0.5"
           aria-label="y min"
           value={view.y_min}
-          onchange={(e) => refresh({ ...view, y_min: Number((e.currentTarget as HTMLInputElement).value) })}
+          onchange={(e) => onupdateview(id, { ...view, y_min: Number((e.currentTarget as HTMLInputElement).value) })}
         />
         <input
           type="number"
           step="0.5"
           aria-label="y max"
           value={view.y_max}
-          onchange={(e) => refresh({ ...view, y_max: Number((e.currentTarget as HTMLInputElement).value) })}
+          onchange={(e) => onupdateview(id, { ...view, y_max: Number((e.currentTarget as HTMLInputElement).value) })}
         />
       {/if}
       <button type="button" class="small danger" onclick={() => onclose(id)}>×</button>
