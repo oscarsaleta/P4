@@ -17,6 +17,7 @@ P4 (**v8.0.1**, LGPLv3+) is a **Maple-free, Qt-free pure-Rust** engine (`dashu`,
 | `crates/p4-wasm/` | Thin `wasm-bindgen` bindings over `p4-engine` JSON API for browser Web Workers | Zero hand-written `unsafe` (`#[wasm_bindgen]` macro emits glue) |
 | `crates/p4-tools/` | Native Rust CLIs (`p4`, `lyapunov`, `lyapunov_mpf`, `separatrice`) | Pure Rust (`dashu`), zero `sumtables/` |
 | `web/` | Static Svelte 5 + TypeScript + Vite web app (Web Worker, HiDPI Canvas 2D, SVG/PNG export) | Vitest + `svelte-check`; deploys via `.github/workflows/pages.yml` |
+| `justfile` | Optional development task runner (`setup`, `run`, `build`, `test`, `lint`, `clean`) | Requires optional [`just`](https://github.com/casey/just); raw `cargo`/`wasm-pack`/`npm` commands also work |
 | `docs/` | User guide, math theory, engineering standards, and archived historical legacy docs | See routing table below |
 
 ---
@@ -42,4 +43,4 @@ Read **only** the docs relevant to your task before editing code:
 - **Keep WASM boundary clean:** Keep `p4-engine` free of filesystem, thread, and clock dependencies so `p4-wasm` compiles cleanly to `wasm32-unknown-unknown`. In Svelte 5, always unwrap `$state` proxies with `$state.snapshot(...)` before `structuredClone` or `postMessage`.
 - **Safety & hygiene:** Maintain `#![forbid(unsafe_code)]` in all pure Rust crates (only `p4-wasm` is exempt because `#[wasm_bindgen]` emits `unsafe` glue). Zero global mutable state.
 - **Verify both sides of IPC/DTOs:** Changes to `p4-engine` JSON schemas must update `web/src/lib/types.ts` and `web/src/lib/engine.worker.ts` in lockstep.
-- **Keep PRs focused:** Use Angular commit messages (`<type>(<scope>): <summary>`), verify with `cargo fmt`/`clippy`/`test` and `npm --prefix web run check`/`test`/`build`, and update relevant `docs/*.md` when contracts change.
+- **Keep PRs focused:** Use Angular commit messages (`<type>(<scope>): <summary>`), verify with `cargo fmt`/`clippy`/`test` and `npm --prefix web run check`/`test`/`build` (or `just ci` if the optional `just` CLI is installed), and update relevant `docs/*.md` when contracts change.
