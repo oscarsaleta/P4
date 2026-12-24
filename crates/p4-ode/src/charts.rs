@@ -84,7 +84,7 @@ pub fn psphere_to_ucircle(p: [f64; 3], projection: f64) -> [f64; 2] {
 
 pub fn ucircle_to_psphere(u: f64, v: f64, projection: f64) -> Option<[f64; 3]> {
     let r2 = u * u + v * v;
-    if r2 > 1.0 + 1e-12 {
+    if !r2.is_finite() || r2 > 1.0 + 1e-12 {
         return None;
     }
     let r2 = r2.min(1.0);
@@ -247,7 +247,7 @@ pub fn plsphere_to_annulus(pt: SpherePoint) -> [f64; 2] {
 /// Inverse of [`plsphere_to_annulus`].
 pub fn annulus_to_plsphere(u: f64, v: f64) -> Option<SpherePoint> {
     let view_r = u.hypot(v);
-    if view_r > 1.0 + 1e-12 {
+    if !view_r.is_finite() || view_r > 1.0 + 1e-12 {
         return None;
     }
     if view_r <= PL_ANNULUS_RADIUS {
@@ -287,28 +287,63 @@ pub fn project_to_view(
             SpherePoint::Poincare(xyz) => psphere_to_chart(xyz, c),
             _ => None,
         },
-        (Compactification::PoincareLyapunov { p, q }, ViewMode::Chart(c)) => {
-            let [x, y] = plsphere_to_r2(pt, p, q)?;
-            match c {
-                ChartKind::R2 => Some([x, y]),
-                ChartKind::U1 => (x > 1e-15).then(|| {
-                    let z2 = (1.0 / x).powf(1.0 / (p as f64));
-                    [y * z2.powi(q as i32), z2]
-                }),
-                ChartKind::V1 => (x < -1e-15).then(|| {
-                    let z2 = (-1.0 / x).powf(1.0 / (p as f64));
-                    [y * z2.powi(q as i32), z2]
-                }),
-                ChartKind::U2 => (y > 1e-15).then(|| {
-                    let z2 = (1.0 / y).powf(1.0 / (q as f64));
-                    [x * z2.powi(p as i32), z2]
-                }),
-                ChartKind::V2 => (y < -1e-15).then(|| {
-                    let z2 = (-1.0 / y).powf(1.0 / (q as f64));
-                    [x * z2.powi(p as i32), z2]
-                }),
+        (Compactification::PoincareLyapunov { p, q }, ViewMode::Chart(c)) => match pt {
+            SpherePoint::PlCylinder { r, theta } => {
+                if c == ChartKind::R2 {
+                    return plsphere_to_r2(pt, p, q);
+                }
+                let (si, co) = theta.sin_cos();
+                let pf = p as f64;
+                let qf = q as f64;
+                match c {
+                    ChartKind::R2 => unreachable!(),
+                    ChartKind::U1 => (co > 1e-15).then(|| {
+                        let z2 = r / co.powf(1.0 / pf);
+                        let z1 = si / co.powf(qf / pf);
+                        [z1, z2]
+                    }),
+                    ChartKind::V1 => (co < -1e-15).then(|| {
+                        let ac = -co;
+                        let z2 = r / ac.powf(1.0 / pf);
+                        let z1 = si / ac.powf(qf / pf);
+                        [z1, z2]
+                    }),
+                    ChartKind::U2 => (si > 1e-15).then(|| {
+                        let z2 = r / si.powf(1.0 / qf);
+                        let z1 = co / si.powf(pf / qf);
+                        [z1, z2]
+                    }),
+                    ChartKind::V2 => (si < -1e-15).then(|| {
+                        let as_ = -si;
+                        let z2 = r / as_.powf(1.0 / qf);
+                        let z1 = co / as_.powf(pf / qf);
+                        [z1, z2]
+                    }),
+                }
             }
-        }
+            _ => {
+                let [x, y] = plsphere_to_r2(pt, p, q)?;
+                match c {
+                    ChartKind::R2 => Some([x, y]),
+                    ChartKind::U1 => (x > 1e-15).then(|| {
+                        let z2 = (1.0 / x).powf(1.0 / (p as f64));
+                        [y * z2.powi(q as i32), z2]
+                    }),
+                    ChartKind::V1 => (x < -1e-15).then(|| {
+                        let z2 = (-1.0 / x).powf(1.0 / (p as f64));
+                        [y * z2.powi(q as i32), z2]
+                    }),
+                    ChartKind::U2 => (y > 1e-15).then(|| {
+                        let z2 = (1.0 / y).powf(1.0 / (q as f64));
+                        [x * z2.powi(p as i32), z2]
+                    }),
+                    ChartKind::V2 => (y < -1e-15).then(|| {
+                        let z2 = (-1.0 / y).powf(1.0 / (q as f64));
+                        [x * z2.powi(p as i32), z2]
+                    }),
+                }
+            }
+        },
     }
 }
 
@@ -352,29 +387,37 @@ pub fn chart_to_sphere(
             if chart == ChartKind::R2 {
                 return Ok(r2_to_plsphere(z1, z2, p, q));
             }
-            if z2.abs() < 1e-15 {
-                let (co, si) = match chart {
-                    ChartKind::U1 => (1.0, z1),
-                    ChartKind::V1 => (-1.0, z1),
-                    ChartKind::U2 => (z1, 1.0),
-                    ChartKind::V2 => (z1, -1.0),
-                    ChartKind::R2 => (1.0, 0.0),
-                };
-                return Ok(SpherePoint::PlCylinder {
-                    r: 0.0,
-                    theta: si.atan2(co),
-                });
-            }
-            let z2p = z2.powi(p as i32);
-            let z2q = z2.powi(q as i32);
-            let (x, y) = match chart {
-                ChartKind::U1 => (1.0 / z2p, z1 / z2q),
-                ChartKind::V1 => (-1.0 / z2p, z1 / z2q),
-                ChartKind::U2 => (z1 / z2p, 1.0 / z2q),
-                ChartKind::V2 => (z1 / z2p, -1.0 / z2q),
-                ChartKind::R2 => (z1, z2),
+            let (u, co, si) = match chart {
+                ChartKind::U1 => {
+                    let u = solve_pl_radius(1.0, z1, p, q);
+                    (u, u.powi(p as i32), z1 * u.powi(q as i32))
+                }
+                ChartKind::V1 => {
+                    let u = solve_pl_radius(1.0, z1, p, q);
+                    (u, -u.powi(p as i32), z1 * u.powi(q as i32))
+                }
+                ChartKind::U2 => {
+                    let u = solve_pl_radius(z1, 1.0, p, q);
+                    (u, z1 * u.powi(p as i32), u.powi(q as i32))
+                }
+                ChartKind::V2 => {
+                    let u = solve_pl_radius(z1, 1.0, p, q);
+                    (u, z1 * u.powi(p as i32), -u.powi(q as i32))
+                }
+                ChartKind::R2 => unreachable!(),
             };
-            Ok(r2_to_plsphere(x, y, p, q))
+            let theta = si.atan2(co);
+            let r = z2.abs() * u;
+            if z2.abs() < 1e-15 || r < 1e-15 {
+                return Ok(SpherePoint::PlCylinder { r: 0.0, theta });
+            }
+            if r < 1.0 {
+                return Ok(SpherePoint::PlCylinder { r, theta });
+            }
+            Ok(SpherePoint::PlFinite([
+                co / r.powi(p as i32),
+                si / r.powi(q as i32),
+            ]))
         }
     }
 }

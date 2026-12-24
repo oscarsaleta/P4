@@ -184,6 +184,14 @@ impl PiecewiseSystem {
                 if replace {
                     earliest = Some((alpha, idx, pt, v0, v1));
                 }
+            } else if v1.abs() <= tol && v0.abs() > tol {
+                let replace = match earliest {
+                    None => true,
+                    Some((best_a, _, _, _, _)) => 1.0 < best_a,
+                };
+                if replace {
+                    earliest = Some((1.0, idx, p1, v0, v1));
+                }
             }
         }
         let Some((alpha, curve_index, pt, v0, _)) = earliest else {
