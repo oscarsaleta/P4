@@ -12,3 +12,5 @@ workspace = true
 
 [dependencies]
 p4-analysis.workspace = true
+p4-engine.workspace = true
+serde_json.workspace = true
