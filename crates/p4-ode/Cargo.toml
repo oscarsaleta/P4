@@ -1,0 +1,16 @@
+[package]
+name = "p4-ode"
+description = "Typed compactification charts, RK7(8) integrator, orbits, separatrices, limit cycles, and Filippov crossings for P4"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+p4-analysis.workspace = true
+p4-poly.workspace = true
+thiserror.workspace = true

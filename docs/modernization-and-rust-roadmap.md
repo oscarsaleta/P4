@@ -47,7 +47,7 @@ Ordered backlog to replace `p4.m` and `p4gcf.m` completely in pure Rust:
 5. **Build `p4-io` / `p4-engine`:** Versioned JSON/TOML project format plus optional legacy `.inp`/`.tab`/`.res` output compatibility so the new engine can optionally drive the legacy GUI without Maple.
 
 ### Phase 3 — ODE Core & Modern UI
-- Build **`p4-ode`**: Type-safe compactification charts, `DOP853`/`Vern8` with dense output & exact event detection (including Filippov sliding/crossing classification), Brent limit-cycle root-finding + Floquet stability, and `rayon` parallelism.
+- **[x] Build `p4-ode`:** Type-safe compactification charts (`SpherePoint`), Fehlberg RK7(8) with NaN/Inf exit & preserved adaptive steps, separatrices (fixing `math_desep.cpp`), Brent/Floquet limit-cycle root-finding (backward integration for repelling cycles), and exact Filippov crossing/sliding detection.
 - Build **`p4-export`**: Crisp vector SVG/PDF/EPS and HiDPI PNG export from immutable scene graphs.
 - Select and build the final frontend backed by `p4-core`:
   - **Option A — Pure Rust native GUI (`egui` / `iced` / `slint` + `wgpu`):** single binary, zero C++/Qt toolchain, buttery 120 Hz Retina/metal zoom & pan, WebAssembly potential.
