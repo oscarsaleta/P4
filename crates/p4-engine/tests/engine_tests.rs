@@ -1,5 +1,6 @@
 use p4_engine::{
-    builtin_examples, import_inp, Project, Session, StudyMode, ViewKind, ViewSettings,
+    builtin_examples, import_inp, IntegrationSettings, Project, Session, StudyMode, ViewKind,
+    ViewSettings,
 };
 
 #[test]
@@ -216,4 +217,257 @@ x - y
     assert_eq!(p5.separating_curves[0].expr, "x^2 + y^2 - 1");
     assert_eq!(p5.separating_curves[0].num_points, 400);
     assert_eq!(p5.vector_fields.len(), 2);
+}
+
+#[test]
+fn imports_more_than_four_params_and_infinite_only_mode() {
+    let p4_six_params = "\
+0
+1
+8
+0.01
+0
+10
+10
+10
+5
+1
+1
+x - p5
+y - p6
+0
+6
+p1 1
+p2 2
+p3 3
+p4 4
+p5 5
+p6 -6
+0
+";
+    let proj = import_inp(p4_six_params).unwrap();
+    assert_eq!(proj.vector_fields[0].params.len(), 6);
+    assert_eq!(proj.vector_fields[0].params[4].label, "p5");
+    assert_eq!(proj.vector_fields[0].params[4].value, "5");
+    assert_eq!(proj.vector_fields[0].params[5].label, "p6");
+    assert_eq!(proj.vector_fields[0].params[5].value, "-6");
+
+    let mut session = Session::new(proj).unwrap();
+    let res = session.study(&mut |_, _| {}, &|| false).unwrap();
+    assert!(
+        res.singularities
+            .iter()
+            .any(|s| !s.is_infinite && (s.x0 - 5.0).abs() < 1e-6 && (s.y0 + 6.0).abs() < 1e-6),
+        "expected finite singularity at (5, -6), got {:?}",
+        res.singularities
+            .iter()
+            .map(|s| (s.is_infinite, s.x0, s.y0))
+            .collect::<Vec<_>>()
+    );
+
+    let p4_inf_only = "\
+2
+1
+8
+0.01
+0
+10
+10
+10
+5
+1
+1
+x
+-y
+0
+0
+0
+";
+    let inf_proj = import_inp(p4_inf_only).unwrap();
+    assert_eq!(inf_proj.study.mode, StudyMode::InfiniteOnly);
+    let mut inf_session = Session::new(inf_proj).unwrap();
+    let inf_res = inf_session.study(&mut |_, _| {}, &|| false).unwrap();
+    assert!(!inf_res.singularities.is_empty());
+    assert!(inf_res.singularities.iter().all(|s| s.is_infinite));
+}
+
+#[test]
+fn undo_curves_isoclines_continue_orbit_and_validate_integration() {
+    let mut proj = Project {
+        vector_fields: vec![p4_engine::VectorFieldSpec {
+            xdot: "-y".into(),
+            ydot: "x".into(),
+            gcf: "0".into(),
+            params: vec![],
+        }],
+        ..Project::default()
+    };
+    proj.integration.max_points = 50;
+    let mut session = Session::new(proj).unwrap();
+    session.study(&mut |_, _| {}, &|| false).unwrap();
+
+    let plane_view = ViewSettings {
+        kind: ViewKind::Plane,
+        projection: -1.0,
+        x_min: -4.0,
+        x_max: 4.0,
+        y_min: -4.0,
+        y_max: 4.0,
+    };
+
+    // continue_last_orbit fails when there is no orbit yet
+    assert!(session
+        .continue_last_orbit(None, Some(plane_view.clone()))
+        .is_err());
+
+    // Integrate harmonic oscillator with small max_points, then continue
+    let orb1 = session
+        .integrate_orbit(1.0, 0.0, 1, Some(plane_view.clone()))
+        .unwrap();
+    let len1: usize = orb1.segments.iter().map(|s| s.points.len()).sum();
+    let orb2 = session
+        .continue_last_orbit(None, Some(plane_view.clone()))
+        .unwrap();
+    let len2: usize = orb2.segments.iter().map(|s| s.points.len()).sum();
+    assert!(
+        len2 > len1,
+        "expected continued orbit to grow ({len1} -> {len2})"
+    );
+    let snap_orb = session.project_full_scene(&plane_view).unwrap();
+    let snap_len: usize = snap_orb.orbits[0]
+        .segments
+        .iter()
+        .map(|s| s.points.len())
+        .sum();
+    assert_eq!(snap_len, len2);
+
+    // Undo arbitrary curves one by one
+    session
+        .compute_arbitrary_curve(
+            "x^2 + y^2 - 1",
+            [-3.0, 3.0, -3.0, 3.0],
+            Some(plane_view.clone()),
+        )
+        .unwrap();
+    let count_after_1 = session
+        .project_full_scene(&plane_view)
+        .unwrap()
+        .arbitrary_curves
+        .len();
+    assert!(count_after_1 > 0);
+    session
+        .compute_arbitrary_curve(
+            "x^2 + y^2 - 4",
+            [-3.0, 3.0, -3.0, 3.0],
+            Some(plane_view.clone()),
+        )
+        .unwrap();
+    let count_after_2 = session
+        .project_full_scene(&plane_view)
+        .unwrap()
+        .arbitrary_curves
+        .len();
+    assert!(count_after_2 > count_after_1);
+    session.undo_arbitrary_curve();
+    assert_eq!(
+        session
+            .project_full_scene(&plane_view)
+            .unwrap()
+            .arbitrary_curves
+            .len(),
+        count_after_1
+    );
+    session.undo_arbitrary_curve();
+    assert!(session
+        .project_full_scene(&plane_view)
+        .unwrap()
+        .arbitrary_curves
+        .is_empty());
+
+    // Undo isoclines one by one
+    session
+        .compute_isoclines(
+            0,
+            Some(0.0),
+            [-3.0, 3.0, -3.0, 3.0],
+            Some(plane_view.clone()),
+        )
+        .unwrap();
+    let iso_after_1 = session
+        .project_full_scene(&plane_view)
+        .unwrap()
+        .isoclines
+        .len();
+    assert!(iso_after_1 > 0);
+    session
+        .compute_isoclines(0, None, [-3.0, 3.0, -3.0, 3.0], Some(plane_view.clone()))
+        .unwrap();
+    let iso_after_2 = session
+        .project_full_scene(&plane_view)
+        .unwrap()
+        .isoclines
+        .len();
+    assert!(iso_after_2 > iso_after_1);
+    session.undo_isocline();
+    assert_eq!(
+        session
+            .project_full_scene(&plane_view)
+            .unwrap()
+            .isoclines
+            .len(),
+        iso_after_1
+    );
+    session.undo_isocline();
+    assert!(session
+        .project_full_scene(&plane_view)
+        .unwrap()
+        .isoclines
+        .is_empty());
+
+    // Integration validation rejects h_min > h_max and non-positive values
+    let base = IntegrationSettings::default();
+    assert!(session
+        .set_integration(IntegrationSettings {
+            h_min: 0.5,
+            h_max: 0.1,
+            ..base.clone()
+        })
+        .is_err());
+    assert!(session
+        .set_integration(IntegrationSettings {
+            h_min: 0.0,
+            ..base.clone()
+        })
+        .is_err());
+    assert!(session
+        .set_integration(IntegrationSettings {
+            h_max: -1.0,
+            ..base.clone()
+        })
+        .is_err());
+    assert!(session
+        .set_integration(IntegrationSettings {
+            step_size: 0.0,
+            ..base.clone()
+        })
+        .is_err());
+    assert!(session
+        .set_integration(IntegrationSettings {
+            tolerance: 0.0,
+            ..base.clone()
+        })
+        .is_err());
+    assert!(session
+        .set_integration(IntegrationSettings {
+            branch_h_min: -1e-4,
+            ..base.clone()
+        })
+        .is_err());
+    assert!(session
+        .set_integration(IntegrationSettings {
+            max_points: 0,
+            ..base.clone()
+        })
+        .is_err());
+    assert!(session.set_integration(base).is_ok());
 }

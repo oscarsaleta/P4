@@ -256,6 +256,7 @@ export type WorkerRequest =
   | { id: number; op: 'import_inp'; text: string }
   | { id: number; op: 'study'; project: Project }
   | { id: number; op: 'integrate_orbit'; x: number; y: number; dir: number; view?: ViewSettings }
+  | { id: number; op: 'continue_last_orbit'; dir?: number; view?: ViewSettings }
   | { id: number; op: 'plot_all_separatrices'; view?: ViewSettings }
   | { id: number; op: 'plot_singularity_separatrices'; singIndex: number; view?: ViewSettings }
   | {
@@ -288,7 +289,9 @@ export type WorkerRequest =
   | { id: number; op: 'undo_orbit' }
   | { id: number; op: 'clear_orbits' }
   | { id: number; op: 'clear_separatrices' }
+  | { id: number; op: 'undo_arbitrary_curve' }
   | { id: number; op: 'clear_arbitrary_curves' }
+  | { id: number; op: 'undo_isocline' }
   | { id: number; op: 'clear_isoclines' }
   | { id: number; op: 'undo_limit_cycle' }
   | { id: number; op: 'clear_limit_cycles' };

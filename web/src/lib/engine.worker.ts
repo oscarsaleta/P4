@@ -67,6 +67,13 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         reply({ type: 'result', id: req.id, data: JSON.parse(json) });
         break;
       }
+      case 'continue_last_orbit': {
+        if (!session) throw new Error('Run a study first.');
+        const viewJson = req.view ? JSON.stringify(req.view) : undefined;
+        const json = session.continue_last_orbit(req.dir, viewJson);
+        reply({ type: 'result', id: req.id, data: JSON.parse(json) });
+        break;
+      }
       case 'plot_all_separatrices': {
         if (!session) throw new Error('Run a study first.');
         const viewJson = req.view ? JSON.stringify(req.view) : undefined;
@@ -159,8 +166,18 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         reply({ type: 'result', id: req.id, data: null });
         break;
       }
+      case 'undo_arbitrary_curve': {
+        session?.undo_arbitrary_curve();
+        reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
       case 'clear_arbitrary_curves': {
         session?.clear_arbitrary_curves();
+        reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
+      case 'undo_isocline': {
+        session?.undo_isocline();
         reply({ type: 'result', id: req.id, data: null });
         break;
       }

@@ -465,3 +465,12 @@ fn saddle_node_branches_cusp_escape_and_no_false_focus_limit_cycle() {
         lc_foc.len()
     );
 }
+
+#[test]
+fn psphere_to_r2_handles_equator_and_non_finite() {
+    assert_eq!(psphere_to_r2([1.0, 0.0, 0.0]), None);
+    assert_eq!(psphere_to_r2([0.0, -1.0, 0.0]), None);
+    assert_eq!(psphere_to_r2([1.0, 0.0, 1e-16]), None);
+    assert_eq!(psphere_to_r2([1.0, 0.0, f64::NAN]), None);
+    assert_eq!(psphere_to_r2([1.0, 0.0, f64::INFINITY]), None);
+}

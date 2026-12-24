@@ -35,11 +35,13 @@
   let orbits = $state<OrbitDto[]>([]);
   let separatrices = $state<OrbitDto[]>([]);
   let arbitraryCurves = $state<PolylineDto[]>([]);
+  let arbitraryCurveCount = $state(0);
   let isoclines = $state<PolylineDto[]>([]);
+  let isoclineCount = $state(0);
   let limitCycles = $state<LimitCycleDto[]>([]);
 
   let busy = $state(false);
-  let progress = $state(0);
+  let progress = $state<number | null>(null);
   let statusMsg = $state('Ready');
   let errorMsg = $state<string | null>(null);
   let sidebarTab = $state<'equations' | 'piecewise' | 'study' | 'tools' | 'view'>('equations');
@@ -117,16 +119,47 @@
     orbits = [];
     separatrices = [];
     arbitraryCurves = [];
+    arbitraryCurveCount = 0;
     isoclines = [];
+    isoclineCount = 0;
     limitCycles = [];
     lcDraftPoint = null;
     lcPendingR2 = null;
     overlayKey += 1;
   }
 
-  async function syncIntegration(): Promise<void> {
-    if (!studyResult) return;
+  const integrationError = $derived.by(() => {
+    const i = project.integration;
+    if (
+      !Number.isFinite(i.h_min) ||
+      !Number.isFinite(i.h_max) ||
+      !Number.isFinite(i.step_size) ||
+      !Number.isFinite(i.tolerance) ||
+      !Number.isFinite(i.branch_h_min) ||
+      !Number.isFinite(i.max_points)
+    ) {
+      return 'All integration parameters must be finite numbers.';
+    }
+    if (i.h_min <= 0) return 'h_min must be greater than 0.';
+    if (i.h_max <= 0) return 'h_max must be greater than 0.';
+    if (i.h_min > i.h_max) return 'h_min must be less than or equal to h_max.';
+    if (i.step_size <= 0) return 'step must be greater than 0.';
+    if (i.tolerance <= 0) return 'tol must be greater than 0.';
+    if (i.branch_h_min <= 0) return 'branch h must be greater than 0.';
+    if (i.max_points < 1 || i.max_points > 50000) {
+      return 'max pts must be between 1 and 50000.';
+    }
+    return null;
+  });
+
+  async function syncIntegration(): Promise<boolean> {
+    if (!studyResult) return false;
+    if (integrationError) {
+      errorMsg = integrationError;
+      return false;
+    }
     await engine.setIntegration($state.snapshot(project.integration));
+    return true;
   }
 
   async function runStudy(): Promise<void> {
@@ -177,9 +210,15 @@
 
   async function integrateAt(x: number, y: number, mode: 'fwd' | 'bwd' | 'both'): Promise<void> {
     if (!studyResult || busy) return;
+    busy = true;
+    progress = null;
     errorMsg = null;
+    statusMsg = 'Integrating orbit...';
     try {
-      await syncIntegration();
+      if (!(await syncIntegration())) {
+        statusMsg = 'Invalid integration parameters';
+        return;
+      }
       const view = $state.snapshot(project.view) as ViewSettings;
       const added: OrbitDto[] = [];
       if (mode === 'fwd' || mode === 'both') {
@@ -192,51 +231,127 @@
       overlayKey += 1;
       statusMsg = `Added orbit at (${x.toFixed(3)}, ${y.toFixed(3)})`;
     } catch (err) {
-      if (!(err instanceof CancelledError)) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
         errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
       }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function continueOrbit(): Promise<void> {
+    if (!studyResult || busy || orbits.length === 0) return;
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    statusMsg = 'Continuing last orbit...';
+    try {
+      if (!(await syncIntegration())) {
+        statusMsg = 'Invalid integration parameters';
+        return;
+      }
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const updated = await engine.continueLastOrbit(undefined, view);
+      orbits = [...orbits.slice(0, -1), updated];
+      overlayKey += 1;
+      statusMsg = 'Continued last orbit';
+    } catch (err) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    } finally {
+      busy = false;
     }
   }
 
   async function plotAllSeps(): Promise<void> {
     if (!studyResult || busy) return;
+    busy = true;
+    progress = null;
     errorMsg = null;
     statusMsg = 'Integrating separatrices...';
     try {
-      await syncIntegration();
+      if (!(await syncIntegration())) {
+        statusMsg = 'Invalid integration parameters';
+        return;
+      }
       const view = $state.snapshot(project.view) as ViewSettings;
       const seps = await engine.plotAllSeparatrices(view);
       separatrices = seps;
       overlayKey += 1;
       statusMsg = `Plotted ${seps.length} separatrix branches`;
     } catch (err) {
-      if (!(err instanceof CancelledError)) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
         errorMsg = err instanceof Error ? err.message : String(err);
         statusMsg = 'Error';
       }
+    } finally {
+      busy = false;
     }
   }
 
   async function plotCurve(): Promise<void> {
     if (!studyResult || busy) return;
+    busy = true;
+    progress = null;
     errorMsg = null;
+    statusMsg = `Computing curve ${curveExpr} = 0...`;
     try {
       const b = Math.max(0.5, Math.abs(curveBound));
       const view = $state.snapshot(project.view) as ViewSettings;
       const lines = await engine.computeArbitraryCurve(curveExpr, [-b, b, -b, b], view);
       arbitraryCurves = [...arbitraryCurves, ...lines];
+      arbitraryCurveCount += 1;
       overlayKey += 1;
       statusMsg = `Plotted curve ${curveExpr} = 0`;
+    } catch (err) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function undoArbitraryCurve(): Promise<void> {
+    if (!studyResult || busy || arbitraryCurveCount === 0) return;
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    try {
+      await engine.undoArbitraryCurve();
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const snap = await engine.projectFullScene(view);
+      arbitraryCurves = snap.arbitrary_curves;
+      arbitraryCurveCount = Math.max(0, arbitraryCurveCount - 1);
+      overlayKey += 1;
+      statusMsg = 'Removed last curve';
     } catch (err) {
       if (!(err instanceof CancelledError)) {
         errorMsg = err instanceof Error ? err.message : String(err);
       }
+    } finally {
+      busy = false;
     }
   }
 
   async function plotIsocline(): Promise<void> {
     if (!studyResult || busy) return;
+    busy = true;
+    progress = null;
     errorMsg = null;
+    statusMsg = 'Computing isocline...';
     try {
       const b = Math.max(0.5, Math.abs(curveBound));
       const trimmed = isoSlope.trim();
@@ -247,12 +362,40 @@
       const view = $state.snapshot(project.view) as ViewSettings;
       const lines = await engine.computeIsoclines(isoVfIndex, slope, [-b, b, -b, b], view);
       isoclines = [...isoclines, ...lines];
+      isoclineCount += 1;
       overlayKey += 1;
       statusMsg = slope === null ? 'Plotted vertical nullcline P = 0' : `Plotted isocline slope ${slope}`;
+    } catch (err) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function undoIsocline(): Promise<void> {
+    if (!studyResult || busy || isoclineCount === 0) return;
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    try {
+      await engine.undoIsocline();
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const snap = await engine.projectFullScene(view);
+      isoclines = snap.isoclines;
+      isoclineCount = Math.max(0, isoclineCount - 1);
+      overlayKey += 1;
+      statusMsg = 'Removed last isocline';
     } catch (err) {
       if (!(err instanceof CancelledError)) {
         errorMsg = err instanceof Error ? err.message : String(err);
       }
+    } finally {
+      busy = false;
     }
   }
 
@@ -261,8 +404,12 @@
     errorMsg = null;
     statusMsg = 'Searching limit cycles...';
     busy = true;
+    progress = null;
     try {
-      await syncIntegration();
+      if (!(await syncIntegration())) {
+        statusMsg = 'Invalid integration parameters';
+        return;
+      }
       const view = $state.snapshot(project.view) as ViewSettings;
       const found = await engine.findLimitCycles(
         [lcX0, lcY0],
@@ -291,9 +438,15 @@
   async function onCanvasClick(pt: { u: number; v: number; r2: [number, number] | null }): Promise<void> {
     if (!studyResult || busy || toolMode === 'pan') return;
     if (toolMode === 'pick_sep') {
+      busy = true;
+      progress = null;
       errorMsg = null;
+      statusMsg = 'Integrating singularity separatrices...';
       try {
-        await syncIntegration();
+        if (!(await syncIntegration())) {
+          statusMsg = 'Invalid integration parameters';
+          return;
+        }
         const view = $state.snapshot(project.view) as ViewSettings;
         const idx = await engine.findNearestSingularity(pt.u, pt.v, view);
         if (idx === null) {
@@ -305,9 +458,14 @@
         overlayKey += 1;
         statusMsg = `Plotted ${seps.length} separatrix branch(es) for singularity #${idx}`;
       } catch (err) {
-        if (!(err instanceof CancelledError)) {
+        if (err instanceof CancelledError) {
+          statusMsg = 'Cancelled';
+        } else {
           errorMsg = err instanceof Error ? err.message : String(err);
+          statusMsg = 'Error';
         }
+      } finally {
+        busy = false;
       }
       return;
     }
@@ -710,19 +868,20 @@
               <label>y<input type="number" step="0.1" bind:value={orbitY} /></label>
             </div>
             <div class="btn-row">
-              <button type="button" class="small" disabled={!studyResult} onclick={() => integrateAt(orbitX, orbitY, 'fwd')}>Forward</button>
-              <button type="button" class="small" disabled={!studyResult} onclick={() => integrateAt(orbitX, orbitY, 'bwd')}>Backward</button>
-              <button type="button" class="small" disabled={!studyResult} onclick={() => integrateAt(orbitX, orbitY, 'both')}>Both</button>
-              <button type="button" class="small" disabled={orbits.length === 0} onclick={async () => { await engine.undoOrbit(); orbits = orbits.slice(0, -1); overlayKey += 1; }}>Undo</button>
-              <button type="button" class="small danger" disabled={orbits.length === 0} onclick={async () => { await engine.clearOrbits(); orbits = []; overlayKey += 1; }}>Clear</button>
+              <button type="button" class="small" disabled={!studyResult || busy || !!integrationError} onclick={() => integrateAt(orbitX, orbitY, 'fwd')}>Forward</button>
+              <button type="button" class="small" disabled={!studyResult || busy || !!integrationError} onclick={() => integrateAt(orbitX, orbitY, 'bwd')}>Backward</button>
+              <button type="button" class="small" disabled={!studyResult || busy || !!integrationError} onclick={() => integrateAt(orbitX, orbitY, 'both')}>Both</button>
+              <button type="button" class="small" disabled={!studyResult || busy || orbits.length === 0 || !!integrationError} onclick={continueOrbit}>Continue</button>
+              <button type="button" class="small" disabled={busy || orbits.length === 0} onclick={async () => { await engine.undoOrbit(); orbits = orbits.slice(0, -1); overlayKey += 1; }}>Undo</button>
+              <button type="button" class="small danger" disabled={busy || orbits.length === 0} onclick={async () => { await engine.clearOrbits(); orbits = []; overlayKey += 1; }}>Clear</button>
             </div>
           </section>
 
           <section class="card">
             <strong>Separatrices ({separatrices.length})</strong>
             <div class="btn-row">
-              <button type="button" class="small primary" disabled={!studyResult} onclick={plotAllSeps}>Plot All Separatrices</button>
-              <button type="button" class="small danger" disabled={separatrices.length === 0} onclick={async () => { await engine.clearSeparatrices(); separatrices = []; overlayKey += 1; }}>Clear</button>
+              <button type="button" class="small primary" disabled={!studyResult || busy || !!integrationError} onclick={plotAllSeps}>Plot All Separatrices</button>
+              <button type="button" class="small danger" disabled={busy || separatrices.length === 0} onclick={async () => { await engine.clearSeparatrices(); separatrices = []; overlayKey += 1; }}>Clear</button>
             </div>
           </section>
 
@@ -734,13 +893,15 @@
               <label>VF #<input type="number" min="0" bind:value={isoVfIndex} /></label>
             </div>
             <div class="btn-row">
-              <button type="button" class="small" disabled={!studyResult} onclick={plotCurve}>Plot Curve</button>
-              <button type="button" class="small danger" disabled={arbitraryCurves.length === 0} onclick={async () => { await engine.clearArbitraryCurves(); arbitraryCurves = []; overlayKey += 1; }}>Clear Curves</button>
+              <button type="button" class="small" disabled={!studyResult || busy} onclick={plotCurve}>Plot Curve</button>
+              <button type="button" class="small" disabled={busy || arbitraryCurveCount === 0} onclick={undoArbitraryCurve}>Undo</button>
+              <button type="button" class="small danger" disabled={busy || arbitraryCurveCount === 0} onclick={async () => { await engine.clearArbitraryCurves(); arbitraryCurves = []; arbitraryCurveCount = 0; overlayKey += 1; }}>Clear Curves</button>
             </div>
             <label>Isocline slope k (blank = P=0)<input type="text" class="mono" bind:value={isoSlope} placeholder="0" /></label>
             <div class="btn-row">
-              <button type="button" class="small" disabled={!studyResult} onclick={plotIsocline}>Plot Isocline</button>
-              <button type="button" class="small danger" disabled={isoclines.length === 0} onclick={async () => { await engine.clearIsoclines(); isoclines = []; overlayKey += 1; }}>Clear Iso.</button>
+              <button type="button" class="small" disabled={!studyResult || busy} onclick={plotIsocline}>Plot Isocline</button>
+              <button type="button" class="small" disabled={busy || isoclineCount === 0} onclick={undoIsocline}>Undo</button>
+              <button type="button" class="small danger" disabled={busy || isoclineCount === 0} onclick={async () => { await engine.clearIsoclines(); isoclines = []; isoclineCount = 0; overlayKey += 1; }}>Clear Iso.</button>
             </div>
           </section>
 
@@ -754,9 +915,9 @@
               <label class="span-2">Grid samples<input type="number" min="4" max="200" bind:value={lcGrid} /></label>
             </div>
             <div class="btn-row">
-              <button type="button" class="small primary" disabled={!studyResult || busy} onclick={searchLimitCycles}>Search Limit Cycles</button>
-              <button type="button" class="small" disabled={limitCycles.length === 0} onclick={async () => { await engine.undoLimitCycle(); limitCycles = limitCycles.slice(0, -1); overlayKey += 1; }}>Undo</button>
-              <button type="button" class="small danger" disabled={limitCycles.length === 0} onclick={async () => { await engine.clearLimitCycles(); limitCycles = []; overlayKey += 1; }}>Clear</button>
+              <button type="button" class="small primary" disabled={!studyResult || busy || !!integrationError} onclick={searchLimitCycles}>Search Limit Cycles</button>
+              <button type="button" class="small" disabled={busy || limitCycles.length === 0} onclick={async () => { await engine.undoLimitCycle(); limitCycles = limitCycles.slice(0, -1); overlayKey += 1; }}>Undo</button>
+              <button type="button" class="small danger" disabled={busy || limitCycles.length === 0} onclick={async () => { await engine.clearLimitCycles(); limitCycles = []; overlayKey += 1; }}>Clear</button>
             </div>
             {#if limitCycles.length > 0}
               <ul class="lc-list">
@@ -772,17 +933,20 @@
           <details class="card">
             <summary><strong>Integration Parameters (RK7/8)</strong></summary>
             <div class="grid-2">
-              <label>h_min<input type="number" step="1e-6" bind:value={project.integration.h_min} onchange={syncIntegration} /></label>
-              <label>h_max<input type="number" step="0.01" bind:value={project.integration.h_max} onchange={syncIntegration} /></label>
-              <label>step<input type="number" step="0.001" bind:value={project.integration.step_size} onchange={syncIntegration} /></label>
-              <label>tol<input type="number" step="1e-8" bind:value={project.integration.tolerance} onchange={syncIntegration} /></label>
-              <label>max pts<input type="number" min="10" max="50000" bind:value={project.integration.max_points} onchange={syncIntegration} /></label>
-              <label>branch h<input type="number" step="1e-4" bind:value={project.integration.branch_h_min} onchange={syncIntegration} /></label>
+              <label>h_min<input type="number" min="1e-12" step="1e-6" class={{ 'invalid-input': !Number.isFinite(project.integration.h_min) || project.integration.h_min <= 0 || project.integration.h_min > project.integration.h_max }} bind:value={project.integration.h_min} onchange={syncIntegration} /></label>
+              <label>h_max<input type="number" min="1e-12" step="0.01" class={{ 'invalid-input': !Number.isFinite(project.integration.h_max) || project.integration.h_max <= 0 || project.integration.h_min > project.integration.h_max }} bind:value={project.integration.h_max} onchange={syncIntegration} /></label>
+              <label>step<input type="number" min="1e-10" step="0.001" class={{ 'invalid-input': !Number.isFinite(project.integration.step_size) || project.integration.step_size <= 0 }} bind:value={project.integration.step_size} onchange={syncIntegration} /></label>
+              <label>tol<input type="number" min="1e-14" step="1e-8" class={{ 'invalid-input': !Number.isFinite(project.integration.tolerance) || project.integration.tolerance <= 0 }} bind:value={project.integration.tolerance} onchange={syncIntegration} /></label>
+              <label>max pts<input type="number" min="1" max="50000" step="1" class={{ 'invalid-input': !Number.isFinite(project.integration.max_points) || project.integration.max_points < 1 || project.integration.max_points > 50000 }} bind:value={project.integration.max_points} onchange={syncIntegration} /></label>
+              <label>branch h<input type="number" min="1e-10" step="1e-4" class={{ 'invalid-input': !Number.isFinite(project.integration.branch_h_min) || project.integration.branch_h_min <= 0 }} bind:value={project.integration.branch_h_min} onchange={syncIntegration} /></label>
               <label class="checkbox span-2">
                 <input type="checkbox" bind:checked={project.integration.use_original_vf} onchange={syncIntegration} />
                 Use original VF
               </label>
             </div>
+            {#if integrationError}
+              <div class="error-box" role="alert">{integrationError}</div>
+            {/if}
           </details>
 
         {:else if sidebarTab === 'view'}
@@ -828,9 +992,9 @@
       <footer class="status-bar">
         <div class="status-row">
           <span>{statusMsg}</span>
-          {#if busy}<span>{Math.round(progress * 100)}%</span>{/if}
+          {#if busy && progress !== null}<span>{Math.round(progress * 100)}%</span>{/if}
         </div>
-        {#if busy}
+        {#if busy && progress !== null}
           <progress value={progress} max="1"></progress>
         {/if}
         {#if errorMsg}
@@ -1203,6 +1367,11 @@
     border: 1px solid var(--danger);
     background: color-mix(in srgb, var(--danger) 10%, transparent);
     word-break: break-word;
+  }
+
+  .invalid-input {
+    border-color: var(--danger);
+    outline-color: var(--danger);
   }
 
   .content {

@@ -99,8 +99,16 @@ impl Session {
         self.inner.clear_separatrices();
     }
 
+    pub fn undo_arbitrary_curve(&mut self) {
+        self.inner.undo_arbitrary_curve();
+    }
+
     pub fn clear_arbitrary_curves(&mut self) {
         self.inner.clear_arbitrary_curves();
+    }
+
+    pub fn undo_isocline(&mut self) {
+        self.inner.undo_isocline();
     }
 
     pub fn clear_isoclines(&mut self) {
@@ -124,6 +132,16 @@ impl Session {
         view_json: Option<String>,
     ) -> Result<String, JsValue> {
         shim::integrate_orbit_json(&mut self.inner, x, y, dir, view_json.as_deref())
+            .map_err(to_js_err)
+    }
+
+    /// Continue integrating the most recent orbit from its terminal point.
+    pub fn continue_last_orbit(
+        &mut self,
+        dir: Option<i8>,
+        view_json: Option<String>,
+    ) -> Result<String, JsValue> {
+        shim::continue_last_orbit_json(&mut self.inner, dir, view_json.as_deref())
             .map_err(to_js_err)
     }
 
