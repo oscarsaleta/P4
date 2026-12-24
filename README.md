@@ -1,6 +1,6 @@
 # P4 — Polynomial Planar Phase Portraits
 
-P4 (**v8.0.1**, LGPLv3+) computes and plots qualitative planar phase portraits of polynomial ODEs and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov $(p, q)$ compactifications.
+P4 (**v9.0.0**, LGPLv3+) computes and plots qualitative planar phase portraits of polynomial ODEs and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov $(p, q)$ compactifications.
 
 Everything runs **Maple-free and Qt-free** in pure Rust (`dashu` arbitrary-precision arithmetic, `#![forbid(unsafe_code)]` across all math/IO crates), compiled both to native CLIs and to **WebAssembly** powering a static Svelte 5 + TypeScript web interface.
 
