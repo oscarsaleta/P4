@@ -1,0 +1,161 @@
+//! Pure-Rust JSON shims backing `p4-wasm` so they can be unit-tested natively
+//! with `cargo test` without a browser or Node runtime.
+
+use p4_engine::{
+    builtin_examples, import_inp, IntegrationSettings, Project, Session, ViewSettings,
+};
+
+pub fn version() -> String {
+    env!("CARGO_PKG_VERSION").to_owned()
+}
+
+pub fn parse_project_json(json: &str) -> Result<String, String> {
+    let project: Project = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    // Validate via Session::new so invalid projects fail early.
+    let _ = Session::new(project.clone()).map_err(|e| e.to_string())?;
+    serde_json::to_string(&project).map_err(|e| e.to_string())
+}
+
+pub fn import_inp_json(text: &str) -> Result<String, String> {
+    let project = import_inp(text).map_err(|e| e.to_string())?;
+    serde_json::to_string(&project).map_err(|e| e.to_string())
+}
+
+pub fn builtin_examples_json() -> Result<String, String> {
+    let examples = builtin_examples();
+    serde_json::to_string(&examples).map_err(|e| e.to_string())
+}
+
+pub fn parse_opt_view(view_json: Option<&str>) -> Result<Option<ViewSettings>, String> {
+    match view_json {
+        Some(s) if !s.trim().is_empty() => {
+            let v: ViewSettings = serde_json::from_str(s).map_err(|e| e.to_string())?;
+            Ok(Some(v))
+        }
+        _ => Ok(None),
+    }
+}
+
+pub fn session_from_json(project_json: &str) -> Result<Session, String> {
+    let project: Project = serde_json::from_str(project_json).map_err(|e| e.to_string())?;
+    Session::new(project).map_err(|e| e.to_string())
+}
+
+pub fn study_json(
+    session: &mut Session,
+    on_progress: &mut dyn FnMut(f64, &str),
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<String, String> {
+    let res = session
+        .study(on_progress, is_cancelled)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&res).map_err(|e| e.to_string())
+}
+
+pub fn set_integration_json(session: &mut Session, integration_json: &str) -> Result<(), String> {
+    let settings: IntegrationSettings =
+        serde_json::from_str(integration_json).map_err(|e| e.to_string())?;
+    session.set_integration(settings).map_err(|e| e.to_string())
+}
+
+pub fn integrate_orbit_json(
+    session: &mut Session,
+    x: f64,
+    y: f64,
+    dir: i8,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dto = session
+        .integrate_orbit(x, y, dir, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dto).map_err(|e| e.to_string())
+}
+
+pub fn plot_all_separatrices_json(
+    session: &mut Session,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dtos = session
+        .plot_all_separatrices(view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dtos).map_err(|e| e.to_string())
+}
+
+pub fn plot_singularity_separatrices_json(
+    session: &mut Session,
+    sing_index: usize,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dtos = session
+        .plot_singularity_separatrices(sing_index, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dtos).map_err(|e| e.to_string())
+}
+
+pub fn compute_arbitrary_curve_json(
+    session: &mut Session,
+    expr: &str,
+    bounds: [f64; 4],
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dtos = session
+        .compute_arbitrary_curve(expr, bounds, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dtos).map_err(|e| e.to_string())
+}
+
+pub fn compute_isoclines_json(
+    session: &mut Session,
+    vf_index: usize,
+    slope: Option<f64>,
+    bounds: [f64; 4],
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dtos = session
+        .compute_isoclines(vf_index, slope, bounds, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dtos).map_err(|e| e.to_string())
+}
+
+pub fn find_limit_cycles_json(
+    session: &mut Session,
+    p0: [f64; 2],
+    p1: [f64; 2],
+    grid_samples: usize,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dtos = session
+        .find_limit_cycles(p0, p1, grid_samples, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dtos).map_err(|e| e.to_string())
+}
+
+pub fn find_nearest_singularity_json(
+    session: &Session,
+    u: f64,
+    v: f64,
+    view_json: Option<&str>,
+) -> Result<Option<usize>, String> {
+    let view = parse_opt_view(view_json)?;
+    Ok(session.find_nearest_singularity(u, v, view))
+}
+
+pub fn project_scene_json(session: &Session, view_json: &str) -> Result<String, String> {
+    let view: ViewSettings = serde_json::from_str(view_json).map_err(|e| e.to_string())?;
+    let res = session.project_scene(&view).map_err(|e| e.to_string())?;
+    serde_json::to_string(&res).map_err(|e| e.to_string())
+}
+
+pub fn project_full_scene_json(session: &Session, view_json: &str) -> Result<String, String> {
+    let view: ViewSettings = serde_json::from_str(view_json).map_err(|e| e.to_string())?;
+    let snap = session
+        .project_full_scene(&view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&snap).map_err(|e| e.to_string())
+}

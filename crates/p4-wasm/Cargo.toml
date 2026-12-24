@@ -1,0 +1,25 @@
+[package]
+name = "p4-wasm"
+description = "WebAssembly (wasm-bindgen) bindings over p4-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Note: `#[wasm_bindgen]` expands to `unsafe` blocks, so this crate does not
+# inherit the workspace `unsafe_code = "forbid"` lint. All code in `src/`
+# contains zero hand-written `unsafe`.
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+p4-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "0.2"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"

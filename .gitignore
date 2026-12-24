@@ -1,6 +1,11 @@
 # Rust
 /target
 
+# Web / WASM build outputs
+/web/src/lib/wasm/pkg
+/web/node_modules
+/web/dist
+
 # C++ / Qt build & install outputs
 build/
 p4/
