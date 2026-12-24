@@ -134,6 +134,24 @@ pub fn prune_vf_f64(vf: &Vf2<f64>, tol: f64) -> Vf2<f64> {
     }
 }
 
+fn validate_sep_at_eps(
+    vf: &Vf2<f64>,
+    series: &Poly1<f64>,
+    epsilon: f64,
+    direction: i8,
+    stable: bool,
+) -> bool {
+    let input = SeparatrixInput {
+        epsilon: epsilon.max(1e-8),
+        direction,
+        stable,
+        vf_p: vf.p.clone(),
+        vf_q: vf.q.clone(),
+        series: series.clone(),
+    };
+    matches!(validate_separatrix(&input), Ok(report) if report.passed)
+}
+
 fn validate_sep_adaptive(
     vf: &Vf2<f64>,
     series: &Poly1<f64>,
@@ -143,32 +161,20 @@ fn validate_sep_adaptive(
 ) -> (bool, f64) {
     let mut eps = epsilon.max(1e-8);
     for _ in 0..8 {
-        let input = SeparatrixInput {
-            epsilon: eps,
-            direction,
-            stable,
-            vf_p: vf.p.clone(),
-            vf_q: vf.q.clone(),
-            series: series.clone(),
-        };
-        match validate_separatrix(&input) {
-            Ok(report) if report.passed => return (true, eps),
-            Ok(_) => eps *= 0.5,
-            Err(_) => eps *= 0.5,
+        if validate_sep_at_eps(vf, series, eps, direction, stable) {
+            return (true, eps);
         }
+        eps *= 0.5;
     }
     (false, epsilon)
 }
 
-/// Compute the hyperbolic invariant manifold Taylor jet `y = sum_{k=2}^n c_k x^k`
-/// for a diagonalized local vector field `x' = L1 x + ..., y' = L2 y + ...`.
-///
-/// Mirrors `manifold` in `src-mpl/type.mpl`, fixing the `dir = -1` retry bug.
-pub fn compute_manifold_jet(
+fn compute_manifold_jet_inner(
     g: &Vf2<f64>,
     config: &StudyConfig,
     stable: bool,
-) -> (Poly1<f64>, Option<bool>) {
+    allow_shrink: bool,
+) -> (Poly1<f64>, Option<bool>, f64) {
     let l1 = g.p.eval_at_y(&0.0).coeff(1, &0.0);
     let l2 = g.q.eval_at_x(&0.0).coeff(1, &0.0);
     let mut vf1 = g.p.clone();
@@ -207,27 +213,70 @@ pub fn compute_manifold_jet(
     }
 
     if !config.test_sep {
-        return (Poly1::from_terms(&coeffs, &0.0), None);
+        return (Poly1::from_terms(&coeffs, &0.0), None, config.epsilon);
     }
 
+    let eps0 = config.epsilon.max(1e-8);
     let mut sep = Poly1::from_terms(&coeffs, &0.0);
     let mut n_cur = n_base;
     let max_n = config.max_level.max(n_base).min(32);
 
+    let passes_both = |s: &Poly1<f64>| {
+        validate_sep_at_eps(g, s, eps0, 1, stable) && validate_sep_at_eps(g, s, eps0, -1, stable)
+    };
+    let mut ok_at_eps0 = passes_both(&sep);
+    while !ok_at_eps0 && n_cur < max_n {
+        n_cur += 1;
+        add_term(n_cur, &mut vf1, &mut vf2, &mut coeffs);
+        sep = Poly1::from_terms(&coeffs, &0.0);
+        ok_at_eps0 = passes_both(&sep);
+    }
+    if ok_at_eps0 {
+        return (sep, Some(true), config.epsilon);
+    }
+    if !allow_shrink {
+        return (sep, Some(false), config.epsilon);
+    }
+
     let mut all_ok = true;
+    let mut effective_eps = eps0;
     for dir in [1i8, -1i8] {
-        let (mut ok, _) = validate_sep_adaptive(g, &sep, config.epsilon, dir, stable);
-        while !ok && n_cur < max_n {
-            n_cur += 1;
-            add_term(n_cur, &mut vf1, &mut vf2, &mut coeffs);
-            sep = Poly1::from_terms(&coeffs, &0.0);
-            ok = validate_sep_adaptive(g, &sep, config.epsilon, dir, stable).0;
+        if validate_sep_at_eps(g, &sep, eps0, dir, stable) {
+            continue;
         }
-        if !ok {
+        let (ok, shrunk_eps) = validate_sep_adaptive(g, &sep, eps0, dir, stable);
+        if ok {
+            effective_eps = effective_eps.min(shrunk_eps);
+        } else {
             all_ok = false;
         }
     }
-    (sep, Some(all_ok))
+    (sep, Some(all_ok), effective_eps)
+}
+
+/// Compute the hyperbolic invariant manifold Taylor jet `y = sum_{k=2}^n c_k x^k`
+/// for a diagonalized local vector field `x' = L1 x + ..., y' = L2 y + ...`,
+/// returning the validated step size `epsilon` (shrunk only after reaching `max_level`).
+pub fn compute_manifold_jet_with_eps(
+    g: &Vf2<f64>,
+    config: &StudyConfig,
+    stable: bool,
+) -> (Poly1<f64>, Option<bool>, f64) {
+    compute_manifold_jet_inner(g, config, stable, true)
+}
+
+/// Compute the hyperbolic invariant manifold Taylor jet `y = sum_{k=2}^n c_k x^k`
+/// for a diagonalized local vector field `x' = L1 x + ..., y' = L2 y + ...`.
+///
+/// Mirrors `manifold` in `src-mpl/type.mpl`, fixing the `dir = -1` retry bug and
+/// validating strictly at `config.epsilon` without premature shrinking.
+pub fn compute_manifold_jet(
+    g: &Vf2<f64>,
+    config: &StudyConfig,
+    stable: bool,
+) -> (Poly1<f64>, Option<bool>) {
+    let (sep, validated, _) = compute_manifold_jet_inner(g, config, stable, false);
+    (sep, validated)
 }
 
 /// Compute the center manifold Taylor jet and classify semi-elementary `stype1` (`1..=8`).
@@ -269,11 +318,26 @@ pub fn compute_center_manifold_jet(
             }
         }
         dx = vf1.eval_at_y(&0.0);
-        // Prune numerical dust
+        // Zero degree < 2 (identically zero on a center manifold) and prune numerical dust
+        let max_coeff = dx
+            .coeffs()
+            .iter()
+            .skip(2)
+            .filter(|c| c.is_finite())
+            .map(|c| c.abs())
+            .fold(0.0_f64, f64::max);
+        let dust = (max_coeff * 1e-12).max(1e-12);
         let pruned: Vec<f64> = dx
             .coeffs()
             .iter()
-            .map(|c| if c.abs() > 1e-12 { *c } else { 0.0 })
+            .enumerate()
+            .map(|(deg, c)| {
+                if deg >= 2 && c.is_finite() && c.abs() > dust {
+                    *c
+                } else {
+                    0.0
+                }
+            })
             .collect();
         dx = Poly1::from_dense(pruned);
         if dx.is_zero() && n_cur < max_k {
@@ -282,12 +346,13 @@ pub fn compute_center_manifold_jet(
         k += 1;
     }
 
-    // Find lowest nonzero degree term of dx(x)
+    // Find lowest nonzero degree term of dx(x) with deg >= 2
     let (m, am) = dx
         .coeffs()
         .iter()
         .enumerate()
-        .find(|(_, c)| !c.is_zero())
+        .skip(2)
+        .find(|(_, c)| c.is_finite() && !c.is_zero())
         .map(|(deg, c)| (deg, *c))
         .unwrap_or((2, 0.0));
 
@@ -542,6 +607,106 @@ pub fn analyze_weak_focus_mpf(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_saddle_f64(
+    vf_f64: &Vf2<f64>,
+    x0: f64,
+    y0: f64,
+    jac: [f64; 4],
+    l1: f64,
+    l2: f64,
+    config: &StudyConfig,
+    chart: ChartKind,
+) -> Result<Singularity, AnalysisError> {
+    let [a, b, c, d] = jac;
+    let scale = a.abs().max(b.abs()).max(c.abs()).max(d.abs());
+    let eig_tol = config.tol_f64() * scale.max(1e-30);
+    let v1 = eigenvector_2x2(a - l1, b, c, d - l1, eig_tol);
+    let v2 = eigenvector_2x2(a - l2, b, c, d - l2, eig_tol);
+    let ff = translate_vf(&vf_f64.p, &vf_f64.q, &x0, &y0);
+    let g1 = transform_vf(&ff, v1[0], v2[0], v1[1], v2[1])?;
+    let g = normalize_1000(&g1);
+    let (sep1, val1, eps1) = compute_manifold_jet_with_eps(&g, config, l1 < 0.0);
+    let g_swap = transform_vf(&g, 0.0, 1.0, 1.0, 0.0)?;
+    let (sep2, val2, eps2) = compute_manifold_jet_with_eps(&g_swap, config, l2 < 0.0);
+    Ok(Singularity::Saddle {
+        x0,
+        y0,
+        matrix: [v1[0], v2[0], v1[1], v2[1]],
+        local_vf: g,
+        branches: vec![
+            SeparatrixBranch {
+                series: sep1,
+                stype: if l1 < 0.0 { -1 } else { 1 },
+                validated: val1,
+            },
+            SeparatrixBranch {
+                series: sep2,
+                stype: if l2 < 0.0 { -1 } else { 1 },
+                validated: val2,
+            },
+        ],
+        epsilon: eps1.min(eps2),
+        chart,
+        eigenvalue_ratio: eigenvalue_ratio(l1, l2),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_semi_elementary_f64(
+    vf_f64: &Vf2<f64>,
+    x0: f64,
+    y0: f64,
+    jac: [f64; 4],
+    rho: f64,
+    stable: bool,
+    config: &StudyConfig,
+    chart: ChartKind,
+) -> Result<Singularity, AnalysisError> {
+    let [a, b, c, d] = jac;
+    let scale = a.abs().max(b.abs()).max(c.abs()).max(d.abs());
+    let eig_tol = config.tol_f64() * scale.max(1e-30);
+    let v1 = eigenvector_2x2(a, b, c, d, eig_tol);
+    let v2 = eigenvector_2x2(a - rho, b, c, d - rho, eig_tol);
+    let ff = translate_vf(&vf_f64.p, &vf_f64.q, &x0, &y0);
+    let g1 = transform_vf(&ff, v1[0], v2[0], v1[1], v2[1])?;
+    let g = normalize_1000(&g1);
+    let (center_sep, stype1) = compute_center_manifold_jet(&g, config, stable);
+    let g_swap = transform_vf(&g, 0.0, 1.0, 1.0, 0.0)?;
+    let (hyperbolic_sep, _) = compute_manifold_jet(&g_swap, config, stable);
+    Ok(Singularity::SemiElementary {
+        x0,
+        y0,
+        matrix: [v1[0], v2[0], v1[1], v2[1]],
+        local_vf: g,
+        stype1,
+        stype2: 1,
+        center_sep,
+        hyperbolic_sep,
+        epsilon: config.epsilon,
+        chart,
+    })
+}
+
+fn build_non_elementary_f64(
+    _vf_f64: &Vf2<f64>,
+    x0: f64,
+    y0: f64,
+    config: &StudyConfig,
+    chart: ChartKind,
+) -> Result<Singularity, AnalysisError> {
+    // Non-elementary placeholder (Layer 6 blowup populates trajectories/sectors)
+    Ok(Singularity::NonElementary {
+        x0,
+        y0,
+        epsilon: config.epsilon,
+        trajectories: Vec::new(),
+        sectors: Vec::new(),
+        pb_index: 0,
+        chart,
+    })
+}
+
 /// Classify a single singularity `(x0, y0)` given its Jacobian `[a, b, c, d]`
 /// and local `f64` vector field `(P, Q)` (for saddles, semi-elementary, and degenerate).
 pub fn classify_from_jacobian_f64(
@@ -552,47 +717,36 @@ pub fn classify_from_jacobian_f64(
     config: &StudyConfig,
     chart: ChartKind,
 ) -> Result<Singularity, AnalysisError> {
+    if !x0.is_finite() || !y0.is_finite() || jac.iter().any(|v| !v.is_finite()) {
+        return Err(AnalysisError::NonFinite(
+            "non-finite singularity coordinates or Jacobian".into(),
+        ));
+    }
     let [a, b, c, d] = jac;
+    let scale = a.abs().max(b.abs()).max(c.abs()).max(d.abs());
+    if scale == 0.0 {
+        return build_non_elementary_f64(vf_f64, x0, y0, config, chart);
+    }
     let delta = a * d - b * c;
     let rho = a + d;
     let sigma = rho * rho - 4.0 * delta;
-    let tol = config.tol_f64();
+    if !delta.is_finite() || !rho.is_finite() || !sigma.is_finite() {
+        return Err(AnalysisError::NonFinite(
+            "non-finite Jacobian invariants".into(),
+        ));
+    }
+    let rel_tol = config.tol_f64();
+    let rho_tol = rel_tol * scale;
+    let delta_tol = rho_tol * scale;
+    let sigma_tol = delta_tol;
 
-    if delta < -tol {
+    if delta < -delta_tol {
         let s = sigma.max(0.0).sqrt();
         let l1 = (rho - s) * 0.5;
         let l2 = (rho + s) * 0.5;
-        let v1 = eigenvector_2x2(a - l1, b, c, d - l1, tol);
-        let v2 = eigenvector_2x2(a - l2, b, c, d - l2, tol);
-        let ff = translate_vf(&vf_f64.p, &vf_f64.q, &x0, &y0);
-        let g1 = transform_vf(&ff, v1[0], v2[0], v1[1], v2[1])?;
-        let g = normalize_1000(&g1);
-        let (sep1, val1) = compute_manifold_jet(&g, config, l1 < 0.0);
-        let g_swap = transform_vf(&g, 0.0, 1.0, 1.0, 0.0)?;
-        let (sep2, val2) = compute_manifold_jet(&g_swap, config, l2 < 0.0);
-        Ok(Singularity::Saddle {
-            x0,
-            y0,
-            matrix: [v1[0], v2[0], v1[1], v2[1]],
-            local_vf: g,
-            branches: vec![
-                SeparatrixBranch {
-                    series: sep1,
-                    stype: if l1 < 0.0 { -1 } else { 1 },
-                    validated: val1,
-                },
-                SeparatrixBranch {
-                    series: sep2,
-                    stype: if l2 < 0.0 { -1 } else { 1 },
-                    validated: val2,
-                },
-            ],
-            epsilon: config.epsilon,
-            chart,
-            eigenvalue_ratio: eigenvalue_ratio(l1, l2),
-        })
-    } else if delta > tol {
-        if sigma >= -tol {
+        build_saddle_f64(vf_f64, x0, y0, jac, l1, l2, config, chart)
+    } else if delta > delta_tol {
+        if sigma >= -sigma_tol {
             let s = sigma.max(0.0).sqrt();
             let l1 = (rho - s) * 0.5;
             let l2 = (rho + s) * 0.5;
@@ -607,6 +761,16 @@ pub fn classify_from_jacobian_f64(
                 chart,
                 eigenvalue_ratio: eigenvalue_ratio(l1, l2),
             })
+        } else if rho.abs() <= rho_tol {
+            Ok(Singularity::WeakFocus {
+                x0,
+                y0,
+                kind: WeakFocusKind::Undetermined,
+                center_reason: None,
+                weakness_order: None,
+                lyapunov_constants: Vec::new(),
+                chart,
+            })
         } else {
             Ok(Singularity::StrongFocus {
                 x0,
@@ -619,39 +783,10 @@ pub fn classify_from_jacobian_f64(
                 chart,
             })
         }
-    } else if rho.abs() <= tol {
-        // Non-elementary placeholder (Layer 6 blowup populates trajectories/sectors)
-        Ok(Singularity::NonElementary {
-            x0,
-            y0,
-            epsilon: config.epsilon,
-            trajectories: Vec::new(),
-            sectors: Vec::new(),
-            pb_index: 0,
-            chart,
-        })
+    } else if rho.abs() <= rho_tol {
+        build_non_elementary_f64(vf_f64, x0, y0, config, chart)
     } else {
-        let v1 = eigenvector_2x2(a, b, c, d, tol);
-        let v2 = eigenvector_2x2(a - rho, b, c, d - rho, tol);
-        let ff = translate_vf(&vf_f64.p, &vf_f64.q, &x0, &y0);
-        let g1 = transform_vf(&ff, v1[0], v2[0], v1[1], v2[1])?;
-        let g = normalize_1000(&g1);
-        let stable = rho < 0.0;
-        let (center_sep, stype1) = compute_center_manifold_jet(&g, config, stable);
-        let g_swap = transform_vf(&g, 0.0, 1.0, 1.0, 0.0)?;
-        let (hyperbolic_sep, _) = compute_manifold_jet(&g_swap, config, stable);
-        Ok(Singularity::SemiElementary {
-            x0,
-            y0,
-            matrix: [v1[0], v2[0], v1[1], v2[1]],
-            local_vf: g,
-            stype1,
-            stype2: 1,
-            center_sep,
-            hyperbolic_sep,
-            epsilon: config.epsilon,
-            chart,
-        })
+        build_semi_elementary_f64(vf_f64, x0, y0, jac, rho, rho < 0.0, config, chart)
     }
 }
 
@@ -675,7 +810,8 @@ pub fn classify_finite_singularity_rbig(
         let delta = a.mul_ref(&d).sub_ref(&b.mul_ref(&c));
         let rho = a.add_ref(&d);
         let sigma = rho.mul_ref(&rho).sub_ref(&delta.mul_ref(&RBig::from(4)));
-        if delta > RBig::ZERO && sigma < RBig::ZERO && rho.is_zero() {
+        let zero = RBig::ZERO;
+        if delta > zero && sigma < zero && rho.is_zero() {
             return analyze_weak_focus_rbig(p, q, x, y, config, chart);
         }
         let jac_f = [
@@ -684,8 +820,24 @@ pub fn classify_finite_singularity_rbig(
             MpFloat::from_rbig(&c, 20).to_f64_lossy(),
             MpFloat::from_rbig(&d, 20).to_f64_lossy(),
         ];
-        // Override branch decision with exact signs
-        let zero = RBig::ZERO;
+        if delta < zero {
+            let d_f = jac_f[0] * jac_f[3] - jac_f[1] * jac_f[2];
+            let r_f = jac_f[0] + jac_f[3];
+            let (l1, l2) = if d_f.is_finite() && r_f.is_finite() && d_f < 0.0 {
+                let s_f = (r_f * r_f - 4.0 * d_f).max(0.0).sqrt();
+                ((r_f - s_f) * 0.5, (r_f + s_f) * 0.5)
+            } else {
+                let rm = MpFloat::from_rbig(&rho, 30);
+                let sm = MpFloat::from_rbig(&sigma, 30)
+                    .sqrt()
+                    .unwrap_or_else(|_| MpFloat::zero(30));
+                (
+                    rm.sub_ref(&sm).half().to_f64_lossy(),
+                    rm.add_ref(&sm).half().to_f64_lossy(),
+                )
+            };
+            return build_saddle_f64(&vf_f64, x0_f, y0_f, jac_f, l1, l2, config, chart);
+        }
         if delta > zero && sigma < zero {
             return Ok(Singularity::StrongFocus {
                 x0: x0_f,
@@ -699,9 +851,12 @@ pub fn classify_finite_singularity_rbig(
             });
         }
         if delta > zero && sigma >= zero {
-            let d_f = jac_f[0] * jac_f[3] - jac_f[1] * jac_f[2];
-            let r_f = jac_f[0] + jac_f[3];
-            let s_f = (r_f * r_f - 4.0 * d_f).max(0.0).sqrt();
+            let rm = MpFloat::from_rbig(&rho, 30);
+            let sm = MpFloat::from_rbig(&sigma, 30)
+                .sqrt()
+                .unwrap_or_else(|_| MpFloat::zero(30));
+            let l1 = rm.sub_ref(&sm).half().to_f64_lossy();
+            let l2 = rm.add_ref(&sm).half().to_f64_lossy();
             return Ok(Singularity::Node {
                 x0: x0_f,
                 y0: y0_f,
@@ -711,10 +866,23 @@ pub fn classify_finite_singularity_rbig(
                     Stability::Unstable
                 },
                 chart,
-                eigenvalue_ratio: eigenvalue_ratio((r_f - s_f) * 0.5, (r_f + s_f) * 0.5),
+                eigenvalue_ratio: eigenvalue_ratio(l1, l2),
             });
         }
-        return classify_from_jacobian_f64(&vf_f64, x0_f, y0_f, jac_f, config, chart);
+        if rho.is_zero() {
+            return build_non_elementary_f64(&vf_f64, x0_f, y0_f, config, chart);
+        }
+        let rho_f = MpFloat::from_rbig(&rho, 20).to_f64_lossy();
+        return build_semi_elementary_f64(
+            &vf_f64,
+            x0_f,
+            y0_f,
+            jac_f,
+            rho_f,
+            rho < zero,
+            config,
+            chart,
+        );
     }
 
     let work = config.working_digits();
@@ -735,35 +903,90 @@ pub fn classify_finite_singularity_mpf(
 ) -> Result<Singularity, AnalysisError> {
     let work = x0.prec_digits().max(config.working_digits());
     let [a, b, c, d] = jacobian_at(p, q, x0, y0);
+    let zero = MpFloat::zero(work);
+    let mut scale = a.abs();
+    for entry in [&b, &c, &d] {
+        let abs_e = entry.abs();
+        if abs_e > scale {
+            scale = abs_e;
+        }
+    }
+    let vf_f64 = Vf2 {
+        p: p.to_f64(),
+        q: q.to_f64(),
+    };
+    let x0_f = x0.to_f64_lossy();
+    let y0_f = y0.to_f64_lossy();
+    if scale.is_zero() {
+        return build_non_elementary_f64(&vf_f64, x0_f, y0_f, config, chart);
+    }
+
     let delta = a.mul_ref(&d).sub_ref(&b.mul_ref(&c));
     let rho = a.add_ref(&d);
     let sigma = rho
         .mul_ref(&rho)
         .sub_ref(&delta.mul_ref(&MpFloat::from_i64(4, work)));
-    let tol = MpFloat::parse_decimal(&format!("1e-{}", config.precision.max(6)), work)?;
+    let rel_tol = MpFloat::parse_decimal(&format!("1e-{}", config.precision.max(6)), work)?;
+    let rho_tol = rel_tol.mul_ref(&scale);
+    let delta_tol = rho_tol.mul_ref(&scale);
+    let sigma_tol = delta_tol.clone();
 
-    if delta > tol && sigma < tol.neg_val() && rho.abs() <= tol {
-        return analyze_weak_focus_mpf(p, q, x0, y0, config, chart);
-    }
-
-    let vf_f64 = Vf2 {
-        p: p.to_f64(),
-        q: q.to_f64(),
-    };
     let jac_f = [
         a.to_f64_lossy(),
         b.to_f64_lossy(),
         c.to_f64_lossy(),
         d.to_f64_lossy(),
     ];
-    classify_from_jacobian_f64(
-        &vf_f64,
-        x0.to_f64_lossy(),
-        y0.to_f64_lossy(),
-        jac_f,
-        config,
-        chart,
-    )
+
+    if delta < delta_tol.neg_val() {
+        let s = if sigma > zero {
+            sigma.sqrt()?
+        } else {
+            zero.clone()
+        };
+        let l1 = rho.sub_ref(&s).half().to_f64_lossy();
+        let l2 = rho.add_ref(&s).half().to_f64_lossy();
+        build_saddle_f64(&vf_f64, x0_f, y0_f, jac_f, l1, l2, config, chart)
+    } else if delta > delta_tol {
+        if sigma >= sigma_tol.neg_val() {
+            let s = if sigma > zero {
+                sigma.sqrt()?
+            } else {
+                zero.clone()
+            };
+            let l1 = rho.sub_ref(&s).half().to_f64_lossy();
+            let l2 = rho.add_ref(&s).half().to_f64_lossy();
+            Ok(Singularity::Node {
+                x0: x0_f,
+                y0: y0_f,
+                stability: if rho < zero {
+                    Stability::Stable
+                } else {
+                    Stability::Unstable
+                },
+                chart,
+                eigenvalue_ratio: eigenvalue_ratio(l1, l2),
+            })
+        } else if rho.abs() <= rho_tol {
+            analyze_weak_focus_mpf(p, q, x0, y0, config, chart)
+        } else {
+            Ok(Singularity::StrongFocus {
+                x0: x0_f,
+                y0: y0_f,
+                stability: if rho < zero {
+                    Stability::Stable
+                } else {
+                    Stability::Unstable
+                },
+                chart,
+            })
+        }
+    } else if rho.abs() <= rho_tol {
+        build_non_elementary_f64(&vf_f64, x0_f, y0_f, config, chart)
+    } else {
+        let rho_f = rho.to_f64_lossy();
+        build_semi_elementary_f64(&vf_f64, x0_f, y0_f, jac_f, rho_f, rho < zero, config, chart)
+    }
 }
 
 /// Find and classify all finite singularities of an exact rational vector field `(P, Q)`.
