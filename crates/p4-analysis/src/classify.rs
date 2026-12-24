@@ -620,16 +620,7 @@ pub fn classify_from_jacobian_f64(
             })
         }
     } else if rho.abs() <= tol {
-        // Non-elementary placeholder (Layer 6 blowup populates trajectories/sectors)
-        Ok(Singularity::NonElementary {
-            x0,
-            y0,
-            epsilon: config.epsilon,
-            trajectories: Vec::new(),
-            sectors: Vec::new(),
-            pb_index: 0,
-            chart,
-        })
+        crate::blowup::analyze_non_elementary(vf_f64, x0, y0, config, chart)
     } else {
         let v1 = eigenvector_2x2(a, b, c, d, tol);
         let v2 = eigenvector_2x2(a - rho, b, c, d - rho, tol);
