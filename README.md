@@ -89,6 +89,22 @@ For scripting, batch studies, or legacy workflows, prebuilt command-line archive
 
 ---
 
+## Mathematical Background & Formal Reference
+
+For mathematics researchers who want to verify the exact theory, theorems, algorithms, and soundness guarantees implemented in P4, see **[`docs/mathematics.md`](docs/mathematics.md)**. It serves as the formal justification and technical reference for the entire application, complete with equations, sign and tolerance conventions, source-file mappings, and primary literature citations covering:
+
+- Poincaré and Poincaré–Lyapunov $(p, q)$ compactifications (including chart ODEs and annulus projections)
+- Exact polynomial GCD, Yun square-free factorization, Sturm root isolation, Aberth–Ehrlich, and Sylvester resultant solvers
+- Local singularity classification (Hartman–Grobman, Andronov–Leontovich), invariant/center manifolds, and tangency validation
+- Weak-focus Poincaré–Lyapunov focal values ($O(k^2)$ DP), Bautin/Sibirskii center bounds, and quasi-homogeneous directional blow-up desingularization
+- Global topological verification via the Poincaré–Hopf index sum on $S^2$
+- Exact Hamiltonian detection & potential construction and sound Bendixson–Dulac divergence sign checks
+- Piecewise-smooth (P5) Filippov systems: Lie-derivative switching-manifold decomposition, folds/two-folds, and pseudo-equilibria
+- Compactified transverse Poincaré sections, return-map inspection, physical period recovery, and Floquet multipliers
+- Differential-pushforward direction fields, Jobard–Lefer evenly-spaced Auto Portrait seeding, candidate saddle-connection detection, and interactive bifurcation exploration
+
+---
+
 ## For Developers
 
 Want to inspect the architecture, build from source, run tests, or cut a release? See **[`docs/development.md`](docs/development.md)**.
