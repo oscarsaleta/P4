@@ -87,23 +87,27 @@ async function compressDeflateRaw(data: Uint8Array): Promise<Uint8Array | null> 
     const writer = cs.writable.getWriter();
     const copy = new Uint8Array(data.byteLength);
     copy.set(data);
-    await writer.write(copy);
-    await writer.close();
-    const reader = cs.readable.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      total += value.byteLength;
-    }
-    const out = new Uint8Array(total);
-    let offset = 0;
-    for (const c of chunks) {
-      out.set(c, offset);
-      offset += c.byteLength;
-    }
+    // Write and read concurrently to avoid transform-stream backpressure deadlocks in browsers.
+    const writePromise = writer.write(copy).then(() => writer.close());
+    const readPromise = (async () => {
+      const reader = cs.readable.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        total += value.byteLength;
+      }
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        out.set(c, offset);
+        offset += c.byteLength;
+      }
+      return out;
+    })();
+    const [, out] = await Promise.all([writePromise, readPromise]);
     return out;
   } catch {
     return null;
@@ -117,27 +121,34 @@ async function decompressDeflateRaw(data: Uint8Array): Promise<Uint8Array | null
     const writer = ds.writable.getWriter();
     const copy = new Uint8Array(data.byteLength);
     copy.set(data);
-    await writer.write(copy);
-    await writer.close();
-    const reader = ds.readable.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_DECODED_BYTES) {
-        await reader.cancel();
-        return null;
+    // Write and read concurrently (cancelling writer if decoded output exceeds cap).
+    const writePromise = writer
+      .write(copy)
+      .then(() => writer.close())
+      .catch(() => undefined);
+    const readPromise = (async () => {
+      const reader = ds.readable.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_DECODED_BYTES) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
       }
-      chunks.push(value);
-    }
-    const out = new Uint8Array(total);
-    let offset = 0;
-    for (const c of chunks) {
-      out.set(c, offset);
-      offset += c.byteLength;
-    }
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        out.set(c, offset);
+        offset += c.byteLength;
+      }
+      return out;
+    })();
+    const [, out] = await Promise.all([writePromise, readPromise]);
     return out;
   } catch {
     return null;
