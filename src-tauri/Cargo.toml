@@ -1,7 +1,7 @@
 [package]
 name = "p4-desktop"
 description = "Thin Tauri v2 desktop wrapper for P4 (Polynomial Planar Phase Portraits)"
-version = "9.0.0"
+version = "9.1.0"
 edition = "2021"
 rust-version = "1.80"
 license = "LGPL-3.0-or-later"

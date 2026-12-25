@@ -312,7 +312,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "p4-analysis"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "dashu-ratio",
  "p4-poly",
@@ -323,7 +323,7 @@ dependencies = [
 
 [[package]]
 name = "p4-curves"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "dashu-ratio",
  "p4-poly",
@@ -332,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "p4-engine"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "p4-analysis",
  "p4-curves",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "p4-ode"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "p4-analysis",
  "p4-poly",
@@ -354,7 +354,7 @@ dependencies = [
 
 [[package]]
 name = "p4-poly"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "dashu-base",
  "dashu-float",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "p4-roots"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "dashu-int",
  "dashu-ratio",
@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "p4-tools"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "p4-analysis",
  "p4-engine",
@@ -385,7 +385,7 @@ dependencies = [
 
 [[package]]
 name = "p4-wasm"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "console_error_panic_hook",
  "js-sys",

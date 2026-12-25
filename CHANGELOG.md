@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.1.0] - 2026-12-25
+
+Minor feature release adding interactive bifurcation exploration, Auto Portrait, flow visualization, Filippov piecewise styling, qualitative diagnostics, and a formalized mathematical reference.
+
 ### Added
 - **Interactive parameter sliders & bifurcation explorer** (`web/`): per-parameter min/max/step sliders, play/pause animation, and debounced live re-study and overlay refresh for exploring bifurcations in real time.
 - **Auto Portrait & saddle connection detection** (`p4-ode`, `p4-engine`, `web/`): one-click global orbit seeding (Jobard–Lefer style) combined with all separatrices, plus automatic candidate homoclinic/heteroclinic saddle connection detection.
@@ -207,7 +211,8 @@ Pre-release merging P4 and P5 into a single program.
 ### Added
 - Initial 64-bit GitHub binary release (Linux Qt 5.7.0 / Windows mingw-qt5).
 
-[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.0.0...HEAD
+[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.1.0...HEAD
+[9.1.0]: https://github.com/oscarsaleta/P4/compare/v9.0.0...v9.1.0
 [9.0.0]: https://github.com/oscarsaleta/P4/compare/v8.0.1-beta...v9.0.0
 [8.0.1-beta]: https://github.com/oscarsaleta/P4/compare/v7.0.1...v8.0.1-beta
 [7.0.1]: https://github.com/oscarsaleta/P4/compare/v6.0.0...v7.0.1

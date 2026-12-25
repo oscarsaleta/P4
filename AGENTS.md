@@ -1,6 +1,6 @@
 # AGENTS.md — P4 (Polynomial Planar Phase Portraits)
 
-P4 (**v9.0.0**, LGPLv3+) is a **Maple-free, Qt-free pure-Rust** engine (`dashu`, zero external CAS or native C math deps) paired with a static **Svelte 5 + TypeScript + WebAssembly** web application for computing and plotting qualitative planar phase portraits of polynomial ODEs and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov $(p, q)$ compactifications.
+P4 (**v9.1.0**, LGPLv3+) is a **Maple-free, Qt-free pure-Rust** engine (`dashu`, zero external CAS or native C math deps) paired with a static **Svelte 5 + TypeScript + WebAssembly** web application for computing and plotting qualitative planar phase portraits of polynomial ODEs and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov $(p, q)$ compactifications.
 
 ---
 

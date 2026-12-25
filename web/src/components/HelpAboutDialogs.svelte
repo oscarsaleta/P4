@@ -61,16 +61,21 @@
         or <strong>One point</strong> in the <strong>Study</strong> tab. Weights
         <code>(p, q) = (1, 1)</code> give the Poincaré sphere; other positive integers select
         Poincaré–Lyapunov compactification. Click <strong>Run Study</strong> (runs locally in a Web
-        Worker; use <strong>Cancel</strong> to abort).
+        Worker; use <strong>Cancel</strong> to abort). Smooth Poincaré studies automatically report
+        the Poincaré–Hopf index sum, exact Hamiltonian <code>H(x, y)</code> (when conservative),
+        and Bendixson–Dulac divergence check.
       </p>
     </section>
     <section>
       <h3>3. Interactive Plot Tools</h3>
       <ul>
-        <li><strong>Orbits</strong>: click the canvas in Orbit (+/−/±) mode or enter <code>(x, y)</code> manually.</li>
+        <li><strong>Parameter Explorer</strong>: scrub numeric parameters with min/max/step sliders or Play/Pause animation in the <strong>Equations</strong> tab to explore bifurcations live.</li>
+        <li><strong>Auto Portrait &amp; Flow</strong>: generate all separatrices (flagging candidate saddle connections) plus evenly spaced global orbits in one click; toggle the direction field quiver and directional flow arrows.</li>
+        <li><strong>Orbits</strong>: click the canvas in Orbit (+/−/±) mode or enter <code>(x, y)</code> manually; use <em>Continue</em> to extend the latest orbit or <em>Undo</em>/<em>Clear</em> to remove orbits.</li>
         <li><strong>Separatrices</strong>: click <em>Plot All</em> or pick a singularity directly on the canvas.</li>
-        <li><strong>Curves &amp; Isoclines</strong>: plot implicit curves <code>g(x,y) = 0</code> or isoclines <code>Q − k·P = 0</code> (blank slope = vertical nullcline <code>P = 0</code>).</li>
-        <li><strong>Limit Cycles</strong>: pick two endpoints on the canvas defining a transverse section to search via Brent's method &amp; Floquet multipliers.</li>
+        <li><strong>Curves &amp; Isoclines</strong>: plot implicit curves <code>g(x,y) = 0</code> or isoclines <code>Q − k·P = 0</code> (blank slope = vertical nullcline <code>P = 0</code>), with <em>Undo</em> for the latest curve or isocline.</li>
+        <li><strong>Limit Cycles</strong>: pick two endpoints on the canvas defining a transverse section in <code>ℝ²</code> or compactified Poincaré/PL views. P4 reports both Floquet multiplier <code>μ</code> and period <code>T</code> with an interactive return-map sparkline <code>g(s) = P(s) − s</code>.</li>
+        <li><strong>Filippov Piecewise Styling</strong>: separating curves distinguish crossing, sliding, and escaping segments, and highlight pseudo-equilibria and fold/tangency points.</li>
         <li><strong>Zoom Views</strong>: click <em>+ Zoom View</em> for extra synchronized chart/plane viewports.</li>
       </ul>
     </section>
