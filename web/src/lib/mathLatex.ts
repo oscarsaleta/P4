@@ -67,6 +67,12 @@ export function exprToLatex(expr: string): string {
   s = convertFunction(s, 'sin', (arg) => `\\sin(${exprToLatex(arg)})`);
   s = convertFunction(s, 'cos', (arg) => `\\cos(${exprToLatex(arg)})`);
 
+  // Convert scientific notation like -1.25e-6 or 2.5e+4 to LaTeX \times 10^{...}
+  s = s.replace(
+    /(\d+(?:\.\d+)?)[eE]([+-]?\d+)/g,
+    (_, mant, exp) => `${mant} \\times 10^{${exp.replace(/^\+/, '')}}`,
+  );
+
   // Convert simple numeric fractions like 3/4 (not followed by identifier/paren)
   s = s.replace(/(?<![A-Za-z0-9_)])(\d+)\s*\/\s*(\d+)(?![A-Za-z0-9_(])/g, '\\frac{$1}{$2}');
 
@@ -221,6 +227,21 @@ function parseStudyLogLine(line: string): LogSegment[] {
     ];
   }
 
+  // Transformed infinity chart lines: "U1: z1' = ..., z2' = ..."
+  const chartMatch = line.match(
+    /^(\s*)([UV][12]):\s*z1'\s*=\s*(.+?),\s*z2'\s*=\s*(.+)$/,
+  );
+  if (chartMatch) {
+    const lhs = formatIdentifier(chartMatch[2]);
+    return [
+      { kind: 'text', value: chartMatch[1] },
+      {
+        kind: 'math',
+        latex: `${lhs}:\\; z_{1}' = ${exprToLatex(chartMatch[3])},\\; z_{2}' = ${exprToLatex(chartMatch[4])}`,
+      },
+    ];
+  }
+
   // Chart / vector field equations: "x' = ...", "y' = ...", "dx/dt = ...", "u' = ...", "v' = ..."
   const eqMatch = line.match(/^(\s*)([xyuvz]\d?'|d[xy]\/dt|P|Q|U\d|V\d)\s*=\s*(.+)$/);
   if (eqMatch) {
@@ -231,7 +252,7 @@ function parseStudyLogLine(line: string): LogSegment[] {
         : lhsRaw === 'dy/dt'
           ? '\\dot{y}'
           : lhsRaw.endsWith("'")
-            ? `${lhsRaw.slice(0, -1)}'`
+            ? `${formatIdentifier(lhsRaw.slice(0, -1))}'`
             : formatIdentifier(lhsRaw);
     return [
       { kind: 'text', value: eqMatch[1] },

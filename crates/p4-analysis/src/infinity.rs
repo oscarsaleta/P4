@@ -7,7 +7,8 @@
 
 use dashu_ratio::RBig;
 use p4_poly::{
-    pl_charts, poincare_charts, MpFloat, PlCharts, PoincareCharts, Poly1, Poly2, RealScalar, Vf2,
+    format_poly2_f64, pl_charts, poincare_charts, MpFloat, PlCharts, PoincareCharts, Poly1, Poly2,
+    RealScalar, Vf2,
 };
 use p4_roots::{isolate_real_roots_rbig, real_roots_aberth_mpf};
 
@@ -33,6 +34,27 @@ pub struct InfiniteAnalysis {
     /// Singularities on `U2` (and paired antipodal `V2` for Poincaré, or `V2` separately for PL).
     pub u2_v2_sings: Vec<Singularity>,
     pub log: String,
+}
+
+fn format_chart_poly(poly: &Poly2<f64>) -> String {
+    format_poly2_f64(poly).replace('x', "z1").replace('y', "z2")
+}
+
+fn append_chart_equations(
+    log: &mut String,
+    u1: &Vf2<f64>,
+    v1: &Vf2<f64>,
+    u2: &Vf2<f64>,
+    v2: &Vf2<f64>,
+) {
+    for (name, vf) in [("U1", u1), ("V1", v1), ("U2", u2), ("V2", v2)] {
+        log.push_str(&format!(
+            "{name}: z1' = {}, z2' = {}\n",
+            format_chart_poly(&vf.p),
+            format_chart_poly(&vf.q),
+        ));
+    }
+    log.push('\n');
 }
 
 fn antipodal_chart(chart: ChartKind) -> ChartKind {
@@ -365,6 +387,7 @@ pub fn analyze_infinite_rbig(
         };
         let sdegree = if pc_r.dir_vec_field > 0 { 0 } else { 1 };
         log.push_str("We make a study on the Poincare disc.\n\n");
+        append_chart_equations(&mut log, &pc_f.u1, &pc_f.v1, &pc_f.u2, &pc_f.v2);
 
         if !pc_r.sing_inf {
             let d = pc_r.degree;
@@ -562,6 +585,7 @@ pub fn analyze_infinite_rbig(
         "We make the study on the Poincare-Lyapunov disc of degree ({}, {}).\n",
         config.p_weight, config.q_weight
     ));
+    append_chart_equations(&mut log, &pl_f.u1, &pl_f.v1, &pl_f.u2, &pl_f.v2);
 
     for (vf_r, vf_f, chart) in [
         (&pl_r.u1, &pl_f.u1, ChartKind::U1),
@@ -677,6 +701,7 @@ pub fn analyze_infinite_mpf(
         };
         let sdegree = if pc_m.dir_vec_field > 0 { 0 } else { 1 };
         log.push_str("We make a study on the Poincare disc.\n\n");
+        append_chart_equations(&mut log, &pc_f.u1, &pc_f.v1, &pc_f.u2, &pc_f.v2);
 
         if !pc_m.sing_inf {
             let h_u1 = pc_m.u1.p.eval_at_y(&zero);
@@ -812,6 +837,11 @@ pub fn analyze_infinite_mpf(
             ),
         ),
     };
+    log.push_str(&format!(
+        "We make the study on the Poincare-Lyapunov disc of degree ({}, {}).\n",
+        config.p_weight, config.q_weight
+    ));
+    append_chart_equations(&mut log, &pl_f.u1, &pl_f.v1, &pl_f.u2, &pl_f.v2);
     for (vf_m, vf_f, chart) in [
         (&pl_m.u1, &pl_f.u1, ChartKind::U1),
         (&pl_m.v1, &pl_f.v1, ChartKind::V1),

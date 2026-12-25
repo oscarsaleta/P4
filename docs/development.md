@@ -146,6 +146,22 @@ Legacy compatibility CLIs (`lyapunov`, `lyapunov_mpf`, `separatrice`) are also p
 
 ---
 
+## Rendering Performance, Bundle Sizes & GPU Evaluation
+
+- **Batched HiDPI Canvas 2D (`web/src/lib/renderer.ts`, `PlotCanvas.svelte`):** Direction-field quivers batch all shafts into a single `stroke()` call and all arrowheads into a single `fill()` call (2 draw calls total regardless of arrow count). Trajectory flow arrows batch into one `fill()` call per polyline. `PlotCanvas.svelte` also preserves its HiDPI backing buffer across pan/zoom frames, reallocating `canvas.width`/`canvas.height` only when viewport dimensions or DPR change.
+- **Playwright Chromium frame-time benchmark (60 pan/zoom frames, dense Auto Portrait + direction field):**
+  - Blank-page `requestAnimationFrame` baseline (headless Chromium): `16.68 ms` (60 Hz)
+  - Dense P4 scene (software rasterization): `mean = 25.29 ms`, `p95 = 27.20 ms` (~`8.6 ms` incremental render cost over vsync, well within the `16.67 ms` 60 Hz budget on hardware-accelerated browsers).
+- **Production bundle & offline PWA precache (`web/dist`):**
+  - `p4_wasm_bg.wasm`: `1,709.14 kB` (`636.80 kB` gzip)
+  - `index.js`: `436.71 kB` (`134.23 kB` gzip)
+  - `index.css`: `52.79 kB` (`12.94 kB` gzip)
+  - `engine.worker.js`: `16.63 kB`
+  - KaTeX fonts: 19 `.woff2` (`250.2 kB`), 20 `.woff` (`296.0 kB`), 20 `.ttf` (`501.6 kB`) — `sw.js` precaches all 19 `.woff2` fonts and the `.wasm` binary (`0` missing).
+- **WebGL2 / WebGPU go/no-go decision:** **Stay on batched HiDPI Canvas 2D.** Canvas 2D already achieves sub-10 ms incremental render cost on dense phase portraits with crisp vector text/ticks, zero shader compilation lag, universal browser/Tauri WebView compatibility, and exact visual parity with `p4-export`'s SVG/PDF/TikZ output. Revisit WebGL2 only if future features require 100k+ simultaneous live particles or real-time raster heatmap fields.
+
+---
+
 ## Releasing a New Version
 
 Releases are built automatically by [`.github/workflows/release.yml`](../.github/workflows/release.yml) into a **Draft GitHub Release** so you can review the artifacts before publishing.

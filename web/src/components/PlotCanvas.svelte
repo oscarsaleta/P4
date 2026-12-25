@@ -72,8 +72,12 @@
   $effect(() => {
     if (!canvasEl || !cam || width <= 0 || heightPx <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    canvasEl.width = Math.round(width * dpr);
-    canvasEl.height = Math.round(heightPx * dpr);
+    const targetW = Math.round(width * dpr);
+    const targetH = Math.round(heightPx * dpr);
+    if (canvasEl.width !== targetW || canvasEl.height !== targetH) {
+      canvasEl.width = targetW;
+      canvasEl.height = targetH;
+    }
     const ctx = canvasEl.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

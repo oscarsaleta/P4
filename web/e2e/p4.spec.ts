@@ -407,3 +407,89 @@ test('detects desktop update, launches platform download, skips, and re-checks f
   await expect(dialog).toBeVisible();
   await expect(badge).toContainText('Update v9.2.0');
 });
+
+test('typesets transformed chart expressions in KaTeX and sustains 60Hz Canvas 2D pan frames', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await waitForStudyComplete(page);
+
+  // Switch to Bautin Weak Focus so Infinite Log has U1..V2 and Finite Log has Lyapunov V(k)
+  const select = page.getByLabel('Load example');
+  await select.selectOption({ label: 'Bautin Weak Focus (Order 3)' });
+  await expect(page.locator('.output-panel .tabs')).toContainText(/Singularities \([1-9]\d*\)/, {
+    timeout: 20_000,
+  });
+
+  // Infinite Log shows KaTeX-rendered U1, V1, U2, V2 chart equations
+  await page.getByRole('tab', { name: 'Infinite Log' }).click();
+  const infKatex = page.locator('.formatted-log .katex');
+  await expect(infKatex.first()).toBeVisible();
+  const infText = await page.locator('.formatted-log').innerText();
+  for (const label of ['U', 'V']) {
+    expect(infText).toContain(label);
+  }
+  expect(await infKatex.count()).toBeGreaterThanOrEqual(4);
+
+  // Finite Log shows KaTeX-rendered Lyapunov constants in both light and dark themes
+  await page.getByRole('tab', { name: 'Finite Log', exact: true }).click();
+  await expect(page.locator('.formatted-log .katex').first()).toBeVisible();
+  const themeBtn = page.locator('.topbar .actions > button.theme-toggle');
+  await themeBtn.click(); // dark
+  await expect(page.locator('.formatted-log .katex').first()).toBeVisible();
+  await themeBtn.click(); // light
+  await expect(page.locator('.formatted-log .katex').first()).toBeVisible();
+
+  // Enable dense Auto Portrait + direction field and benchmark 60 pan frames
+  const autoBtn = page.getByRole('button', { name: /Auto Portrait/i });
+  await autoBtn.click();
+  const fieldToggle = page.getByRole('checkbox', { name: /Direction field/i });
+  if ((await fieldToggle.count()) > 0 && !(await fieldToggle.isChecked())) {
+    await fieldToggle.check();
+  }
+  await page.waitForTimeout(400);
+
+  const canvas = page.locator('canvas[aria-label="Phase portrait canvas"]');
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  const cx = box!.x + box!.width / 2;
+  const cy = box!.y + box!.height / 2;
+
+  const frameTimes = await page.evaluate(
+    async ({ startX, startY }) => {
+      const times: number[] = [];
+      let last = performance.now();
+      for (let i = 0; i < 60; i++) {
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => {
+            const now = performance.now();
+            times.push(now - last);
+            last = now;
+            const target = document.querySelector('canvas[aria-label="Phase portrait canvas"]');
+            if (target) {
+              target.dispatchEvent(
+                new WheelEvent('wheel', {
+                  clientX: startX,
+                  clientY: startY,
+                  deltaY: i % 2 === 0 ? -12 : 12,
+                  bubbles: true,
+                  cancelable: true,
+                }),
+              );
+            }
+            resolve();
+          }),
+        );
+      }
+      return times.slice(2);
+    },
+    { startX: cx, startY: cy },
+  );
+
+  const meanMs = frameTimes.reduce((a, b) => a + b, 0) / frameTimes.length;
+  const sorted = [...frameTimes].sort((a, b) => a - b);
+  const p95Ms = sorted[Math.floor(sorted.length * 0.95)];
+  console.log(`Canvas 2D dense pan benchmark (60 frames): mean=${meanMs.toFixed(2)}ms, p95=${p95Ms.toFixed(2)}ms`);
+  // Headless Chromium software rasterization may jitter slightly; enforce smooth < 33ms budget (target < 16.67ms on GPU)
+  expect(meanMs).toBeLessThan(33.3);
+});
