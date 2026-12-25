@@ -95,6 +95,10 @@ export function darkPalette(): ColorPalette {
     center: '#a78bfa',
     semi_elementary: '#cbd5e1',
     non_elementary: '#fb7185',
+    filippov_sliding: '#fbbf24',
+    filippov_escaping: '#f472b6',
+    pseudo_equilibrium: '#34d399',
+    fold_point: '#fb923c',
   };
 }
 
@@ -104,7 +108,7 @@ export function paletteForTheme(theme: ResolvedTheme): ColorPalette {
 
 export function isPaletteEqual(a: ColorPalette, b: ColorPalette): boolean {
   const keys = Object.keys(defaultPalette()) as (keyof ColorPalette)[];
-  return keys.every((k) => a[k].toLowerCase() === b[k].toLowerCase());
+  return keys.every((k) => (a[k] ?? '').toLowerCase() === (b[k] ?? '').toLowerCase());
 }
 
 /**
@@ -124,8 +128,14 @@ export function adaptPaletteForTheme(
   const next = { ...current };
   const keys = Object.keys(defaultPalette()) as (keyof ColorPalette)[];
   for (const k of keys) {
-    if (current[k].toLowerCase() === fromDefaults[k].toLowerCase()) {
-      next[k] = toDefaults[k];
+    const curVal = current[k];
+    const fromVal = fromDefaults[k];
+    const toVal = toDefaults[k];
+    if (
+      toVal !== undefined &&
+      (curVal === undefined || (fromVal !== undefined && curVal.toLowerCase() === fromVal.toLowerCase()))
+    ) {
+      next[k] = toVal;
     }
   }
   return next;

@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use p4_analysis::{
-    study_vector_field_mpf, study_vector_field_rbig, ChartKind, Singularity, StudyConfig, StudyType,
+    analyze_filippov_boundary_points, study_vector_field_mpf, study_vector_field_rbig, ChartKind,
+    FilippovBoundaryPoint, Singularity, StudyConfig, StudyType,
 };
 use p4_curves::{
     isocline_poly, trace_poly_bundle_f64, trace_poly_bundle_rbig, CurveTraces, TraceConfig,
@@ -20,8 +21,9 @@ use crate::project::{
     IntegrationSettings, Project, StudyMode, VectorFieldSpec, ViewKind, ViewSettings,
 };
 use crate::scene::{
-    project_curve_traces, separatrix_to_dto, BendixsonDulacDto, LimitCycleDto, OrbitDto,
-    PoincareHopfDto, PolylineDto, SceneSnapshot, SingularityDto, StudyResult,
+    classify_separating_curve_polylines, project_curve_traces, separatrix_to_dto,
+    BendixsonDulacDto, LimitCycleDto, OrbitDto, PoincareHopfDto, PolylineDto, SceneSnapshot,
+    SingularityDto, StudyResult,
 };
 use crate::EngineError;
 
@@ -249,6 +251,7 @@ pub struct Session {
     shared_params: BTreeMap<String, ParamValue>,
     /// `(singularity, is_infinite, vf_index, is_virtual)`
     singularities: Vec<(Singularity, bool, usize, bool)>,
+    filippov_points: Vec<FilippovBoundaryPoint>,
     gcf_traces: Vec<CurveTraces>,
     sep_traces: Vec<CurveTraces>,
     orbits: Vec<Orbit>,
@@ -285,6 +288,7 @@ impl Session {
             reduced_rbig: Vec::new(),
             shared_params: BTreeMap::new(),
             singularities: Vec::new(),
+            filippov_points: Vec::new(),
             gcf_traces: Vec::new(),
             sep_traces: Vec::new(),
             orbits: Vec::new(),
@@ -541,6 +545,7 @@ impl Session {
 
         // Parse and trace separating curves using piece 0's parameter map
         let mut sep_polys = Vec::with_capacity(n_curves);
+        let mut sep_polys_rbig: Vec<Option<Poly2<RBig>>> = Vec::with_capacity(n_curves);
         let mut sep_traces = Vec::new();
         for (k, cs) in self.project.separating_curves.iter().enumerate() {
             if is_cancelled() {
@@ -554,9 +559,11 @@ impl Session {
             used_num_any |= parsed.used_numeric_constants();
             let traces = match &parsed {
                 ParsedPoly::Exact(pr) => {
+                    sep_polys_rbig.push(Some(pr.clone()));
                     trace_poly_bundle_rbig(pr, cfg.p_weight, cfg.q_weight, &trace_cfg)?
                 }
                 ParsedPoly::Numeric { poly, .. } => {
+                    sep_polys_rbig.push(None);
                     trace_poly_bundle_f64(&poly.to_f64(), cfg.p_weight, cfg.q_weight, &trace_cfg)?
                 }
             };
@@ -606,10 +613,32 @@ impl Session {
             });
         }
 
+        let filippov_points = if n_vf > 1 && n_curves > 0 {
+            let pts = analyze_filippov_boundary_points(
+                &red_rbig_fields,
+                &compiled.piecewise.vector_fields,
+                &sep_polys_rbig,
+                &compiled.piecewise.separating_curves,
+                &compiled.piecewise.vf_regions,
+                &cfg,
+            );
+            if !pts.is_empty() {
+                fin_log.push_str("=== Filippov Switching Boundary ===\n");
+                for fp in &pts {
+                    fin_log.push_str(&fp.label);
+                    fin_log.push('\n');
+                }
+            }
+            pts
+        } else {
+            Vec::new()
+        };
+
         self.compiled = Some(compiled);
         self.reduced_rbig = red_rbig_fields;
         self.shared_params = shared_params;
         self.singularities = all_sings;
+        self.filippov_points = filippov_points;
         self.gcf_traces = gcf_traces;
         self.sep_traces = sep_traces;
         self.orbits.clear();
@@ -634,7 +663,7 @@ impl Session {
         comp: Compactification,
         view: ViewMode,
     ) -> Result<StudyResult, EngineError> {
-        let singularities = self
+        let mut singularities: Vec<SingularityDto> = self
             .singularities
             .iter()
             .enumerate()
@@ -642,16 +671,34 @@ impl Session {
                 SingularityDto::from_singularity(i, s, *is_inf, *is_virt, comp, view)
             })
             .collect();
+        let base_idx = singularities.len();
+        for (j, fp) in self.filippov_points.iter().enumerate() {
+            singularities.push(SingularityDto::from_filippov_point(
+                base_idx + j,
+                fp,
+                comp,
+                view,
+            ));
+        }
         let gcf_curves = self
             .gcf_traces
             .iter()
             .flat_map(|t| project_curve_traces(t, comp, view))
             .collect();
-        let separating_curves = self
-            .sep_traces
-            .iter()
-            .flat_map(|t| project_curve_traces(t, comp, view))
-            .collect();
+        let separating_curves = if let Some(ref sys) = self.compiled {
+            self.sep_traces
+                .iter()
+                .enumerate()
+                .flat_map(|(k, t)| {
+                    classify_separating_curve_polylines(t, k, &sys.piecewise, comp, view)
+                })
+                .collect()
+        } else {
+            self.sep_traces
+                .iter()
+                .flat_map(|t| project_curve_traces(t, comp, view))
+                .collect()
+        };
         Ok(StudyResult {
             singularities,
             gcf_curves,
@@ -760,6 +807,11 @@ impl Session {
         view: Option<ViewSettings>,
     ) -> Result<Vec<OrbitDto>, EngineError> {
         let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
+        if sing_index >= self.singularities.len()
+            && sing_index < self.singularities.len() + self.filippov_points.len()
+        {
+            return Ok(Vec::new());
+        }
         let (sing, _, _, _) = self.singularities.get(sing_index).ok_or_else(|| {
             EngineError::InvalidProject(format!("invalid singularity index {sing_index}"))
         })?;

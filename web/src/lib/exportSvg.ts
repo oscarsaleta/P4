@@ -67,6 +67,16 @@ function singularitySvg(
     const pts = `${fmt(x)},${fmt(y - r - 1)} ${fmt(x + r + 1)},${fmt(y + r)} ${fmt(x - r - 1)},${fmt(y + r)}`;
     return `<polygon points="${pts}" fill="${color}" />`;
   }
+  if (shape === 'ring_dot') {
+    return (
+      `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${r + 2}" fill="none" stroke="${color}" stroke-width="2" />` +
+      `<circle cx="${fmt(x)}" cy="${fmt(y)}" r="${r - 2}" fill="${color}" />`
+    );
+  }
+  if (shape === 'hollow_diamond') {
+    const pts = `${fmt(x)},${fmt(y - r - 1)} ${fmt(x + r + 1)},${fmt(y)} ${fmt(x)},${fmt(y + r + 1)} ${fmt(x - r - 1)},${fmt(y)}`;
+    return `<polygon points="${pts}" fill="${escapeXml(scene.palette.background)}" stroke="${color}" stroke-width="2" />`;
+  }
   return `<path d="M${fmt(x - r)},${fmt(y - r)} L${fmt(x + r)},${fmt(y + r)} M${fmt(x + r)},${fmt(y - r)} L${fmt(x - r)},${fmt(y + r)}" stroke="${color}" stroke-width="2" stroke-linecap="round" />`;
 }
 
@@ -124,7 +134,15 @@ export function sceneToSvg(
 
   if (study) {
     for (const c of study.gcf_curves) emitLine(c, palette.gcf, 1.5, '6 4');
-    for (const c of study.separating_curves) emitLine(c, palette.separating_curve, 1.8, '8 4');
+    for (const c of study.separating_curves) {
+      if (c.filippov_mode === 'sliding') {
+        emitLine(c, palette.filippov_sliding ?? '#d97706', 3.0);
+      } else if (c.filippov_mode === 'escaping') {
+        emitLine(c, palette.filippov_escaping ?? '#be185d', 2.6, '2 4');
+      } else {
+        emitLine(c, palette.separating_curve, 1.8, '6 4');
+      }
+    }
   }
   for (const c of scene.arbitraryCurves) emitLine(c, palette.arbitrary_curve, 1.5);
   for (const c of scene.isoclines) emitLine(c, palette.isocline, 1.2, '3 3');

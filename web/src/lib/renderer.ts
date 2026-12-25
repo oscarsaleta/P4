@@ -120,7 +120,9 @@ export function viewToR2(
   }
 }
 
-export function singularityShape(kind: SingularityDto['kind']): 'square' | 'diamond' | 'triangle' | 'cross' {
+export function singularityShape(
+  kind: SingularityDto['kind'],
+): 'square' | 'diamond' | 'triangle' | 'cross' | 'ring_dot' | 'hollow_diamond' {
   switch (kind) {
     case 'saddle':
     case 'node':
@@ -131,6 +133,10 @@ export function singularityShape(kind: SingularityDto['kind']): 'square' | 'diam
       return 'diamond';
     case 'semi_elementary':
       return 'triangle';
+    case 'pseudo_equilibrium':
+      return 'ring_dot';
+    case 'fold_point':
+      return 'hollow_diamond';
     default:
       return 'cross';
   }
@@ -149,6 +155,10 @@ export function singularityColor(s: SingularityDto, p: ColorPalette): string {
       return p.center;
     case 'semi_elementary':
       return p.semi_elementary;
+    case 'pseudo_equilibrium':
+      return p.pseudo_equilibrium ?? '#059669';
+    case 'fold_point':
+      return p.fold_point ?? '#ea580c';
     default:
       return p.non_elementary;
   }
@@ -228,6 +238,23 @@ function drawSingularity(
     ctx.lineTo(x - r - 1, y + r);
     ctx.closePath();
     ctx.fill();
+  } else if (shape === 'ring_dot') {
+    ctx.beginPath();
+    ctx.arc(x, y, r + 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, r - 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (shape === 'hollow_diamond') {
+    ctx.fillStyle = palette.background;
+    ctx.beginPath();
+    ctx.moveTo(x, y - r - 1);
+    ctx.lineTo(x + r + 1, y);
+    ctx.lineTo(x, y + r + 1);
+    ctx.lineTo(x - r - 1, y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   } else {
     ctx.beginPath();
     ctx.moveTo(x - r, y - r);
@@ -330,7 +357,30 @@ export function renderScene(
       drawPolyline(ctx, c, width, height, cam, palette.gcf, 1.5, [6, 4]);
     }
     for (const c of study.separating_curves) {
-      drawPolyline(ctx, c, width, height, cam, palette.separating_curve, 1.8, [8, 4]);
+      if (c.filippov_mode === 'sliding') {
+        drawPolyline(
+          ctx,
+          c,
+          width,
+          height,
+          cam,
+          palette.filippov_sliding ?? '#d97706',
+          3.0,
+        );
+      } else if (c.filippov_mode === 'escaping') {
+        drawPolyline(
+          ctx,
+          c,
+          width,
+          height,
+          cam,
+          palette.filippov_escaping ?? '#be185d',
+          2.6,
+          [2, 4],
+        );
+      } else {
+        drawPolyline(ctx, c, width, height, cam, palette.separating_curve, 1.8, [6, 4]);
+      }
     }
   }
 

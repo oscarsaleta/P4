@@ -499,3 +499,122 @@ fn poincare_hopf_dto_populated_for_smooth_and_na_for_piecewise() {
     assert!(!ph_pw.applicable);
     assert!(ph_pw.note.contains("piecewise"));
 }
+
+#[test]
+fn filippov_visualization_detects_sliding_pseudo_eq_and_folds() {
+    use p4_engine::{RegionAssignment, SeparatingCurveSpec, VectorFieldSpec};
+
+    // 1. Built-in Piecewise Filippov Circle: separating curve should have classified segments
+    let examples = builtin_examples();
+    let circle = examples
+        .iter()
+        .find(|p| p.name == "Piecewise Filippov Circle")
+        .unwrap()
+        .clone();
+    let mut sc = Session::new(circle).unwrap();
+    let rc = sc.study(&mut |_, _| {}, &|| false).unwrap();
+    assert!(!rc.separating_curves.is_empty());
+    assert!(
+        rc.separating_curves
+            .iter()
+            .any(|seg| seg.filippov_mode.is_some()),
+        "expected Filippov mode tags on separating curve"
+    );
+
+    // 2. Sliding pseudo-equilibrium at (0, 0): h = y, f+ = (1 - x, -1), f- = (-1 - x, 1)
+    let sliding_proj = Project {
+        vector_fields: vec![
+            VectorFieldSpec {
+                xdot: "1 - x".into(),
+                ydot: "-1".into(),
+                gcf: "0".into(),
+                params: vec![],
+            },
+            VectorFieldSpec {
+                xdot: "-1 - x".into(),
+                ydot: "1".into(),
+                gcf: "0".into(),
+                params: vec![],
+            },
+        ],
+        separating_curves: vec![SeparatingCurveSpec {
+            expr: "y".into(),
+            num_points: 200,
+        }],
+        vf_regions: vec![
+            RegionAssignment {
+                index: 0,
+                signs: vec![1],
+            },
+            RegionAssignment {
+                index: 1,
+                signs: vec![-1],
+            },
+        ],
+        ..Project::default()
+    };
+    let mut ss = Session::new(sliding_proj).unwrap();
+    let rs = ss.study(&mut |_, _| {}, &|| false).unwrap();
+    let pe = rs
+        .singularities
+        .iter()
+        .find(|s| s.kind == "pseudo_equilibrium")
+        .expect("expected pseudo_equilibrium at origin");
+    assert!(pe.x0.abs() < 1e-6 && pe.y0.abs() < 1e-6);
+    assert_eq!(pe.stability.as_deref(), Some("stable"));
+    assert!(
+        rs.separating_curves
+            .iter()
+            .any(|c| c.filippov_mode.as_deref() == Some("sliding")),
+        "expected sliding segment on y = 0"
+    );
+
+    // 3. Visible fold at (0, 0): h = y, f+ = (1, x), f- = (1, -1)
+    let fold_proj = Project {
+        vector_fields: vec![
+            VectorFieldSpec {
+                xdot: "1".into(),
+                ydot: "x".into(),
+                gcf: "0".into(),
+                params: vec![],
+            },
+            VectorFieldSpec {
+                xdot: "1".into(),
+                ydot: "-1".into(),
+                gcf: "0".into(),
+                params: vec![],
+            },
+        ],
+        separating_curves: vec![SeparatingCurveSpec {
+            expr: "y".into(),
+            num_points: 200,
+        }],
+        vf_regions: vec![
+            RegionAssignment {
+                index: 0,
+                signs: vec![1],
+            },
+            RegionAssignment {
+                index: 1,
+                signs: vec![-1],
+            },
+        ],
+        ..Project::default()
+    };
+    let mut sf = Session::new(fold_proj).unwrap();
+    let rf = sf.study(&mut |_, _| {}, &|| false).unwrap();
+    let fold = rf
+        .singularities
+        .iter()
+        .find(|s| s.kind == "fold_point")
+        .expect("expected fold_point at origin");
+    assert!(fold.x0.abs() < 1e-6 && fold.y0.abs() < 1e-6);
+    assert!(rf
+        .separating_curves
+        .iter()
+        .any(|c| c.filippov_mode.as_deref() == Some("crossing")));
+    assert!(rf
+        .separating_curves
+        .iter()
+        .any(|c| c.filippov_mode.as_deref() == Some("escaping")));
+}
