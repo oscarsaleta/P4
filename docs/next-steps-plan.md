@@ -32,12 +32,12 @@ This document captures:
   - *Verification:* Unit and integration tests on planar Filippov systems with crossing, sliding, escaping, fold points, and pseudo-equilibria (including the built-in Filippov circle example).
 
 - [ ] **Interval Newton / Krawczyk subdivision & RUR in `p4-roots`**
-  - *Current state:* [`crates/p4-roots/src/bivariate.rs`](../crates/p4-roots/src/bivariate.rs) relies on exact Sylvester resultant $\operatorname{Res}_y(P, Q)$, generic shearing, Sturm/Aberth–Ehrlich isolation, and 2D Newton polishing. Resultant degree grows as $O(d^2)$.
+  - *Current state:* [`crates/p4-roots/src/bivariate.rs`](../crates/p4-roots/src/bivariate.rs) relies on exact Sylvester resultant $\mathrm{Res}_y(P, Q)$, generic shearing, Sturm/Aberth–Ehrlich isolation, and 2D Newton polishing. Resultant degree grows as $O(d^2)$.
   - *Target:* Add an interval Newton / Krawczyk subdivision numeric fallback (and evaluate Rational Univariate Representation for exact mode) so higher-degree systems remain fast and certified without resultant blow-up.
   - *Verification:* Benchmark and root-count checks on degree 4–7 bivariate systems, verifying backward residuals and uniqueness/completeness in bounded domains.
 
 - [ ] **Singular-point branch following in `p4-curves`**
-  - *Current state:* [`crates/p4-curves/src/tracer.rs`](../crates/p4-curves/src/tracer.rs) performs square-free decomposition and adaptive quadtree refinement near $\nabla F = 0$, halting Newton projection when $\|\nabla F\|^2 < 10^{-24}$.
+  - *Current state:* [`crates/p4-curves/src/tracer.rs`](../crates/p4-curves/src/tracer.rs) performs square-free decomposition and adaptive quadtree refinement near $\nabla F = 0$, halting Newton projection when $\lVert\nabla F\rVert^2 < 10^{-24}$.
   - *Target:* Resolve and explicitly trace branches through nodal, cuspidal, and tacnodal self-intersections ($\nabla F = 0$) so connected implicit curves do not fragment or misconnect at singularities.
   - *Verification:* Continuity and residual tests on lemniscates, nodal cubics, cusps, and intersecting algebraic curves.
 
@@ -79,10 +79,10 @@ This document captures:
   - Style crossing, sliding, and escaping segments of separating curves distinctly on the canvas and in exports.
   - Locate, classify, and render **pseudo-equilibria** and **fold/tangency points** ($\nabla h \cdot f^\pm = 0$) in the Singularities table and plot.
 - [x] **Poincaré–Hopf index sum verification**
-  - Compute and display $\sum \operatorname{ind}(p)$ on the Poincaré sphere (expected sum $= 2$ for isolated singularities on $S^2$, accounting for antipodal pairing) as an automatic topological sanity check after every study.
+  - Compute and display $\sum \mathrm{ind}(p)$ on the Poincaré sphere (expected sum $= 2$ for isolated singularities on $S^2$, accounting for antipodal pairing) as an automatic topological sanity check after every study.
 - [x] **Exact Hamiltonian $H(x, y)$ & Bendixson–Dulac divergence check**
   - Compute and display the exact Hamiltonian $H(x, y)$ when a Hamiltonian center is identified.
-  - Evaluate $\operatorname{div}(P, Q) = \partial_x P + \partial_y Q$ sign checks (constant sign on simply connected regions) to certify non-existence of limit cycles.
+  - Evaluate $\mathrm{div}(P, Q) = \partial_x P + \partial_y Q$ sign checks (constant sign on simply connected regions) to certify non-existence of limit cycles.
 - [x] **Limit cycle search across compactified PO/PL charts**
   - Extend [`crates/p4-ode/src/limit_cycles.rs`](../crates/p4-ode/src/limit_cycles.rs) so transverse Poincaré sections can cross the outer annulus/charts rather than operating strictly in finite $\mathbb{R}^2$.
 
