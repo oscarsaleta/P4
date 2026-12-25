@@ -347,6 +347,39 @@ pub fn project_to_view(
     }
 }
 
+/// Convert a 2D view coordinate `[u, v]` back into a [`SpherePoint`] under `comp` and `view`.
+///
+/// Inverse of [`project_to_view`]; returns `None` outside the compactified disc or on `z2 = 0`.
+pub fn view_to_sphere(
+    u: f64,
+    v: f64,
+    comp: Compactification,
+    view: ViewMode,
+) -> Option<SpherePoint> {
+    if !u.is_finite() || !v.is_finite() {
+        return None;
+    }
+    match (comp, view) {
+        (_, ViewMode::Plane { .. }) => Some(r2_to_sphere(u, v, comp)),
+        (Compactification::Poincare { projection }, ViewMode::Disc) => {
+            ucircle_to_psphere(u, v, projection).map(SpherePoint::Poincare)
+        }
+        (Compactification::PoincareLyapunov { .. }, ViewMode::Disc) => annulus_to_plsphere(u, v),
+        (_, ViewMode::Chart(c)) => {
+            if c != ChartKind::R2 && v.abs() < 1e-12 {
+                return None;
+            }
+            if matches!(comp, Compactification::PoincareLyapunov { .. })
+                && c != ChartKind::R2
+                && v <= 0.0
+            {
+                return None;
+            }
+            chart_to_sphere(u, v, c, comp).ok()
+        }
+    }
+}
+
 /// Convert an `R2` Cartesian point into a [`SpherePoint`] under `comp`.
 pub fn r2_to_sphere(x: f64, y: f64, comp: Compactification) -> SpherePoint {
     match comp {

@@ -156,6 +156,7 @@ export interface OrbitDto {
 export interface LimitCycleDto {
   section_param: number;
   seed_r2: [number, number];
+  seed_view?: [number, number] | null;
   floquet_multiplier: number;
   stability: string;
   orbit: OrbitDto;
@@ -312,6 +313,7 @@ export type WorkerRequest =
       p0: [number, number];
       p1: [number, number];
       gridSamples: number;
+      sectionSpace?: string;
       view?: ViewSettings;
     }
   | { id: number; op: 'find_nearest_singularity'; u: number; v: number; view?: ViewSettings }

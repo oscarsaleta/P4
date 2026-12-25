@@ -12,7 +12,7 @@ use p4_curves::{
 use p4_ode::{
     find_limit_cycles, integrate_orbit, plot_all_separatrices, plot_singularity_separatrices,
     r2_to_sphere, Compactification, CompiledSystem, IntParams, LimitCycle, LimitCycleConfig, Orbit,
-    PiecewiseSystem, SeparatrixTrace, ViewMode,
+    PiecewiseSystem, SectionSpace, SeparatrixTrace, ViewMode,
 };
 use p4_poly::parser::{parse_param_value, parse_poly2_expr, ParamValue, ParsedPoly};
 use p4_poly::{Poly2, RBig, Vf2};
@@ -896,11 +896,24 @@ impl Session {
         Ok(dtos)
     }
 
-    /// Search for limit cycles intersecting transverse segment `[p0, p1]`.
+    /// Search for limit cycles intersecting transverse segment `[p0, p1]` in Cartesian `R²`.
     pub fn find_limit_cycles(
         &mut self,
         p0: [f64; 2],
         p1: [f64; 2],
+        grid_samples: usize,
+        view: Option<ViewSettings>,
+    ) -> Result<Vec<LimitCycleDto>, EngineError> {
+        self.find_limit_cycles_in_space(p0, p1, SectionSpace::R2, grid_samples, view)
+    }
+
+    /// Search for limit cycles intersecting transverse segment `[p0, p1]` in `section_space`
+    /// (`R2`, Poincaré/PL `Disc`, or directional `Chart`).
+    pub fn find_limit_cycles_in_space(
+        &mut self,
+        p0: [f64; 2],
+        p1: [f64; 2],
+        section_space: SectionSpace,
         grid_samples: usize,
         view: Option<ViewSettings>,
     ) -> Result<Vec<LimitCycleDto>, EngineError> {
@@ -917,6 +930,7 @@ impl Session {
         let lc_cfg = LimitCycleConfig {
             p0,
             p1,
+            section_space,
             grid_samples: grid_samples.clamp(4, 2_000),
             ..LimitCycleConfig::default()
         };
