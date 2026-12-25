@@ -144,8 +144,11 @@ describe('renderer geometry', () => {
       limitCycles: [],
       view: proj.view,
       palette: proj.colors,
+      directionField: [{ pos: [0.2, 0.2], dir: [1, 0] }],
+      showFlowArrows: true,
     });
     expect(ctx.fillRect).toHaveBeenCalledTimes(2); // background + saddle square
     expect(ctx.arc).toHaveBeenCalledTimes(1); // Poincaré circle
+    expect(ctx.fill).toHaveBeenCalledTimes(1); // direction-field arrowhead
   });
 });

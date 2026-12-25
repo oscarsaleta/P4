@@ -167,6 +167,10 @@ impl SingularityDto {
     }
 }
 
+fn default_flow_dir() -> i8 {
+    1
+}
+
 /// Serializable polyline chunk with optional jump break.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PolylineDto {
@@ -175,6 +179,15 @@ pub struct PolylineDto {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filippov_mode: Option<String>,
+    #[serde(default = "default_flow_dir")]
+    pub flow_dir: i8,
+}
+
+/// One normalized direction-field arrow in view coordinates.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DirectionArrowDto {
+    pub pos: [f64; 2],
+    pub dir: [f64; 2],
 }
 
 /// Serializable crossing event DTO.
@@ -205,7 +218,9 @@ impl OrbitDto {
     ) -> Self {
         let mut segments = Vec::new();
         let mut cur: Vec<[f64; 2]> = Vec::new();
+        let mut cur_dir: i8 = 1;
         for op in &orbit.points {
+            let op_dir = if op.dir < 0 { -1 } else { 1 };
             let Some(uv) = project_to_view(op.point, comp, view)
                 .filter(|p| p[0].is_finite() && p[1].is_finite())
             else {
@@ -215,6 +230,7 @@ impl OrbitDto {
                         stable,
                         label: label.clone(),
                         filippov_mode: None,
+                        flow_dir: cur_dir,
                     });
                 } else {
                     cur.clear();
@@ -228,10 +244,31 @@ impl OrbitDto {
                         stable,
                         label: label.clone(),
                         filippov_mode: None,
+                        flow_dir: cur_dir,
                     });
                 } else {
                     cur.clear();
                 }
+                cur_dir = op_dir;
+            } else if !cur.is_empty() && op_dir != cur_dir {
+                let junction = cur.last().copied();
+                if cur.len() >= 2 {
+                    segments.push(PolylineDto {
+                        points: std::mem::take(&mut cur),
+                        stable,
+                        label: label.clone(),
+                        filippov_mode: None,
+                        flow_dir: cur_dir,
+                    });
+                } else {
+                    cur.clear();
+                }
+                if let Some(j) = junction {
+                    cur.push(j);
+                }
+                cur_dir = op_dir;
+            } else if cur.is_empty() {
+                cur_dir = op_dir;
             }
             cur.push(uv);
         }
@@ -241,6 +278,7 @@ impl OrbitDto {
                 stable,
                 label,
                 filippov_mode: None,
+                flow_dir: cur_dir,
             });
         }
         let crossings = orbit
@@ -366,6 +404,7 @@ pub fn project_chart_polylines(
                     stable: None,
                     label: None,
                     filippov_mode: None,
+                    flow_dir: 1,
                 });
             } else {
                 pts.clear();
@@ -377,6 +416,7 @@ pub fn project_chart_polylines(
                 stable: None,
                 label: None,
                 filippov_mode: None,
+                flow_dir: 1,
             });
         }
     }
@@ -410,6 +450,7 @@ pub fn project_cylinder_polylines(
                     stable: None,
                     label: None,
                     filippov_mode: None,
+                    flow_dir: 1,
                 });
             } else {
                 pts.clear();
@@ -421,6 +462,7 @@ pub fn project_cylinder_polylines(
                 stable: None,
                 label: None,
                 filippov_mode: None,
+                flow_dir: 1,
             });
         }
     }
@@ -601,6 +643,7 @@ pub fn classify_separating_curve_polylines(
                         stable: None,
                         label: None,
                         filippov_mode: cur_mode.map(str::to_owned),
+                        flow_dir: 1,
                     });
                 } else {
                     cur_pts.clear();
@@ -617,6 +660,7 @@ pub fn classify_separating_curve_polylines(
                         stable: None,
                         label: None,
                         filippov_mode: cur_mode.map(str::to_owned),
+                        flow_dir: 1,
                     });
                 } else {
                     cur_pts.clear();
@@ -639,6 +683,7 @@ pub fn classify_separating_curve_polylines(
                         stable: None,
                         label: None,
                         filippov_mode: cur_mode.map(str::to_owned),
+                        flow_dir: 1,
                     });
                 } else {
                     cur_pts.clear();
@@ -653,6 +698,7 @@ pub fn classify_separating_curve_polylines(
                 stable: None,
                 label: None,
                 filippov_mode: cur_mode.map(str::to_owned),
+                flow_dir: 1,
             });
         }
     };

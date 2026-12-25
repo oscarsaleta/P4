@@ -15,11 +15,22 @@
     palette: ColorPalette;
     studyKey: number;
     overlayKey: number;
+    showFlowArrows?: boolean;
     onclose: (id: number) => void;
     onupdateview: (id: number, view: ViewSettings) => void;
   }
 
-  let { id, engine, view, palette, studyKey, overlayKey, onclose, onupdateview }: Props = $props();
+  let {
+    id,
+    engine,
+    view,
+    palette,
+    studyKey,
+    overlayKey,
+    showFlowArrows = true,
+    onclose,
+    onupdateview,
+  }: Props = $props();
 
   let localScene = $state<SceneSnapshot | null>(null);
   let err = $state<string | null>(null);
@@ -60,6 +71,7 @@
     limitCycles: localScene?.limit_cycles ?? [],
     view,
     palette,
+    showFlowArrows,
   });
 
   const kinds: { value: ViewKind; label: string }[] = [

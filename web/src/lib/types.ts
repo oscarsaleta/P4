@@ -137,6 +137,12 @@ export interface PolylineDto {
   stable: boolean | null;
   label: string | null;
   filippov_mode?: string | null;
+  flow_dir?: number;
+}
+
+export interface DirectionArrowDto {
+  pos: [number, number];
+  dir: [number, number];
 }
 
 export interface CrossingDto {
@@ -342,6 +348,7 @@ export type WorkerRequest =
       sectionSpace: string;
       view?: ViewSettings;
     }
+  | { id: number; op: 'compute_direction_field'; density: number; view?: ViewSettings }
   | { id: number; op: 'find_nearest_singularity'; u: number; v: number; view?: ViewSettings }
   | { id: number; op: 'project_scene'; view: ViewSettings }
   | { id: number; op: 'project_full_scene'; view: ViewSettings }

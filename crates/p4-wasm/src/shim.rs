@@ -182,6 +182,18 @@ pub fn inspect_limit_cycles_json(
     serde_json::to_string(&dto).map_err(|e| e.to_string())
 }
 
+pub fn compute_direction_field_json(
+    session: &Session,
+    density: usize,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let arrows = session
+        .compute_direction_field(density, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&arrows).map_err(|e| e.to_string())
+}
+
 pub fn find_nearest_singularity_json(
     session: &Session,
     u: f64,
