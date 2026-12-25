@@ -195,6 +195,7 @@ Let $d = \max(\deg P, \deg Q)$. After multiplying the induced vector field on $S
 
 - **Antipodal symmetry:** For $(p, q) = (1, 1)$, the flow on $V_i$ equals $(-1)^{d-1}$ times the antipodal image of the flow on $U_i$ (`dir_vec_field` $= (-1)^{d-1}$: $+1$ when $d - 1$ is even, $-1$ when $d - 1$ is odd). Note that this time reversal (when $d$ is even) preserves every singularity's Poincaré–Hopf index (§9).
 - **Line of singularities at infinity (`sing_inf`):** Occurs when $f_{U_1}|_{z_2=0} \equiv (0, 0)$, equivalently when the homogeneous degree $d$ parts satisfy $x Q_d(x, y) - y P_d(x, y) \equiv 0$. All four charts are divided by an extra factor of $z_2$ (removing one power from the time rescaling, §12.3), and `sing_inf = true` is recorded.
+- **Formatted chart expressions:** Both Poincaré and Poincaré–Lyapunov studies emit the transformed chart equations ($U_1, V_1, U_2, V_2$ in $(z_1, z_2)$ coordinates) into `inf_log`, rendered in the web/desktop **Infinite Log** tab via KaTeX.
 
 ### 3.3 Display Disc Projection & Chart-Switching Rule
 The upper hemisphere $`S^2_+`$ is projected onto the closed unit disc $`\overline{\mathbb{D}} = \{(u, v) : u^2 + v^2 \le 1\}`$ via central projection from $`(0, 0, \mathcal{P})`$ with $`\mathcal{P} \le 0`$ (default $`\mathcal{P} = -1`$, **stereographic**; $`\mathcal{P} = 0`$, **orthographic** $`(u, v) = (X, Y)`$):
@@ -242,7 +243,7 @@ After multiplying the vector field by the positive factor $z_2^c$ (or $r^c(p\cos
 - **Cylinder chart $(r, \theta)$:**
   $$\dot{r} = r^c\big(-r^{p+1}\cos\theta\thinspace P - r^{q+1}\sin\theta\thinspace Q\big), \qquad \dot{\theta} = r^c\big(-q r^p \sin\theta\thinspace P + p r^q \cos\theta\thinspace Q\big).$$
 
-*Loss of antipodal symmetry:* Unlike $(p, q) = (1, 1)$, weights $(p, q) \neq (1, 1)$ break antipodal symmetry (and even $p$ or $q$ restricts charts to $z_2 \ge 0$). Therefore all four charts $U_1, V_1, U_2, V_2$ are solved and classified independently.
+*Loss of antipodal symmetry:* Unlike $(p, q) = (1, 1)$, weights $(p, q) \neq (1, 1)$ break antipodal symmetry (and even $p$ or $q$ restricts charts to $z_2 \ge 0$). Therefore all four charts $U_1, V_1, U_2, V_2$ are solved, logged into `inf_log`, and classified independently.
 
 ### 4.3 Display Annulus Projection
 With inner disc radius `PL_ANNULUS_RADIUS` ($R_0 = 0.25$), `plsphere_to_annulus` and `annulus_to_plsphere` implement a piecewise-linear radial map onto the unit disc:

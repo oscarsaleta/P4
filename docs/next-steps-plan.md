@@ -1,6 +1,6 @@
 # Next Steps Plan (Post-v9.0.0)
 
-> **Status:** Planning backlog — tracks remaining deferred/simplified items from the v9.0.0 pure-Rust rewrite alongside proposed post-v9.0 features, diagnostics, performance work, and UX improvements. Track A and Track B shipped in **v9.1.0**; Section 1 and Tracks C–D remain open.
+> **Status:** Complete — all modernization items (Section 1) and post-v9.0 feature tracks (Tracks A–D) have been implemented. Track A and Track B shipped in **v9.1.0**; Section 1 and Tracks C–D are implemented on the post-v9.1.0 stack.
 
 > **Read this when:** choosing, scoping, or implementing the next P4 feature, numerical upgrade, or frontend improvement.
 
@@ -49,7 +49,7 @@ This document captures:
     - Benchmark and optionally add SIMD fused `(P, Q)` evaluation for hot RK integration loops.
   - *Verification:* Reproducible baseline benchmark numbers recorded before and after each optimization PR.
 
-- [ ] **Frontend LaTeX typesetting & GPU rendering evaluation**
+- [x] **Frontend LaTeX typesetting & GPU rendering evaluation**
   - *Current state:* Equations, chart expressions, and logs render as plain text; [`web/src/lib/renderer.ts`](../web/src/lib/renderer.ts) uses HiDPI Canvas 2D.
   - *Target:*
     - Integrate **KaTeX** to typeset vector fields, transformed chart expressions ($U_1, V_1, U_2, V_2$), Lyapunov constants, and study summaries.

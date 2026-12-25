@@ -30,17 +30,31 @@ describe('parseStudyLogLines', () => {
     const log = [
       'The reduced system is Hamiltonian: H(x, y) = 1/2*x^2 + 1/2*y^2',
       'Bendixson–Dulac: div(P, Q) = 2*x - y (sign varies).',
-      'V(3) = -1/4',
-      "U1 = y^2 - x",
+      'V(3) = -1.25e-6',
+      "U1: z1' = -z1^2 + z2, z2' = -z1*z2",
+      "z1' = z2^2 - 1",
       'Plain summary note.',
     ].join('\n');
 
     const lines = parseStudyLogLines(log);
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(6);
     expect(lines[0].some((s) => s.kind === 'math' && s.latex.includes('H(x, y)'))).toBe(true);
     expect(lines[1].some((s) => s.kind === 'math' && s.latex.includes('\\operatorname{div}'))).toBe(true);
-    expect(lines[2].some((s) => s.kind === 'math' && s.latex.includes('V_{3}'))).toBe(true);
-    expect(lines[3].some((s) => s.kind === 'math' && s.latex.includes('U_{1}'))).toBe(true);
-    expect(lines[4]).toEqual([{ kind: 'text', value: 'Plain summary note.' }]);
+    expect(lines[2].some((s) => s.kind === 'math' && s.latex.includes('V_{3}') && s.latex.includes('10^{-6}'))).toBe(true);
+    expect(
+      lines[3].some(
+        (s) =>
+          s.kind === 'math' &&
+          s.latex.includes('U_{1}') &&
+          s.latex.includes("z_{1}'") &&
+          s.latex.includes("z_{2}'"),
+      ),
+    ).toBe(true);
+    expect(lines[4].some((s) => s.kind === 'math' && s.latex.includes("z_{1}'"))).toBe(true);
+    expect(lines[5]).toEqual([{ kind: 'text', value: 'Plain summary note.' }]);
+  });
+
+  it('formats scientific notation cleanly', () => {
+    expect(exprToLatex('2.5e+4*x - 1.25e-6')).toBe('2.5 \\times 10^{4} x - 1.25 \\times 10^{-6}');
   });
 });

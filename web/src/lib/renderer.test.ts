@@ -237,4 +237,56 @@ describe('renderer geometry', () => {
     });
     expect(arc).toHaveBeenCalledTimes(3); // disc + 2 highlight halo rings
   });
+
+  it('batches direction-field and flow-arrow draw calls', () => {
+    const view = defaultProject().view;
+    const cam = defaultCamera(400, 400, view);
+    const stroke = vi.fn();
+    const fill = vi.fn();
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      arc: vi.fn(),
+      stroke,
+      fill,
+      closePath: vi.fn(),
+      setLineDash: vi.fn(),
+      fillText: vi.fn(),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineJoin: 'round',
+      lineCap: 'round',
+      globalAlpha: 1,
+      font: '',
+    } as unknown as CanvasRenderingContext2D;
+
+    const arrows = Array.from({ length: 100 }, (_, i) => ({
+      pos: [((i % 10) - 4.5) * 0.15, (Math.floor(i / 10) - 4.5) * 0.15] as [number, number],
+      dir: [1, 0] as [number, number],
+    }));
+    const pts: [number, number][] = Array.from({ length: 40 }, (_, i) => [-0.8 + i * 0.04, 0]);
+
+    renderScene(ctx, 400, 400, cam, {
+      study: null,
+      orbits: [{ segments: [{ points: pts, stable: null, label: null, flow_dir: 1 }], crossings: [], stop_reason: 'max_points' }],
+      separatrices: [],
+      arbitraryCurves: [],
+      isoclines: [],
+      limitCycles: [],
+      directionField: arrows,
+      showFlowArrows: true,
+      view,
+      palette: defaultPalette(),
+    });
+
+    // Axes (1) + disc border (1) + batched quiver shafts (1) + orbit polyline (1) = 4 strokes
+    expect(stroke).toHaveBeenCalledTimes(4);
+    // Batched quiver heads (1) + batched flow arrows for the orbit (1) = 2 fills
+    expect(fill).toHaveBeenCalledTimes(2);
+  });
 });

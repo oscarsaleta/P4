@@ -244,14 +244,21 @@ function drawDirectionField(
   palette: ColorPalette,
 ): void {
   if (arrows.length === 0) return;
-  const arrowLen = Math.max(9, Math.min(18, Math.min(width, height) / Math.max(12, Math.sqrt(arrows.length) * 2.1)));
+  const arrowLen = Math.max(
+    9,
+    Math.min(18, Math.min(width, height) / Math.max(12, Math.sqrt(arrows.length) * 2.1)),
+  );
   const headLen = 3.5;
+
+  // Batch all shafts into one stroke() call and all heads into one fill() call.
+  const tips: number[] = [];
   ctx.save();
   ctx.strokeStyle = palette.foreground;
   ctx.fillStyle = palette.foreground;
   ctx.globalAlpha = 0.36;
   ctx.lineWidth = 1.1;
   ctx.lineCap = 'round';
+  ctx.beginPath();
   for (const a of arrows) {
     const [u, v] = a.pos;
     const [dx, dy] = a.dir;
@@ -267,18 +274,32 @@ function drawDirectionField(
     const y0 = sy - 0.5 * arrowLen * ndy;
     const x1 = sx + 0.5 * arrowLen * ndx;
     const y1 = sy + 0.5 * arrowLen * ndy;
-    ctx.beginPath();
     ctx.moveTo(x0, y0);
     ctx.lineTo(x1, y1);
-    ctx.stroke();
-    // Small triangular head at tip
-    const px = -ndy;
-    const py = ndx;
+    tips.push(x1, y1, ndx, ndy);
+  }
+  ctx.stroke();
+
+  if (tips.length > 0) {
     ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x1 - headLen * ndx + 0.55 * headLen * px, y1 - headLen * ndy + 0.55 * headLen * py);
-    ctx.lineTo(x1 - headLen * ndx - 0.55 * headLen * px, y1 - headLen * ndy - 0.55 * headLen * py);
-    ctx.closePath();
+    for (let i = 0; i < tips.length; i += 4) {
+      const x1 = tips[i];
+      const y1 = tips[i + 1];
+      const ndx = tips[i + 2];
+      const ndy = tips[i + 3];
+      const px = -ndy;
+      const py = ndx;
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(
+        x1 - headLen * ndx + 0.55 * headLen * px,
+        y1 - headLen * ndy + 0.55 * headLen * py,
+      );
+      ctx.lineTo(
+        x1 - headLen * ndx - 0.55 * headLen * px,
+        y1 - headLen * ndy - 0.55 * headLen * py,
+      );
+      ctx.closePath();
+    }
     ctx.fill();
   }
   ctx.restore();
@@ -319,8 +340,10 @@ function drawFlowArrows(
 
   ctx.save();
   ctx.fillStyle = color;
+  ctx.beginPath();
   let tIdx = 0;
   let accum = 0;
+  let drewAny = false;
   const size = 5.5;
   for (let i = 1; i < pts.length && tIdx < targets.length; i++) {
     const x0 = pts[i - 1][0];
@@ -338,17 +361,17 @@ function drawFlowArrows(
         const ty = ((y1 - y0) / segLen) * dirSign;
         const px = -ty;
         const py = tx;
-        ctx.beginPath();
         ctx.moveTo(ax + size * tx, ay + size * ty);
         ctx.lineTo(ax - 0.8 * size * tx + 0.55 * size * px, ay - 0.8 * size * ty + 0.55 * size * py);
         ctx.lineTo(ax - 0.8 * size * tx - 0.55 * size * px, ay - 0.8 * size * ty - 0.55 * size * py);
         ctx.closePath();
-        ctx.fill();
+        drewAny = true;
       }
       tIdx += 1;
     }
     accum += segLen;
   }
+  if (drewAny) ctx.fill();
   ctx.restore();
 }
 
