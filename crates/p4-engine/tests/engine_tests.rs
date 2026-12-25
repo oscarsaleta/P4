@@ -680,3 +680,100 @@ fn direction_field_and_orbit_flow_dir() {
     let pl_arrows = s_pl.compute_direction_field(8, None).unwrap();
     assert!(!pl_arrows.is_empty());
 }
+
+#[test]
+fn expanded_builtin_examples_study_cleanly() {
+    let examples = builtin_examples();
+    assert_eq!(examples.len(), 12, "expected 12 built-in examples");
+
+    let mut results = std::collections::HashMap::new();
+    for ex in examples {
+        let name = ex.name.clone();
+        let mut session = Session::new(ex).unwrap_or_else(|e| panic!("{name}: new failed: {e}"));
+        let res = session
+            .study(&mut |_, _| {}, &|| false)
+            .unwrap_or_else(|e| panic!("{name}: study failed: {e}"));
+        assert!(
+            !res.singularities.is_empty(),
+            "{name}: expected at least one singularity"
+        );
+        results.insert(name, res);
+    }
+
+    // Takens–Bogdanov: nilpotent blow-up at origin with PB index 0
+    let tb = &results["Takens–Bogdanov (Nilpotent Blow-up)"];
+    let tb_orig = tb
+        .singularities
+        .iter()
+        .find(|s| !s.is_infinite && s.x0.abs() < 1e-6 && s.y0.abs() < 1e-6)
+        .expect("Takens–Bogdanov origin singularity");
+    assert_eq!(tb_orig.kind, "non_elementary");
+    assert_eq!(tb_orig.pb_index, Some(0));
+
+    // Kukles cubic weak focus at origin with weakness order >= 2
+    let kukles = &results["Kukles Cubic Weak Focus"];
+    let kuk_orig = kukles
+        .singularities
+        .iter()
+        .find(|s| !s.is_infinite && s.x0.abs() < 1e-6 && s.y0.abs() < 1e-6)
+        .expect("Kukles origin singularity");
+    assert_eq!(
+        kuk_orig.kind, "weak_focus",
+        "unexpected Kukles origin: {kuk_orig:?}"
+    );
+    assert!(
+        kuk_orig.weakness_order.unwrap_or(0) >= 2,
+        "expected Kukles weakness order >= 2, got {:?}",
+        kuk_orig.weakness_order
+    );
+
+    // Liénard PL (1, 2)
+    let lienard = &results["Liénard System — PL (1, 2)"];
+    assert_eq!((lienard.p, lienard.q), (1, 2));
+
+    // Hamiltonian with GCF factor
+    let ham_gcf = &results["Hamiltonian with GCF Factor"];
+    assert!(!ham_gcf.gcf_curves.is_empty(), "expected GCF curve");
+    assert!(
+        ham_gcf.hamiltonian.is_some(),
+        "expected Hamiltonian expression"
+    );
+
+    // Dicritical star singularity (coprime, non-elementary at origin)
+    let star = &results["Dicritical Star Singularity"];
+    let star_orig = star
+        .singularities
+        .iter()
+        .find(|s| !s.is_infinite && s.x0.abs() < 1e-6 && s.y0.abs() < 1e-6)
+        .expect("Dicritical Star origin singularity");
+    assert_eq!(star_orig.kind, "non_elementary");
+    assert!(star.gcf_curves.is_empty(), "expected coprime system");
+
+    // Piecewise Filippov Sliding-Mode: sliding segment, pseudo-equilibrium, fold points
+    let sliding = &results["Piecewise Filippov Sliding-Mode"];
+    assert!(
+        sliding
+            .separating_curves
+            .iter()
+            .any(|c| c.filippov_mode.as_deref() == Some("sliding")),
+        "expected sliding segment"
+    );
+    assert!(
+        sliding
+            .separating_curves
+            .iter()
+            .any(|c| c.filippov_mode.as_deref() == Some("crossing")),
+        "expected crossing segment"
+    );
+    assert!(
+        sliding
+            .singularities
+            .iter()
+            .any(|s| s.kind == "pseudo_equilibrium"),
+        "expected pseudo_equilibrium"
+    );
+    assert!(
+        sliding.singularities.iter().any(|s| s.kind == "fold_point"),
+        "expected fold_point"
+    );
+}

@@ -99,7 +99,7 @@ This document captures:
 
 - [ ] **Shareable URL-hash project state (`#p4=...`)**
   - Encode compact projects into a compressed URL fragment so live phase portraits can be linked directly from papers, lecture slides, and bug reports without any backend server.
-- [ ] **Expanded built-in example library**
+- [x] **Expanded built-in example library**
   - Extend [`crates/p4-engine/src/examples.rs`](../crates/p4-engine/src/examples.rs) with:
     - Takens–Bogdanov (nilpotent blow-up)
     - Kukles cubic weak focus ($V_1 \dots V_5$)
