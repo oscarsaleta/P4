@@ -1,8 +1,9 @@
 use p4_poly::parser::parse_poly2_exact;
 use p4_poly::{MpFloat, Poly1, RBig, RealScalar};
 use p4_roots::{
-    isolate_real_roots_rbig, real_roots_aberth_f64, real_roots_aberth_mpf, solve_bivariate_mpf,
-    solve_bivariate_rbig, RealPoint, RealRoot, RootsError,
+    compute_rur_rbig, eval_poly2_interval, isolate_real_roots_rbig, real_roots_aberth_f64,
+    real_roots_aberth_mpf, solve_bivariate_krawczyk, solve_bivariate_mpf, solve_bivariate_rbig,
+    solve_bivariate_rur_rbig, Interval, KrawczykConfig, RealPoint, RealRoot, RootsError,
 };
 
 fn rat(n: i64, d: u64) -> RBig {
@@ -175,4 +176,160 @@ fn bivariate_mpf_solver_matches_exact() {
     let (x1, y1) = pts[1].to_f64();
     assert!((x0 + 1.0).abs() < 1e-10 && (y0 + 1.0).abs() < 1e-10);
     assert!((x1 - 1.0).abs() < 1e-10 && (y1 - 1.0).abs() < 1e-10);
+}
+
+#[test]
+fn interval_arithmetic_outward_rounding_and_enclosure() {
+    // Subnormal rounding across zero
+    let neg_tiny = -f64::from_bits(1);
+    assert!(p4_roots::next_down_f64(neg_tiny) < neg_tiny);
+    assert_eq!(p4_roots::next_up_f64(neg_tiny), 0.0);
+
+    // 1/3 is enclosed strictly between lo and hi
+    let one_third = Interval::enclose(1.0 / 3.0);
+    assert!(one_third.lo < 1.0 / 3.0 && one_third.hi > 1.0 / 3.0);
+
+    // Negative-crossing product contains exact endpoints
+    let a = Interval::new(-2.0, 3.0);
+    let b = Interval::new(-4.0, 1.0);
+    let prod = a * b;
+    assert!(prod.lo <= -12.0 && prod.hi >= 6.0);
+
+    // Even power of interval containing zero has lo == 0
+    let sq = Interval::new(-2.0, 1.5).pow_usize(2);
+    assert_eq!(sq.lo, 0.0);
+    assert!(sq.hi >= 4.0);
+
+    // Horner polynomial enclosure contains true point evaluations
+    let p = parse_poly2_exact("x^3 - 2*x*y + y^2 - 1").unwrap().to_f64();
+    let ix = Interval::new(-0.5, 1.2);
+    let iy = Interval::new(-1.0, 0.8);
+    let enc = eval_poly2_interval(&p, ix, iy);
+    for x in [-0.5, 0.0, 0.7, 1.2] {
+        for y in [-1.0, -0.2, 0.3, 0.8] {
+            let v = p.eval(&x, &y);
+            assert!(
+                v >= enc.lo && v <= enc.hi,
+                "value {v} outside enclosure [{}, {}]",
+                enc.lo,
+                enc.hi
+            );
+        }
+    }
+}
+
+#[test]
+fn krawczyk_certifies_degree_4_to_7_systems() {
+    // Degree 4: x^4 + y^4 - 17 = 0, x^2 - y^2 - 3 = 0 -> 4 exact roots (±2, ±1)
+    let p4 = parse_poly2_exact("x^4 + y^4 - 17").unwrap().to_f64();
+    let q4 = parse_poly2_exact("x^2 - y^2 - 3").unwrap().to_f64();
+    let cfg4 = KrawczykConfig {
+        x_min: -5.0,
+        x_max: 5.0,
+        y_min: -5.0,
+        y_max: 5.0,
+        tol: 1e-12,
+        ..KrawczykConfig::default()
+    };
+    let r4 = solve_bivariate_krawczyk(&p4, &q4, &cfg4).unwrap();
+    assert_eq!(r4.len(), 4, "expected 4 roots for deg-4, got {r4:?}");
+    for root in &r4 {
+        assert!(root.certified_unique, "expected certified unique: {root:?}");
+        assert!(root.residual < 1e-11);
+    }
+
+    // Degree 5: (x^2 + y^2 - 1)*(x^3 - x - y) -> solve with y - 0.3*x - 0.1 = 0
+    // Intersects circle (2 roots) and cubic x^3 - 1.3*x - 0.1 = 0 (3 real roots) -> 5 simple roots
+    let p5 = parse_poly2_exact("(x^2 + y^2 - 1)*(x^3 - x - y)")
+        .unwrap()
+        .to_f64();
+    let q5 = parse_poly2_exact("y - 3/10*x - 1/10").unwrap().to_f64();
+    let cfg5 = KrawczykConfig {
+        x_min: -2.0,
+        x_max: 2.0,
+        y_min: -2.0,
+        y_max: 2.0,
+        tol: 1e-12,
+        ..KrawczykConfig::default()
+    };
+    let r5 = solve_bivariate_krawczyk(&p5, &q5, &cfg5).unwrap();
+    assert_eq!(r5.len(), 5, "expected 5 roots for deg-5, got {r5:?}");
+    for root in &r5 {
+        assert!(root.certified_unique, "expected certified unique: {root:?}");
+        assert!(root.residual < 1e-11);
+    }
+
+    // Degree 6: (x^2 + y^2 - 4)*(x^2 - y^2 - 1)*(y - 0.5)
+    // Wait: make both equations smooth non-factorized high-degree:
+    //   p6 = x^6 + y^6 - 65 -> on line y = x/2: (65/64) x^6 = 65 => x^6 = 64 => x = ±2, y = ±1 (2 real roots)
+    let p6 = parse_poly2_exact("x^6 + y^6 - 65").unwrap().to_f64();
+    let q6 = parse_poly2_exact("x - 2*y").unwrap().to_f64();
+    let r6 = solve_bivariate_krawczyk(&p6, &q6, &cfg4).unwrap();
+    assert_eq!(r6.len(), 2, "expected 2 roots for deg-6, got {r6:?}");
+    for root in &r6 {
+        assert!(root.certified_unique);
+        assert!(root.residual < 1e-11);
+    }
+
+    // Degree 7: y - (x^7 - 14*x^5 + 49*x^3 - 36*x)/36 = 0 and y = 0
+    // Exact roots: x ∈ {-3, -2, -1, 0, 1, 2, 3}, y = 0 (7 roots!)
+    let p7 = parse_poly2_exact("36*y - x*(x^2 - 1)*(x^2 - 4)*(x^2 - 9)")
+        .unwrap()
+        .to_f64();
+    let q7 = parse_poly2_exact("y - 1/100*x").unwrap().to_f64();
+    let r7 = solve_bivariate_krawczyk(&p7, &q7, &cfg4).unwrap();
+    assert_eq!(r7.len(), 7, "expected 7 roots for deg-7, got {r7:?}");
+    for root in &r7 {
+        assert!(root.certified_unique, "expected certified unique: {root:?}");
+        assert!(root.residual < 1e-10);
+    }
+}
+
+#[test]
+fn rur_exact_algebraic_identity_and_solver_parity() {
+    let cases = [
+        ("x^2 + y^2 - 1", "y - x"),
+        ("x^2 + y^2 - 1", "x^2 - y"),
+        ("x^4 + y^4 - 17", "x^2 - y^2 - 3"),
+    ];
+    for (p_str, q_str) in cases {
+        let p = parse_poly2_exact(p_str).unwrap();
+        let q = parse_poly2_exact(q_str).unwrap();
+        let comps = compute_rur_rbig(&p, &q)
+            .unwrap()
+            .expect("expected exact RUR decomposition");
+        assert!(!comps.is_empty());
+        // Verify P(x_poly(u), y_poly(u)) ≡ 0 (mod f(u)) and Q(x_poly(u), y_poly(u)) ≡ 0 (mod f(u))
+        for c in &comps {
+            let f = &c.separating_poly;
+            let eval_mod = |poly: &p4_poly::Poly2<RBig>| -> Poly1<RBig> {
+                let mut acc = Poly1::zero();
+                for (ex, ey, coeff) in poly.terms() {
+                    let tx = c.x_poly.pow(*ex, &RBig::ZERO);
+                    let ty = c.y_poly.pow(*ey, &RBig::ZERO);
+                    let term = tx.mul_ref(&ty).scale(coeff);
+                    acc = acc.add_ref(&term);
+                }
+                acc.div_rem(f).unwrap().1
+            };
+            assert!(
+                eval_mod(&p).is_zero(),
+                "P(x(u), y(u)) mod f(u) != 0 for ({p_str}, {q_str})"
+            );
+            assert!(
+                eval_mod(&q).is_zero(),
+                "Q(x(u), y(u)) mod f(u) != 0 for ({p_str}, {q_str})"
+            );
+        }
+
+        let rur_pts = solve_bivariate_rur_rbig(&p, &q, 12, 50)
+            .unwrap()
+            .expect("expected RUR roots");
+        let biv_pts = solve_bivariate_rbig(&p, &q, 12, 50).unwrap();
+        assert_eq!(
+            rur_pts.len(),
+            biv_pts.len(),
+            "parity mismatch for ({p_str}, {q_str})"
+        );
+    }
 }

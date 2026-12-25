@@ -140,17 +140,32 @@ z_i^{(k+1)} = z_i^{(k)} - \frac{w_i^{(k)}}{1 - w_i^{(k)} \sum_{j \neq i} \frac{1
 
 Roots are initialized on an asymmetric circle of Cauchy radius $z_k^{(0)} = B\thinspace e^{i(2\pi k/d + \phi_0)}$ ($\phi_0 = 0.1234567$) to break symmetry on real/even polynomials. Candidates with $|\mathrm{Im}\thinspace z_i| \le \text{tol}_{\text{im}}$ are retained as real roots, deduplicated, and polished with bounded Newton iterations (`MAX_NEWTON_POLISH = 64`).
 
-### 2.3 Bivariate Polynomial Systems (Sylvester Resultant)
-**Implementation:** `crates/p4-roots/src/bivariate.rs`
+### 2.3 Bivariate Polynomial Systems (Resultant, Exact RUR & Krawczyk Subdivision)
+**Implementation:** `crates/p4-roots/src/bivariate.rs`, `crates/p4-roots/src/rur.rs`, `crates/p4-roots/src/interval.rs`
+**References:** [Collins 1971; Della Dora–Dicrescenzo–Duval 1985; Rouillier 1999; Moore 1966; Krawczyk 1969; Cox–Little–O'Shea 2015]
 
 To isolate all real solutions of $P(x, y) = Q(x, y) = 0$:
 
-1. **Generic linear shear:** Substitute $x = u + \lambda y$ with $\lambda \in \lbrace 0, 1, -1, 2, -2, 3, -3, 5, -5\rbrace$ so that distinct solutions have distinct $u$-coordinates and no solution lies at $y = \infty$ in the leading coefficient.
-2. **Exact elimination:** Compute the **Sylvester resultant** $`R_\lambda(u) = \mathrm{Res}_y(P(u+\lambda y, y), Q(u+\lambda y, y)) \in \mathbb{Q}[u]`$ [Collins 1971; Cox–Little–O'Shea 2015]. Every common zero $(x, y)$ projects to a root $u = x - \lambda y$ of $R_\lambda$.
-3. **Isolation & back-substitution:** Isolate real roots of $R_\lambda$ via Sturm sequences (§2.1), substitute each $u^\ast$ into $P$ and $Q$, solve the resulting univariate polynomials in $y$ via Aberth–Ehrlich (§2.2), and match common roots $(u^\ast+ \lambda y^\ast, y^\ast)$.
-4. **Polishing & certification:** Refine each candidate with damped 2D Newton–Raphson in arbitrary-precision `MpFloat` (`MAX_NEWTON_2D_ITERS = 64`), accepting only steps that do not increase $|P| + |Q|$. In exact mode, continued-fraction reconstruction certifies `RealPoint::Exact` when both $P(r_x, r_y) = 0$ and $Q(r_x, r_y) = 0$ identically over `RBig`.
+1. **Exact Rational Univariate Representation (`rur.rs`):** For coprime systems over $\mathbb{Q}$ (`degree_x >= 1 && degree_y >= 1`), P4 applies a generic linear shear $x = u + \lambda y$ ($\lambda \in \lbrace 0, 1, -1, 2, -2, 3, -3, 5, -5\rbrace$), computes the square-free factors of the Sylvester resultant $R_\lambda(u) = \mathrm{Res}_y(P_\lambda, Q_\lambda) \in \mathbb{Q}[u]$ [Collins 1971], and runs the Euclidean GCD in $y$ over the quotient ring $\mathbb{Q}[u]/(f(u))$ using **D5 dynamic factor splitting** [Della Dora–Dicrescenzo–Duval 1985] whenever $\gcd(\mathrm{lc}_y(b), f(u))$ is non-trivial. Each separated component (`deg_y == 1`, $A(u)y + B(u)$ with $A$ invertible mod $f_k$) yields an exact rational parameterization [Rouillier 1999]:
 
-*Limitation:* Resultant degree grows as $O(d^2)$ in the input degree $d$; interval Newton / Krawczyk subdivision fallbacks for higher-degree systems are tracked in [`docs/next-steps-plan.md`](next-steps-plan.md).
+```math
+f_k(u) = 0, \qquad y(u) \equiv -B(u)\,A(u)^{-1} \pmod{f_k(u)}, \qquad x(u) \equiv u + \lambda\,y(u) \pmod{f_k(u)}.
+```
+
+Rational roots of $f_k$ yield exact `RealPoint::Exact` coordinates directly; irrational roots are evaluated in `MpFloat`, polished with damped 2D Newton (`MAX_NEWTON_2D_ITERS = 64`), and checked for continued-fraction rationality.
+2. **Resultant back-substitution fallback (`bivariate.rs`):** If no candidate shear produces a clean degree-1 separation across all fibers, P4 falls back to Sturm root isolation of $R_\lambda(u)$ (§2.1), univariate Aberth–Ehrlich substitution in $y$ (§2.2), and damped 2D Newton polishing.
+3. **Certified Interval Newton / Krawczyk subdivision (`interval.rs`):** For high-degree numeric systems ($\deg P \cdot \deg Q > 16$, or whenever exact resultant elimination fails) and bounded-domain queries (`solve_bivariate_mpf_in_box`), P4 uses outward-rounded IEEE-754 interval arithmetic [Moore 1966] (via MSRV-safe bit-level `next_down_f64` / `next_up_f64`) and the 2D **Krawczyk operator** [Krawczyk 1969] on a box $X = X_1 \times X_2$ with midpoint $m = \mathrm{mid}(X)$ and preconditioner $Y \approx J(m)^{-1}$:
+
+```math
+K(X) = m - Y F(m) + \big(I - Y J(X)\big)(X - m).
+```
+
+By Banach's fixed-point theorem:
+- $K(X) \cap X = \emptyset \implies$ **zero** roots exist in $X$ (pruned immediately).
+- $K(X) \subsetneq \mathrm{int}(X) \implies$ a **unique simple root** exists in $X$ (`certified_unique = true`); the box is contracted via iterated Krawczyk intersections $X \leftarrow X \cap K(X)$ down to `tol` and optionally refined in `MpFloat`.
+- Otherwise, the box is bisected along its widest dimension, subject to explicit `max_boxes` and `max_depth` caps.
+
+*Scope note:* Interval Newton guarantees uniqueness and completeness strictly within the configured finite search box $[x_{\min}, x_{\max}] \times [y_{\min}, y_{\max}]$; multiple (singular) roots where $J$ is non-invertible fall back to bisection down to `tol` with `certified_unique = false`.
 
 ---
 
@@ -681,6 +696,7 @@ P4's interactive parameter sliders enable real-time exploration of classical cod
 - **Collins, G. E. (1971).** The calculation of multivariate polynomial resultants. *Journal of the ACM*, 18(4), 515–532.
 - **Collins, G. E. (1975).** Quantifier elimination for real closed fields by cylindrical algebraic decomposition. In *Automata Theory and Formal Languages*, LNCS 33, Springer, 134–183.
 - **Cox, D. A., Little, J., & O'Shea, D. (2015).** *Ideals, Varieties, and Algorithms* (4th ed.). Springer, Cham.
+- **Della Dora, J., Dicrescenzo, C., & Duval, D. (1985).** About a new method for computing in algebraic number fields. In *EUROCAL '85*, LNCS 204, Springer, 289–290.
 - **Dormand, J. R., & Prince, P. J. (1980).** A family of embedded Runge–Kutta formulae. *Journal of Computational and Applied Mathematics*, 6(1), 19–26.
 - **Dulac, H. (1937).** Recherche des cycles limites. *Comptes Rendus de l'Académie des Sciences*, 204, 1703–1706.
 - **Dumortier, F. (1977).** Singularities of vector fields on the plane. *Journal of Differential Equations*, 23(1), 53–106.
@@ -696,17 +712,20 @@ P4's interactive parameter sliders enable real-time exploration of classical cod
 - **Hartman, P. (1960).** A lemma in the theory of structural stability of differential equations. *Proceedings of the AMS*, 11(4), 610–620.
 - **Hopf, H. (1926).** Vektorfelder in $n$-dimensionalen Mannigfaltigkeiten. *Mathematische Annalen*, 96, 225–249.
 - **Jobard, B., & Lefer, W. (1997).** Creating evenly-spaced streamlines of arbitrary density. In *Visualization in Scientific Computing '97*, Eurographics, Springer, Vienna, 43–55.
+- **Krawczyk, R. (1969).** Newton-Algorithmen zur Bestimmung von Nullstellen mit Fehlerschranken. *Computing*, 4(3), 187–201.
 - **Kuznetsov, Yu. A. (2004).** *Elements of Applied Bifurcation Theory* (3rd ed.). Applied Mathematical Sciences, Vol. 112, Springer, New York.
 - **Kuznetsov, Yu. A., Rinaldi, S., & Gragnani, A. (2003).** One-parameter bifurcations in planar Filippov systems. *International Journal of Bifurcation and Chaos*, 13(8), 2157–2188.
 - **Lorensen, W. E., & Cline, H. E. (1987).** Marching cubes: A high resolution 3D surface construction algorithm. *Computer Graphics (SIGGRAPH '87)*, 21(4), 163–169.
 - **Lyapunov, A. M. (1892).** *The General Problem of the Stability of Motion*. Kharkov. (English transl. *International Journal of Control*, 55(3), 531–773, 1992.)
 - **Markus, L. (1954).** Global structure of ordinary differential equations in the plane. *Transactions of the AMS*, 76(1), 127–148.
 - **Milnor, J. (1965).** *Topology from the Differentiable Viewpoint*. University Press of Virginia, Charlottesville.
+- **Moore, R. E. (1966).** *Interval Analysis*. Prentice-Hall, Englewood Cliffs, NJ.
 - **Neumann, D. A. (1975).** Classification of continuous flows on 2-manifolds. *Proceedings of the AMS*, 48(1), 73–81.
 - **Nielson, G. M., & Hamann, B. (1991).** The asymptotic decider: Resolving the ambiguity in marching cubes. In *Proc. IEEE Visualization '91*, 83–91.
 - **Parrilo, P. A. (2003).** Semidefinite programming relaxations for semialgebraic problems. *Mathematical Programming*, 96(2), 293–320.
 - **Perko, L. (2001).** *Differential Equations and Dynamical Systems* (3rd ed.). Texts in Applied Mathematics, Vol. 7, Springer, New York.
 - **Poincaré, H. (1881–1886).** Mémoire sur les courbes définies par une équation différentielle (I–IV). *Journal de Mathématiques Pures et Appliquées*, Sér. 3, 7 (1881), 375–422; 8 (1882), 251–296; Sér. 4, 1 (1885), 167–244; 2 (1886), 151–217.
+- **Rouillier, F. (1999).** Solving zero-dimensional systems through the rational univariate representation. *Applicable Algebra in Engineering, Communication and Computing*, 9(5), 433–461.
 - **Seidenberg, A. (1968).** Reduction of singularities of the differential equation $A\thinspace dy = B\thinspace dx$. *American Journal of Mathematics*, 90(1), 248–269.
 - **Sibirskii, K. S. (1965).** On the number of limit cycles in the neighborhood of a singular point. *Differential Equations*, 1, 36–47.
 - **Sturm, C. (1829).** Mémoire sur la résolution des équations numériques. *Bulletin des Sciences de Férussac*, 11, 419–422.

@@ -64,13 +64,31 @@ impl RealPoint {
     }
 }
 
-struct SystemWithJac<'a> {
-    p: &'a Poly2<MpFloat>,
-    q: &'a Poly2<MpFloat>,
-    px: &'a Poly2<MpFloat>,
-    py: &'a Poly2<MpFloat>,
-    qx: &'a Poly2<MpFloat>,
-    qy: &'a Poly2<MpFloat>,
+pub(crate) struct SystemWithJac<'a> {
+    pub(crate) p: &'a Poly2<MpFloat>,
+    pub(crate) q: &'a Poly2<MpFloat>,
+    pub(crate) px: &'a Poly2<MpFloat>,
+    pub(crate) py: &'a Poly2<MpFloat>,
+    pub(crate) qx: &'a Poly2<MpFloat>,
+    pub(crate) qy: &'a Poly2<MpFloat>,
+}
+
+pub(crate) fn polish_2d_newton_pub(
+    sys: &SystemWithJac<'_>,
+    x: MpFloat,
+    y: MpFloat,
+    prec: usize,
+) -> (MpFloat, MpFloat) {
+    polish_2d_newton(sys, x, y, prec)
+}
+
+pub(crate) fn try_exact_point_pub(
+    p: &Poly2<RBig>,
+    q: &Poly2<RBig>,
+    x: &MpFloat,
+    y: &MpFloat,
+) -> Option<(RBig, RBig)> {
+    try_exact_point(p, q, x, y)
 }
 
 fn polish_2d_newton(
@@ -441,6 +459,11 @@ pub fn solve_bivariate_rbig(
         return solve_bivariate_rbig(q, p, prec, work);
     }
 
+    // Try exact Rational Univariate Representation (RUR) first when a separating shear exists.
+    if let Ok(Some(pts)) = crate::rur::solve_bivariate_rur_rbig(p, q, prec, work) {
+        return Ok(dedup_and_sort_points(pts, prec, work));
+    }
+
     let mut best_points = Vec::new();
     for &lambda in SHEAR_LAMBDAS {
         match solve_bivariate_with_shear(p, q, lambda, prec, work) {
@@ -461,11 +484,50 @@ pub fn solve_bivariate_rbig(
     Ok(dedup_and_sort_points(best_points, prec, work))
 }
 
+/// Find isolated real solutions `(x, y)` of a numeric `Poly2<MpFloat>` system inside
+/// a bounded box using outward-rounded Krawczyk interval Newton subdivision followed
+/// by high-precision `MpFloat` 2D Newton polishing.
+pub fn solve_bivariate_mpf_in_box(
+    p: &Poly2<MpFloat>,
+    q: &Poly2<MpFloat>,
+    cfg: &crate::interval::KrawczykConfig,
+    precision: usize,
+    working_digits: usize,
+) -> Result<Vec<RealPoint>, RootsError> {
+    let work = working_digits.max(2 * precision + 20).max(40);
+    let pf = p.to_f64();
+    let qf = q.to_f64();
+    let roots = crate::interval::solve_bivariate_krawczyk(&pf, &qf, cfg)?;
+    let px_m = p.partial_x();
+    let py_m = p.partial_y();
+    let qx_m = q.partial_x();
+    let qy_m = q.partial_y();
+    let tol = MpFloat::parse_decimal(&format!("1e-{}", precision.max(4)), work)?;
+    let sys = SystemWithJac {
+        p,
+        q,
+        px: &px_m,
+        py: &py_m,
+        qx: &qx_m,
+        qy: &qy_m,
+    };
+    let mut out = Vec::with_capacity(roots.len());
+    for r in roots {
+        let x0 = MpFloat::parse_decimal(&format!("{:.17e}", r.x), work)?;
+        let y0 = MpFloat::parse_decimal(&format!("{:.17e}", r.y), work)?;
+        let (x, y) = polish_2d_newton(&sys, x0, y0, work);
+        if p.eval(&x, &y).abs() <= tol && q.eval(&x, &y).abs() <= tol {
+            out.push(RealPoint::Numeric { x, y });
+        }
+    }
+    Ok(dedup_and_sort_points(out, precision, work))
+}
+
 /// Find isolated real solutions `(x, y)` of a numeric `Poly2<MpFloat>` system.
 ///
-/// Converts coefficients to exact decimal rationals for resultant elimination,
-/// polishes all candidates back against the original `MpFloat` polynomials, and
-/// returns `RealPoint::Numeric` entries.
+/// Uses exact resultant/RUR elimination for low-degree systems (`deg(P) * deg(Q) <= 16`),
+/// falling back to certified Krawczyk interval Newton subdivision when higher-degree
+/// elimination blows up or fails.
 pub fn solve_bivariate_mpf(
     p: &Poly2<MpFloat>,
     q: &Poly2<MpFloat>,
@@ -473,20 +535,42 @@ pub fn solve_bivariate_mpf(
     working_digits: usize,
 ) -> Result<Vec<RealPoint>, RootsError> {
     let work = working_digits.max(2 * precision + 20).max(40);
-    let convert = |poly: &Poly2<MpFloat>| -> Result<Poly2<RBig>, RootsError> {
-        let mut terms = Vec::with_capacity(poly.terms().len());
-        for (ex, ey, c) in poly.terms() {
-            // Round to a capped rational precision so resultant matrix stays compact
-            let sig = work.min(24);
-            let s = c.to_scientific_string_prec(sig);
-            let r = p4_poly::parser::parse_decimal_exact(&s).map_err(RootsError::InvalidInput)?;
-            terms.push((*ex, *ey, r));
-        }
-        Ok(Poly2::from_terms(terms))
+    let deg_prod = p
+        .degree()
+        .unwrap_or(0)
+        .saturating_mul(q.degree().unwrap_or(0));
+    let exact_res = if deg_prod <= 16 {
+        let convert = |poly: &Poly2<MpFloat>| -> Result<Poly2<RBig>, RootsError> {
+            let mut terms = Vec::with_capacity(poly.terms().len());
+            for (ex, ey, c) in poly.terms() {
+                // Round to a capped rational precision so resultant matrix stays compact
+                let sig = work.min(24);
+                let s = c.to_scientific_string_prec(sig);
+                let r =
+                    p4_poly::parser::parse_decimal_exact(&s).map_err(RootsError::InvalidInput)?;
+                terms.push((*ex, *ey, r));
+            }
+            Ok(Poly2::from_terms(terms))
+        };
+        convert(p).and_then(|pr| {
+            convert(q).and_then(|qr| solve_bivariate_rbig(&pr, &qr, precision.min(18), work))
+        })
+    } else {
+        Err(RootsError::ConvergenceFailed(
+            "degree product exceeds exact resultant threshold".into(),
+        ))
     };
-    let pr = convert(p)?;
-    let qr = convert(q)?;
-    let pts = solve_bivariate_rbig(&pr, &qr, precision.min(18), work)?;
+
+    let pts = match exact_res {
+        Ok(pts) => pts,
+        Err(RootsError::InfinitelyManySolutions(msg)) => {
+            return Err(RootsError::InfinitelyManySolutions(msg));
+        }
+        Err(_) => {
+            let cfg = crate::interval::KrawczykConfig::default();
+            return solve_bivariate_mpf_in_box(p, q, &cfg, precision, work);
+        }
+    };
     let px_m = p.partial_x();
     let py_m = p.partial_y();
     let qx_m = q.partial_x();
