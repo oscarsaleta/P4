@@ -24,25 +24,36 @@ In the **Study** tab:
 
 Click **Run Study** to run the analysis in the background Web Worker. Use **Cancel** at any time to abort and reset the worker.
 
-## 3. Reading Singularity Symbols
+## 3. Reading Singularity Symbols & Diagnostics
 
 | Symbol | Singularity Type |
 |---|---|
 | Filled square | Elementary saddle (red), stable node (blue), unstable node (orange) |
 | Filled diamond | Strong/weak focus (teal/amber) or center (violet) |
 | Filled upward triangle | Semi-elementary singularity |
+| Ringed dot | Filippov pseudo-equilibrium (piecewise systems) |
+| Hollow diamond | Filippov fold / tangency point (piecewise systems) |
 | `×` cross | Non-elementary (degenerate) singularity |
 
-Use the **Singularities**, **Finite Log**, and **Infinite Log** tabs below the plot for exact classification details and Poincaré–Bendixson indices.
+Use the **Singularities** (including each point's Poincaré index), **Finite Log**, and **Infinite Log** tabs below the plot for exact classification details and Poincaré–Bendixson indices. For smooth Poincaré studies, the diagnostics strip automatically reports:
+
+- **Poincaré–Hopf index sum** on $S^2$ (`Σ ind(p) = 2` for isolated singularities).
+- **Exact Hamiltonian** $H(x, y)$ when $\partial_x P + \partial_y Q \equiv 0$.
+- **Bendixson–Dulac divergence check** certifying non-existence of limit cycles when $\operatorname{div}(P, Q)$ has constant nonzero sign on $\mathbb{R}^2$.
+- **Candidate homoclinic/heteroclinic connections** detected between saddle separatrices.
 
 ## 4. Interactive Plot Tools
 
 Select a click mode above the canvas or use the **Tools** tab:
 
+- **Parameter Explorer** (**Equations** tab): drag sliders with configurable `min`/`max`/`step` or use **Play/Pause** (bounce/wrap) to scrub numeric parameters and watch studies, separatrices, orbits, and direction fields update live.
+- **Auto Portrait**: one-click balanced phase portrait that plots all separatrices, flags candidate homoclinic/heteroclinic saddle connections, and seeds evenly spaced global orbits.
+- **Direction Field & Flow Arrows**: toggle normalized quiver arrows (with adjustable density) and directional arrowheads along orbits, separatrices, and limit cycles in both the canvas and SVG exports.
 - **Orbits**: click the canvas (in Orbit `+`, `-`, or `±` mode) or enter `(x, y)` manually to integrate trajectories with adaptive RK7(8). Use **Continue** to extend the most recent orbit from its terminal point, or **Undo**/**Clear** to remove orbits.
 - **Separatrices**: click **Plot All Separatrices** or pick a singularity directly on the canvas to trace its stable/unstable manifolds.
 - **Arbitrary Curves & Isoclines**: plot implicit curves `g(x, y) = 0` or isoclines `Q - k·P = 0` (leave slope empty for vertical nullcline `P = 0`). Use **Undo** to remove the last plotted curve or isocline without clearing the rest.
-- **Limit Cycles**: click two endpoints on the canvas (or enter `[x0, y0]–[x1, y1]`) defining a transverse Poincaré section and search for limit cycles with Brent's method and Floquet multiplier stability classification.
+- **Limit Cycles**: click two endpoints on the canvas (or enter `[x0, y0]–[x1, y1]`) defining a transverse Poincaré section in either Cartesian `R²` or the active compactified view (including Poincaré discs and outer Poincaré–Lyapunov annuli). P4 reports both the Floquet multiplier `μ` and physical period `T`, and plots an interactive return-map sparkline of $g(s) = P(s) - s$.
+- **Filippov Piecewise Visualization**: separating curves automatically style **crossing** (dashed), **sliding** (thick solid amber), and **escaping** (dotted magenta) segments distinctly, with pseudo-equilibria and fold/tangency points listed in the Singularities table.
 - **Zoom Views**: click **+ Zoom View** to open secondary synchronized viewports (`Plane`, `Disc`, `U1`, `U2`, `V1`, `V2`).
 - **Pan & Zoom**: drag to pan, scroll wheel to zoom, and click **Reset view** to recenter.
 
