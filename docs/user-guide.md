@@ -67,5 +67,5 @@ Select a click mode above the canvas or use the **Tools** tab:
 
 ## 6. Appearance & Build Info
 
-- **Theme switcher**: use the theme control in the top bar to choose **Auto** (follows system preference), **Light**, or **Dark**. Your preference is saved to `localStorage` and automatically adapts the default plot palette when switching themes.
+- **Theme toggle**: click the square icon button at the right end of the top bar to cycle through **Auto** (follows system preference, shown as a half-light/half-dark icon), **Dark**, and **Light** modes. Your preference is saved to `localStorage` and automatically adapts the default plot palette when switching themes.
 - **Version tooltip**: hover over the version badge to view the deployed commit SHA and build timestamp (when built with release metadata).

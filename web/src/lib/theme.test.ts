@@ -8,6 +8,7 @@ import {
   darkPalette,
   isPaletteEqual,
   loadThemePreference,
+  nextThemePreference,
   paletteForTheme,
   parseThemePreference,
   resolveTheme,
@@ -67,6 +68,12 @@ describe('theme preference parsing and storage', () => {
     expect(parseThemePreference(undefined)).toBe('auto');
     expect(parseThemePreference('system')).toBe('auto');
     expect(parseThemePreference('DARK')).toBe('auto');
+  });
+
+  it('cycles theme preference auto -> dark -> light -> auto', () => {
+    expect(nextThemePreference('auto')).toBe('dark');
+    expect(nextThemePreference('dark')).toBe('light');
+    expect(nextThemePreference('light')).toBe('auto');
   });
 
   it('loads and saves theme preference, removing key for auto', () => {

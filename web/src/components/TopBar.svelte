@@ -1,6 +1,6 @@
 <script lang="ts">
   import { BUILD_INFO, formatCommitTimestamp, hasBuildInfo } from '../lib/buildInfo';
-  import type { ThemePreference } from '../lib/theme';
+  import { nextThemePreference, type ThemePreference } from '../lib/theme';
   import type { Project } from '../lib/types';
 
   interface Props {
@@ -43,6 +43,23 @@
 
   const showBuildTooltip = hasBuildInfo(BUILD_INFO);
   const commitTimestampLabel = formatCommitTimestamp(BUILD_INFO.commitTimestamp);
+  const themeId = $props.id();
+  const themeClipId = `theme-disc-clip-${themeId}`;
+  const nextThemePref = $derived<ThemePreference>(nextThemePreference(themePref));
+  const themeLabel = $derived(
+    themePref === 'auto'
+      ? `Color theme: Auto (currently ${systemDark ? 'dark' : 'light'})`
+      : themePref === 'dark'
+        ? 'Color theme: Dark'
+        : 'Color theme: Light',
+  );
+  const themeTitle = $derived(
+    themePref === 'auto'
+      ? `Theme: Auto (currently ${systemDark ? 'dark' : 'light'}) — click for Dark`
+      : themePref === 'dark'
+        ? 'Theme: Dark — click for Light'
+        : 'Theme: Light — click for Auto',
+  );
   let versionTooltipDismissed = $state(false);
   let shareCopied = $state(false);
   let fileInputEl: HTMLInputElement | undefined = $state();
@@ -138,61 +155,41 @@
     <button type="button" onclick={onopenhelp}>Help</button>
     <button type="button" onclick={onopenabout}>About</button>
 
-    <div class="theme-switch" role="group" aria-label="Color theme">
-      <button
-        type="button"
-        class={{ active: themePref === 'auto' }}
-        aria-pressed={themePref === 'auto'}
-        aria-label={`Auto (currently ${systemDark ? 'dark' : 'light'})`}
-        title={`Auto (currently ${systemDark ? 'dark' : 'light'})`}
-        onclick={() => onthemechange('auto')}
-      >
-        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5" />
-          <path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor" />
-        </svg>
-        <span>Auto</span>
-      </button>
-      <button
-        type="button"
-        class={{ active: themePref === 'light' }}
-        aria-pressed={themePref === 'light'}
-        title="Light theme"
-        onclick={() => onthemechange('light')}
-      >
-        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="8" cy="8" r="3" fill="currentColor" />
-          <path
-            d="M8 1.25v1.5M8 13.25v1.5M1.25 8h1.5M13.25 8h1.5M3.22 3.22l1.06 1.06M11.72 11.72l1.06 1.06M12.78 3.22l-1.06 1.06M4.28 11.72l-1.06 1.06"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-          />
-        </svg>
-        <span>Light</span>
-      </button>
-      <button
-        type="button"
-        class={{ active: themePref === 'dark' }}
-        aria-pressed={themePref === 'dark'}
-        title="Dark theme"
-        onclick={() => onthemechange('dark')}
-      >
-        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true">
-          <path
-            d="M13.2 10.1A5.5 5.5 0 0 1 5.9 2.8a5.75 5.75 0 1 0 7.3 7.3z"
-            fill="currentColor"
-          />
-        </svg>
-        <span>Dark</span>
-      </button>
-    </div>
-
     {#if busy}
       <button type="button" class="danger" onclick={oncancelstudy}>Cancel</button>
     {:else}
       <button type="button" class="primary" onclick={onrunstudy}>Run Study</button>
     {/if}
+
+    <button
+      type="button"
+      class="theme-toggle"
+      data-theme-pref={themePref}
+      aria-label={themeLabel}
+      title={themeTitle}
+      onclick={() => onthemechange(nextThemePref)}
+    >
+      <svg class="theme-icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+        <defs>
+          <clipPath id={themeClipId}>
+            <circle cx="8" cy="8" r="5.6" />
+          </clipPath>
+        </defs>
+        <g clip-path={`url(#${themeClipId})`}>
+          <circle class="theme-disc-light" cx="8" cy="8" r="6" />
+          <rect class="theme-disc-dark" x="1" y="1" width="14" height="14" />
+        </g>
+        <circle
+          class="theme-disc-ring"
+          cx="8"
+          cy="8"
+          r="6"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+        />
+      </svg>
+    </button>
   </div>
 </header>
 
@@ -313,39 +310,71 @@
     inline-size: min(11.5rem, 100%);
   }
 
-  .theme-switch {
+  .theme-toggle {
+    --theme-icon-light: #ffffff;
+    --theme-icon-dark: #0f172a;
     display: inline-flex;
     align-items: center;
-    padding: 2px;
-    gap: 2px;
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    background: var(--surface-alt);
-  }
-
-  .theme-switch button {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.28rem;
-    padding: 0.2rem 0.48rem;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--muted);
-    font-size: 0.78rem;
-    line-height: 1.2;
-  }
-
-  .theme-switch button:hover:not(:disabled) {
+    justify-content: center;
+    flex-shrink: 0;
+    inline-size: calc(1.4em + 0.7rem + 2px);
+    block-size: calc(1.4em + 0.7rem + 2px);
+    min-inline-size: 2rem;
+    min-block-size: 2rem;
+    padding: 0;
     color: var(--text);
-    background: color-mix(in srgb, var(--surface) 60%, transparent);
-    border-color: transparent;
   }
 
-  .theme-switch button.active {
-    background: var(--surface);
-    color: var(--accent);
-    border-color: var(--border);
-    font-weight: 600;
+  @media (forced-colors: active) {
+    .theme-toggle {
+      --theme-icon-light: Canvas;
+      --theme-icon-dark: CanvasText;
+    }
+  }
+
+  .theme-icon {
+    display: block;
+    transform: rotate(0deg);
+  }
+
+  .theme-disc-light {
+    fill: var(--theme-icon-light);
+  }
+
+  .theme-disc-dark {
+    fill: var(--theme-icon-dark);
+    transform: translateX(7px);
+  }
+
+  .theme-toggle[data-theme-pref='dark'] .theme-icon {
+    transform: rotate(-25deg);
+  }
+
+  .theme-toggle[data-theme-pref='dark'] .theme-disc-dark {
+    transform: translateX(0px);
+  }
+
+  .theme-toggle[data-theme-pref='light'] .theme-icon {
+    transform: rotate(25deg);
+  }
+
+  .theme-toggle[data-theme-pref='light'] .theme-disc-dark {
+    transform: translateX(14px);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .theme-icon {
+      transition:
+        transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+        scale 120ms ease;
+    }
+
+    .theme-disc-dark {
+      transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .theme-toggle:active:not(:disabled) .theme-icon {
+      scale: 0.9;
+    }
   }
 </style>

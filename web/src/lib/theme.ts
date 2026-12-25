@@ -14,6 +14,12 @@ export function parseThemePreference(raw: string | null | undefined): ThemePrefe
   return 'auto';
 }
 
+export function nextThemePreference(current: ThemePreference): ThemePreference {
+  if (current === 'auto') return 'dark';
+  if (current === 'dark') return 'light';
+  return 'auto';
+}
+
 export function loadThemePreference(storage?: Pick<Storage, 'getItem'>): ThemePreference {
   try {
     const store = storage ?? globalThis.localStorage;

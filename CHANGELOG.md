@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Playwright end-to-end browser test suite** (`web/`, `.github/workflows/ci.yml`, `justfile`, `docs/development.md`): added 7 Chromium E2E tests covering real WASM loading, study execution, examples & KaTeX, interactive tools/shortcuts/hover/zoom, theme persistence, `#p4=` sharing, SVG/PDF/TikZ/PNG downloads, and offline PWA service worker caching, integrated into CI.
 
 ### Changed
+- **Compact theme toggle button** (`web/`, `docs/user-guide.md`): replaced the segmented three-button theme switcher with a single compact animated square icon button at the rightmost end of the top bar, defaulting to **Auto** (half-light/half-dark) and cycling through **Dark**, **Light**, and **Auto** on click.
 - **Component decomposition of `web/src/App.svelte`** (`web/`): refactored the monolithic `App.svelte` into 8 focused Svelte 5 components (`TopBar`, `EquationEditor`, `PiecewiseEditor`, `StudySettingsPanel`, `PlotToolsPanel`, `ViewPalettePanel`, `PlotToolbar`, `OutputPanel`) with shared layout utilities in `web/src/app.css`.
 - **Unified WASM export pipeline** (`web/`): switched browser SVG and PNG downloads to the shared `p4-export` WASM crate alongside new PDF and TikZ exports for identical publication output across browser, desktop, and CLI.
 
