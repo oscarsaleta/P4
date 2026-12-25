@@ -34,6 +34,6 @@ pub use parser::{
     ParsedPoly,
 };
 pub use poly1::Poly1;
-pub use poly2::Poly2;
+pub use poly2::{format_poly2_f64, format_poly2_rbig, Poly2};
 pub use poly3::Poly3;
 pub use scalar::{MpFloat, RealScalar};

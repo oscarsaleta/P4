@@ -1243,28 +1243,51 @@
           <button type="button" role="tab" aria-selected={outputTab === 'inf'} class={{ active: outputTab === 'inf' }} onclick={() => (outputTab = 'inf')}>Infinite Log</button>
         </div>
 
-        {#if studyResult?.poincare_hopf}
+        {#if studyResult?.poincare_hopf || studyResult?.hamiltonian || studyResult?.bendixson_dulac}
           <div class="diag-strip" aria-label="Study diagnostics">
-            <span
-              class={{
-                'diag-badge': true,
-                'diag-ok': studyResult.poincare_hopf.applicable && studyResult.poincare_hopf.valid,
-                'diag-warn':
-                  studyResult.poincare_hopf.applicable && !studyResult.poincare_hopf.valid,
-                'diag-na': !studyResult.poincare_hopf.applicable,
-              }}
-              title={studyResult.poincare_hopf.note}
-            >
-              {#if studyResult.poincare_hopf.applicable}
-                {studyResult.poincare_hopf.valid ? '✓' : '⚠'} Poincaré–Hopf: Σ ind = {studyResult
-                  .poincare_hopf.sphere_sum} (expected {studyResult.poincare_hopf.expected})
-              {:else}
-                Poincaré–Hopf: N/A — {studyResult.poincare_hopf.note.replace(
-                  /^Not applicable:\s*/i,
-                  '',
-                )}
-              {/if}
-            </span>
+            {#if studyResult?.poincare_hopf}
+              <span
+                class={{
+                  'diag-badge': true,
+                  'diag-ok': studyResult.poincare_hopf.applicable && studyResult.poincare_hopf.valid,
+                  'diag-warn':
+                    studyResult.poincare_hopf.applicable && !studyResult.poincare_hopf.valid,
+                  'diag-na': !studyResult.poincare_hopf.applicable,
+                }}
+                title={studyResult.poincare_hopf.note}
+              >
+                {#if studyResult.poincare_hopf.applicable}
+                  {studyResult.poincare_hopf.valid ? '✓' : '⚠'} Poincaré–Hopf: Σ ind = {studyResult
+                    .poincare_hopf.sphere_sum} (expected {studyResult.poincare_hopf.expected})
+                {:else}
+                  Poincaré–Hopf: N/A — {studyResult.poincare_hopf.note.replace(
+                    /^Not applicable:\s*/i,
+                    '',
+                  )}
+                {/if}
+              </span>
+            {/if}
+            {#if studyResult?.hamiltonian}
+              <span class="diag-badge diag-info mono" title="Exact Hamiltonian H(x, y) with ẋ = ∂H/∂y, ẏ = −∂H/∂x">
+                H(x, y) = {studyResult.hamiltonian}
+              </span>
+            {/if}
+            {#if studyResult?.bendixson_dulac}
+              <span
+                class={{
+                  'diag-badge': true,
+                  'diag-ok': studyResult.bendixson_dulac.no_limit_cycles,
+                  'diag-na': !studyResult.bendixson_dulac.no_limit_cycles,
+                }}
+                title={studyResult.bendixson_dulac.summary}
+              >
+                {#if studyResult.bendixson_dulac.no_limit_cycles}
+                  ✓ No limit cycles (div = {studyResult.bendixson_dulac.divergence_expr})
+                {:else}
+                  div = {studyResult.bendixson_dulac.divergence_expr}
+                {/if}
+              </span>
+            {/if}
           </div>
         {/if}
 
@@ -1763,6 +1786,12 @@
 
   .diag-na {
     color: var(--muted);
+  }
+
+  .diag-info {
+    color: #6d28d9;
+    border-color: color-mix(in srgb, #7c3aed 40%, transparent);
+    background: color-mix(in srgb, #7c3aed 10%, transparent);
   }
 
   table {

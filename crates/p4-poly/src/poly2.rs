@@ -317,7 +317,34 @@ impl<T: RealScalar> Poly2<T> {
 
     /// Check if `P(x, y), Q(x, y)` is Hamiltonian (`∂P/∂x + ∂Q/∂y == 0`).
     pub fn is_hamiltonian(p: &Self, q: &Self) -> bool {
-        p.partial_x().add_ref(&q.partial_y()).is_zero()
+        Self::divergence(p, q).is_zero()
+    }
+
+    /// Compute the divergence `div(P, Q) = ∂P/∂x + ∂Q/∂y`.
+    pub fn divergence(p: &Self, q: &Self) -> Self {
+        p.partial_x().add_ref(&q.partial_y())
+    }
+
+    /// Compute the exact Hamiltonian `H(x, y)` satisfying `P = ∂H/∂y` and `Q = -∂H/∂x`,
+    /// or `None` if `(P, Q)` is not Hamiltonian (`∂P/∂x + ∂Q/∂y != 0`).
+    pub fn hamiltonian(p: &Self, q: &Self) -> Option<Self> {
+        if !Self::is_hamiltonian(p, q) {
+            return None;
+        }
+        let mut terms = Vec::with_capacity(p.terms.len() + q.terms.len());
+        // Integrate P with respect to y: H_1(x, y) = ∫ P(x, y) dy
+        for (ex, ey, c) in &p.terms {
+            let denom = c.usize_like(ey + 1);
+            terms.push((*ex, ey + 1, c.div_ref(&denom)));
+        }
+        // Add -∫ Q(x, 0) dx so that -∂H/∂x = Q(x, y) identically
+        for (ex, ey, c) in &q.terms {
+            if *ey == 0 {
+                let denom = c.usize_like(ex + 1);
+                terms.push((ex + 1, 0, c.div_ref(&denom).neg_val()));
+            }
+        }
+        Some(Self::from_terms(terms))
     }
 
     /// Normalize a vector field `(P, Q)` so the maximum coefficient magnitude is `<= 1000`
@@ -369,6 +396,94 @@ impl Poly2<crate::MpFloat> {
     }
 }
 
+fn format_monomial(ex: usize, ey: usize) -> String {
+    match (ex, ey) {
+        (0, 0) => String::new(),
+        (1, 0) => "x".to_owned(),
+        (0, 1) => "y".to_owned(),
+        (i, 0) => format!("x^{i}"),
+        (0, j) => format!("y^{j}"),
+        (1, 1) => "x*y".to_owned(),
+        (1, j) => format!("x*y^{j}"),
+        (i, 1) => format!("x^{i}*y"),
+        (i, j) => format!("x^{i}*y^{j}"),
+    }
+}
+
+fn format_poly2_terms<T: RealScalar>(
+    poly: &Poly2<T>,
+    is_neg: impl Fn(&T) -> bool,
+    fmt_abs: impl Fn(&T) -> (String, bool),
+) -> String {
+    if poly.is_zero() {
+        return "0".to_owned();
+    }
+    let mut terms: Vec<&(usize, usize, T)> = poly.terms().iter().collect();
+    terms.sort_by_key(|a| std::cmp::Reverse((a.0 + a.1, a.0)));
+
+    let mut out = String::new();
+    for (idx, (ex, ey, c)) in terms.iter().enumerate() {
+        let neg = is_neg(c);
+        let (mag_str, is_one) = fmt_abs(c);
+        let mono = format_monomial(*ex, *ey);
+        if idx == 0 {
+            if neg {
+                out.push('-');
+            }
+        } else if neg {
+            out.push_str(" - ");
+        } else {
+            out.push_str(" + ");
+        }
+        if mono.is_empty() {
+            out.push_str(&mag_str);
+        } else if is_one {
+            out.push_str(&mono);
+        } else {
+            out.push_str(&mag_str);
+            out.push('*');
+            out.push_str(&mono);
+        }
+    }
+    out
+}
+
+/// Format an exact rational polynomial as a human-readable string (e.g. `"1/2*x^2 + 1/2*y^2"`).
+pub fn format_poly2_rbig(poly: &Poly2<crate::RBig>) -> String {
+    format_poly2_terms(
+        poly,
+        |c| *c < crate::RBig::ZERO,
+        |c| {
+            let a = if *c < crate::RBig::ZERO {
+                c.neg_val()
+            } else {
+                c.clone()
+            };
+            let is_one = a == crate::RBig::ONE;
+            (format!("{a}"), is_one)
+        },
+    )
+}
+
+/// Format a floating-point polynomial as a human-readable string.
+pub fn format_poly2_f64(poly: &Poly2<f64>) -> String {
+    format_poly2_terms(
+        poly,
+        |c| *c < 0.0,
+        |c| {
+            let a = c.abs();
+            let is_one = (a - 1.0).abs() <= 1e-12;
+            let s = if (1e-4..1e6).contains(&a) {
+                let rounded = (a * 1e6).round() / 1e6;
+                format!("{rounded}")
+            } else {
+                format!("{a:.4e}")
+            };
+            (s, is_one)
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,5 +529,29 @@ mod tests {
         assert!(p.is_zero());
         assert_eq!(p.degree(), None);
         assert_eq!(p.eval(&5.0, &7.0), 0.0);
+    }
+
+    #[test]
+    fn poly2_hamiltonian_round_trip_and_formatting() {
+        // Harmonic oscillator: P = -y, Q = x => H = -1/2*x^2 - 1/2*y^2
+        let p = Poly2::from_terms(vec![(0, 1, RBig::from(-1))]);
+        let q = Poly2::from_terms(vec![(1, 0, RBig::from(1))]);
+        let h = Poly2::hamiltonian(&p, &q).expect("harmonic oscillator is Hamiltonian");
+        assert_eq!(h.partial_y(), p);
+        assert_eq!(h.partial_x().neg_val(), q);
+        assert!(format_poly2_rbig(&h).contains("x^2"));
+        assert!(format_poly2_rbig(&h).contains("y^2"));
+
+        // Nonlinear Hamiltonian: P = y, Q = x - x^2 => H = 1/3*x^3 - 1/2*x^2 + 1/2*y^2
+        let p2 = Poly2::from_terms(vec![(0, 1, RBig::from(1))]);
+        let q2 = Poly2::from_terms(vec![(1, 0, RBig::from(1)), (2, 0, RBig::from(-1))]);
+        let h2 = Poly2::hamiltonian(&p2, &q2).expect("duffing homoclinic is Hamiltonian");
+        assert_eq!(h2.partial_y(), p2);
+        assert_eq!(h2.partial_x().neg_val(), q2);
+
+        // Non-Hamiltonian: P = x, Q = y
+        let pn = Poly2::from_terms(vec![(1, 0, RBig::from(1))]);
+        let qn = Poly2::from_terms(vec![(0, 1, RBig::from(1))]);
+        assert!(Poly2::hamiltonian(&pn, &qn).is_none());
     }
 }

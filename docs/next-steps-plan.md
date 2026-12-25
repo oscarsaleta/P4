@@ -80,7 +80,7 @@ This document captures:
   - Locate, classify, and render **pseudo-equilibria** and **fold/tangency points** ($\nabla h \cdot f^\pm = 0$) in the Singularities table and plot.
 - [x] **Poincaré–Hopf index sum verification**
   - Compute and display $\sum \operatorname{ind}(p)$ on the Poincaré sphere (expected sum $= 2$ for isolated singularities on $S^2$, accounting for antipodal pairing) as an automatic topological sanity check after every study.
-- [ ] **Exact Hamiltonian $H(x, y)$ & Bendixson–Dulac divergence check**
+- [x] **Exact Hamiltonian $H(x, y)$ & Bendixson–Dulac divergence check**
   - Compute and display the exact Hamiltonian $H(x, y)$ when a Hamiltonian center is identified.
   - Evaluate $\operatorname{div}(P, Q) = \partial_x P + \partial_y Q$ sign checks (constant sign on simply connected regions) to certify non-existence of limit cycles.
 - [ ] **Limit cycle search across compactified PO/PL charts**

@@ -164,6 +164,13 @@ export interface PoincareHopfDto {
   note: string;
 }
 
+export interface BendixsonDulacDto {
+  divergence_expr: string;
+  sign: string;
+  no_limit_cycles: boolean;
+  summary: string;
+}
+
 export interface StudyResult {
   singularities: SingularityDto[];
   gcf_curves: PolylineDto[];
@@ -175,6 +182,8 @@ export interface StudyResult {
   p: number;
   q: number;
   poincare_hopf?: PoincareHopfDto | null;
+  hamiltonian?: string | null;
+  bendixson_dulac?: BendixsonDulacDto | null;
 }
 
 export interface SceneSnapshot {

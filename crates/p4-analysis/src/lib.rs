@@ -13,6 +13,7 @@
 
 pub mod blowup;
 pub mod classify;
+pub mod diagnostics;
 pub mod error;
 pub mod infinity;
 pub mod lyapunov;
@@ -21,6 +22,9 @@ pub mod study;
 pub mod types;
 
 pub use blowup::{blow_up_singularity, classify_sectors_and_index, newton_polygon, BlowupResult};
+pub use diagnostics::{
+    analyze_bendixson_dulac_f64, analyze_bendixson_dulac_rbig, BendixsonDulacResult, DivergenceSign,
+};
 pub use error::AnalysisError;
 pub use infinity::{analyze_infinite_mpf, analyze_infinite_rbig, InfiniteAnalysis};
 pub use study::{

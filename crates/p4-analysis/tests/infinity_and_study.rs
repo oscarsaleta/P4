@@ -355,3 +355,59 @@ fn poincare_hopf_index_sum_holds_on_canonical_systems() {
     let res_fin = study_vector_field_rbig(&p_h, &q_h, None, &StudyType::FiniteOnly, &cfg).unwrap();
     assert!(!res_fin.poincare_hopf.applicable);
 }
+
+#[test]
+fn hamiltonian_and_bendixson_dulac_diagnostics() {
+    use p4_analysis::{analyze_bendixson_dulac_rbig, DivergenceSign};
+
+    // 1. Harmonic oscillator: Hamiltonian, div = 0
+    let p_h = parse_poly2_exact("-y").unwrap();
+    let q_h = parse_poly2_exact("x").unwrap();
+    let cfg = StudyConfig::default();
+    let res_h = study_vector_field_rbig(&p_h, &q_h, None, &StudyType::All, &cfg).unwrap();
+    assert!(res_h.hamiltonian_expr.is_some());
+    assert_eq!(res_h.bendixson_dulac.sign, DivergenceSign::Zero);
+    assert!(!res_h.bendixson_dulac.no_limit_cycles);
+
+    // 2. Damped oscillator: div = -1 < 0 -> no limit cycles
+    let p_d = parse_poly2_exact("y").unwrap();
+    let q_d = parse_poly2_exact("-x - y").unwrap();
+    let bd_d = analyze_bendixson_dulac_rbig(&p_d, &q_d);
+    assert_eq!(bd_d.sign, DivergenceSign::Negative);
+    assert!(bd_d.no_limit_cycles);
+
+    // 3. Nonlinear damping: P = y, Q = -x - y - x^2*y -> div = -1 - x^2 < 0
+    let q_nd = parse_poly2_exact("-x - y - x^2*y").unwrap();
+    let bd_nd = analyze_bendixson_dulac_rbig(&p_d, &q_nd);
+    assert_eq!(bd_nd.sign, DivergenceSign::Negative);
+    assert!(bd_nd.no_limit_cycles);
+
+    // 4. Univariate non-negative with double root: P = x^3/3 - 2*x^2/2 + x, Q = 0 -> div = (x-1)^2 >= 0
+    let p_sq = parse_poly2_exact("(1/3)*x^3 - x^2 + x").unwrap();
+    let q_sq = parse_poly2_exact("0").unwrap();
+    let bd_sq = analyze_bendixson_dulac_rbig(&p_sq, &q_sq);
+    assert_eq!(bd_sq.sign, DivergenceSign::NonNegative);
+    assert!(bd_sq.no_limit_cycles);
+
+    // 5. Quadratic positive definite divergence: div = x^2 + x*y + y^2 + 1 > 0
+    let p_q = parse_poly2_exact("(1/3)*x^3 + (1/2)*x^2*y + x*y^2 + x").unwrap();
+    let q_q = parse_poly2_exact("0").unwrap();
+    let bd_q = analyze_bendixson_dulac_rbig(&p_q, &q_q);
+    assert_eq!(bd_q.sign, DivergenceSign::Positive);
+    assert!(bd_q.no_limit_cycles);
+
+    // 6. Van der Pol: div = mu*(1 - x^2) -> Indefinite
+    let p_v = parse_poly2_exact("y").unwrap();
+    let q_v = parse_poly2_exact("(1/5)*(1 - x^2)*y - x").unwrap();
+    let bd_v = analyze_bendixson_dulac_rbig(&p_v, &q_v);
+    assert_eq!(bd_v.sign, DivergenceSign::Indefinite);
+    assert!(!bd_v.no_limit_cycles);
+
+    // 7. Linear saddle: Hamiltonian (div = 0)
+    let p_s = parse_poly2_exact("x").unwrap();
+    let q_s = parse_poly2_exact("-y").unwrap();
+    let res_s = study_vector_field_rbig(&p_s, &q_s, None, &StudyType::All, &cfg).unwrap();
+    assert_eq!(res_s.hamiltonian_expr.as_deref(), Some("x*y"));
+    assert!(res_s.fin_log.contains("H(x, y) = x*y"));
+    assert!(res_s.fin_log.contains("Bendixson–Dulac:"));
+}
