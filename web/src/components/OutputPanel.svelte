@@ -1,0 +1,206 @@
+<script lang="ts">
+  import type { SaddleConnectionDto, StudyResult } from '../lib/types';
+
+  interface Props {
+    studyResult: StudyResult | null;
+    connections: SaddleConnectionDto[];
+    outputTab: 'singularities' | 'fin' | 'inf';
+  }
+
+  let {
+    studyResult,
+    connections,
+    outputTab = $bindable(),
+  }: Props = $props();
+</script>
+
+<section class="output-panel">
+  <div class="tabs" role="tablist" aria-label="Study output tabs">
+    <button type="button" role="tab" aria-selected={outputTab === 'singularities'} class={{ active: outputTab === 'singularities' }} onclick={() => (outputTab = 'singularities')}>
+      Singularities ({studyResult?.singularities.length ?? 0})
+    </button>
+    <button type="button" role="tab" aria-selected={outputTab === 'fin'} class={{ active: outputTab === 'fin' }} onclick={() => (outputTab = 'fin')}>Finite Log</button>
+    <button type="button" role="tab" aria-selected={outputTab === 'inf'} class={{ active: outputTab === 'inf' }} onclick={() => (outputTab = 'inf')}>Infinite Log</button>
+  </div>
+
+  {#if studyResult?.poincare_hopf || studyResult?.hamiltonian || studyResult?.bendixson_dulac || connections.length > 0}
+    <div class="diag-strip" aria-label="Study diagnostics">
+      {#if studyResult?.poincare_hopf}
+        <span
+          class={{
+            'diag-badge': true,
+            'diag-ok': studyResult.poincare_hopf.applicable && studyResult.poincare_hopf.valid,
+            'diag-warn': studyResult.poincare_hopf.applicable && !studyResult.poincare_hopf.valid,
+            'diag-na': !studyResult.poincare_hopf.applicable,
+          }}
+          title={studyResult.poincare_hopf.note}
+        >
+          {#if studyResult.poincare_hopf.applicable}
+            {studyResult.poincare_hopf.valid ? '✓' : '⚠'} Poincaré–Hopf: Σ ind = {studyResult
+              .poincare_hopf.sphere_sum} (expected {studyResult.poincare_hopf.expected})
+          {:else}
+            Poincaré–Hopf: N/A — {studyResult.poincare_hopf.note.replace(
+              /^Not applicable:\s*/i,
+              '',
+            )}
+          {/if}
+        </span>
+      {/if}
+      {#if studyResult?.hamiltonian}
+        <span class="diag-badge diag-info mono" title="Exact Hamiltonian H(x, y) with ẋ = ∂H/∂y, ẏ = −∂H/∂x">
+          H(x, y) = {studyResult.hamiltonian}
+        </span>
+      {/if}
+      {#if studyResult?.bendixson_dulac}
+        <span
+          class={{
+            'diag-badge': true,
+            'diag-ok': studyResult.bendixson_dulac.no_limit_cycles,
+            'diag-na': !studyResult.bendixson_dulac.no_limit_cycles,
+          }}
+          title={studyResult.bendixson_dulac.summary}
+        >
+          {#if studyResult.bendixson_dulac.no_limit_cycles}
+            ✓ No limit cycles (div = {studyResult.bendixson_dulac.divergence_expr})
+          {:else}
+            div = {studyResult.bendixson_dulac.divergence_expr}
+          {/if}
+        </span>
+      {/if}
+      {#each connections as conn}
+        <span
+          class="diag-badge diag-info mono"
+          title="Candidate saddle connection (min distance {conn.min_distance.toFixed(4)}, tangent alignment {conn.alignment.toFixed(3)})"
+        >
+          {conn.kind === 'homoclinic'
+            ? `Homoclinic #${conn.from_sing}`
+            : `Heteroclinic #${conn.from_sing}→#${conn.to_sing}`}
+        </span>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="output-body">
+    {#if outputTab === 'singularities'}
+      {#if studyResult && studyResult.singularities.length > 0}
+        <table>
+          <thead>
+            <tr><th>#</th><th>Chart</th><th>Coords</th><th>Type</th><th>Stability</th><th>Index</th><th>Details</th></tr>
+          </thead>
+          <tbody>
+            {#each studyResult.singularities as s}
+              <tr>
+                <td>{s.index}</td>
+                <td class="mono">{s.chart}</td>
+                <td class="mono">({s.x0.toFixed(4)}, {s.y0.toFixed(4)})</td>
+                <td>{s.kind.replace('_', ' ')}</td>
+                <td>{s.stability ?? '—'}</td>
+                <td class="mono">{s.poincare_index ?? '—'}</td>
+                <td class="detail">{s.label}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      {:else}
+        <p class="hint">No singularities reported yet. Click <strong>Run Study</strong>.</p>
+      {/if}
+    {:else if outputTab === 'fin'}
+      <pre class="log">{studyResult?.fin_log || 'No finite study log.'}</pre>
+    {:else}
+      <pre class="log">{studyResult?.inf_log || 'No infinite study log.'}</pre>
+    {/if}
+  </div>
+</section>
+
+<style>
+  .output-panel {
+    display: flex;
+    flex-direction: column;
+    max-block-size: 210px;
+    min-block-size: 140px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .output-body {
+    flex: 1;
+    overflow: auto;
+    padding: 0.45rem 0.65rem;
+  }
+
+  .diag-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.65rem;
+    border-block-end: 1px solid var(--border);
+    background: var(--surface-alt);
+    font-size: 0.75rem;
+  }
+
+  .diag-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-weight: 500;
+  }
+
+  .diag-ok {
+    color: #15803d;
+    border-color: color-mix(in srgb, #15803d 45%, transparent);
+    background: color-mix(in srgb, #15803d 10%, transparent);
+  }
+
+  .diag-warn {
+    color: #b45309;
+    border-color: color-mix(in srgb, #b45309 45%, transparent);
+    background: color-mix(in srgb, #b45309 10%, transparent);
+  }
+
+  .diag-na {
+    color: var(--muted);
+  }
+
+  .diag-info {
+    color: #6d28d9;
+    border-color: color-mix(in srgb, #7c3aed 40%, transparent);
+    background: color-mix(in srgb, #7c3aed 10%, transparent);
+  }
+
+  table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: 0.78rem;
+  }
+
+  th,
+  td {
+    text-align: start;
+    padding: 0.25rem 0.45rem;
+    border-block-end: 1px solid var(--border);
+    vertical-align: top;
+  }
+
+  th {
+    color: var(--muted);
+    font-weight: 600;
+  }
+
+  .detail {
+    max-inline-size: 28rem;
+    color: var(--muted);
+  }
+
+  .log {
+    margin: 0;
+    font-size: 0.76rem;
+    white-space: pre-wrap;
+    color: var(--text);
+  }
+</style>

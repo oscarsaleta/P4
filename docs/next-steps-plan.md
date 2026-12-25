@@ -107,7 +107,7 @@ This document captures:
     - Hamiltonian system with GCF factor
     - Dicritical star singularity
     - Piecewise Filippov sliding-mode example
-- [ ] **Component decomposition of `web/src/App.svelte`**
+- [x] **Component decomposition of `web/src/App.svelte`**
   - Split the ~1,740-line [`web/src/App.svelte`](../web/src/App.svelte) into focused Svelte 5 components (top toolbar, equation editor, piecewise editor, study settings, plot tools, view/palette panel, singularities & log tabs) while keeping `$state` proxy unwrapping clean.
 - [ ] **Playwright E2E tests**
   - Add end-to-end browser tests exercising real WASM loading, study execution, canvas rendering, interactive tools, theme switching, offline PWA caching, and SVG/PNG exports.

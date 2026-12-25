@@ -201,3 +201,129 @@ dialog {
 dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
+
+/* Shared layout utilities across sidebar and output panels */
+.tabs {
+  display: flex;
+  gap: 0.15rem;
+  padding: 0.4rem 0.45rem 0;
+  border-block-end: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.tabs button {
+  border-radius: 6px 6px 0 0;
+  border-block-end: none;
+  background: transparent;
+  font-size: 0.8rem;
+  padding: 0.3rem 0.55rem;
+  white-space: nowrap;
+}
+
+.tabs button.active {
+  background: var(--surface-alt);
+  color: var(--accent);
+  font-weight: 600;
+  border-color: var(--border);
+}
+
+.card {
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+}
+
+.card legend {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+details.card summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+}
+
+.sub-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.row-2 {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.row-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 0.35rem;
+  align-items: end;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.45rem;
+}
+
+.span-2 {
+  grid-column: span 2;
+}
+
+.checkbox {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--text);
+}
+
+.inline-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.error-box {
+  color: var(--danger);
+  font-size: 0.78rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  word-break: break-word;
+}
+
+.invalid-input {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+
+.hint {
+  margin: 0.3rem 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
