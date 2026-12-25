@@ -85,6 +85,10 @@ export interface ColorPalette {
   center: string;
   semi_elementary: string;
   non_elementary: string;
+  filippov_sliding?: string;
+  filippov_escaping?: string;
+  pseudo_equilibrium?: string;
+  fold_point?: string;
 }
 
 export interface Project {
@@ -110,6 +114,8 @@ export interface SingularityDto {
     | 'center'
     | 'semi_elementary'
     | 'non_elementary'
+    | 'pseudo_equilibrium'
+    | 'fold_point'
     | string;
   label: string;
   chart: string;
@@ -130,6 +136,7 @@ export interface PolylineDto {
   points: [number, number][];
   stable: boolean | null;
   label: string | null;
+  filippov_mode?: string | null;
 }
 
 export interface CrossingDto {
@@ -218,6 +225,10 @@ export function defaultPalette(): ColorPalette {
     center: '#7c3aed',
     semi_elementary: '#0f172a',
     non_elementary: '#be123c',
+    filippov_sliding: '#d97706',
+    filippov_escaping: '#be185d',
+    pseudo_equilibrium: '#059669',
+    fold_point: '#ea580c',
   };
 }
 

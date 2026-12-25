@@ -3,9 +3,10 @@
 
   interface Props {
     palette: ColorPalette;
+    isPiecewise?: boolean;
   }
 
-  let { palette }: Props = $props();
+  let { palette, isPiecewise = false }: Props = $props();
 
   const items = $derived([
     { label: 'Saddle', shape: 'square', color: palette.saddle },
@@ -19,7 +20,15 @@
     { label: 'Stable sep.', shape: 'line', color: palette.sep_stable },
     { label: 'Unstable sep.', shape: 'line', color: palette.sep_unstable },
     { label: 'Orbit', shape: 'line', color: palette.orbit },
-    { label: 'GCF / Sep. curve', shape: 'dash', color: palette.gcf },
+    { label: 'GCF / Crossing', shape: 'dash', color: palette.gcf },
+    ...(isPiecewise
+      ? [
+          { label: 'Sliding', shape: 'line', color: palette.filippov_sliding ?? '#d97706' },
+          { label: 'Escaping', shape: 'dot', color: palette.filippov_escaping ?? '#be185d' },
+          { label: 'Pseudo-eq.', shape: 'ring_dot', color: palette.pseudo_equilibrium ?? '#059669' },
+          { label: 'Fold', shape: 'hollow_diamond', color: palette.fold_point ?? '#ea580c' },
+        ]
+      : []),
   ]);
 </script>
 
@@ -31,12 +40,19 @@
           <rect x="2" y="2" width="10" height="10" fill={item.color} />
         {:else if item.shape === 'diamond'}
           <polygon points="7,1 13,7 7,13 1,7" fill={item.color} />
+        {:else if item.shape === 'hollow_diamond'}
+          <polygon points="7,1.5 12.5,7 7,12.5 1.5,7" fill="none" stroke={item.color} stroke-width="2" />
+        {:else if item.shape === 'ring_dot'}
+          <circle cx="7" cy="7" r="5" fill="none" stroke={item.color} stroke-width="1.8" />
+          <circle cx="7" cy="7" r="2.2" fill={item.color} />
         {:else if item.shape === 'triangle'}
           <polygon points="7,1 13,12 1,12" fill={item.color} />
         {:else if item.shape === 'cross'}
           <path d="M2 2 L12 12 M12 2 L2 12" stroke={item.color} stroke-width="2.2" />
         {:else if item.shape === 'dash'}
           <line x1="1" y1="7" x2="13" y2="7" stroke={item.color} stroke-width="2" stroke-dasharray="3 2" />
+        {:else if item.shape === 'dot'}
+          <line x1="1" y1="7" x2="13" y2="7" stroke={item.color} stroke-width="2.4" stroke-dasharray="2 3" />
         {:else}
           <line x1="1" y1="7" x2="13" y2="7" stroke={item.color} stroke-width="2.2" />
         {/if}

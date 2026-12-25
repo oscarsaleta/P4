@@ -1232,7 +1232,10 @@
         </div>
       {/if}
 
-      <Legend palette={project.colors} />
+      <Legend
+        palette={project.colors}
+        isPiecewise={project.vector_fields.length > 1 && project.separating_curves.length > 0}
+      />
 
       <section class="output-panel">
         <div class="tabs" role="tablist" aria-label="Study output tabs">

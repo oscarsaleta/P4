@@ -2,8 +2,8 @@
 //! and the WebAssembly worker (`p4-wasm`).
 
 use p4_analysis::{
-    BendixsonDulacResult, CenterReason, ChartKind, PoincareHopfCheck, Singularity, Stability,
-    WeakFocusKind,
+    BendixsonDulacResult, CenterReason, ChartKind, FilippovBoundaryPoint, FilippovPointKind,
+    PoincareHopfCheck, Singularity, Stability, WeakFocusKind,
 };
 use p4_curves::CurveTraces;
 use p4_ode::{
@@ -35,6 +35,44 @@ pub struct SingularityDto {
 }
 
 impl SingularityDto {
+    pub fn from_filippov_point(
+        index: usize,
+        fp: &FilippovBoundaryPoint,
+        comp: Compactification,
+        view: ViewMode,
+    ) -> Self {
+        let sp = p4_ode::r2_to_sphere(fp.x0, fp.y0, comp);
+        let view_pos =
+            project_to_view(sp, comp, view).filter(|uv| uv[0].is_finite() && uv[1].is_finite());
+        let (kind, stability) = match fp.kind {
+            FilippovPointKind::PseudoEquilibrium { stability, .. } => (
+                "pseudo_equilibrium",
+                Some(match stability {
+                    Stability::Stable => "stable".to_owned(),
+                    Stability::Unstable => "unstable".to_owned(),
+                }),
+            ),
+            FilippovPointKind::Fold { .. } => ("fold_point", None),
+        };
+        Self {
+            index,
+            kind: kind.to_owned(),
+            label: fp.label.clone(),
+            chart: ChartKind::R2.label().to_owned(),
+            x0: fp.x0,
+            y0: fp.y0,
+            view_pos,
+            stability,
+            weakness_order: None,
+            center_reason: None,
+            pb_index: None,
+            stype1: None,
+            is_infinite: false,
+            is_virtual: false,
+            poincare_index: 0,
+        }
+    }
+
     pub fn from_singularity(
         index: usize,
         s: &Singularity,
@@ -135,6 +173,8 @@ pub struct PolylineDto {
     pub points: Vec<[f64; 2]>,
     pub stable: Option<bool>,
     pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filippov_mode: Option<String>,
 }
 
 /// Serializable crossing event DTO.
@@ -174,6 +214,7 @@ impl OrbitDto {
                         points: std::mem::take(&mut cur),
                         stable,
                         label: label.clone(),
+                        filippov_mode: None,
                     });
                 } else {
                     cur.clear();
@@ -186,6 +227,7 @@ impl OrbitDto {
                         points: std::mem::take(&mut cur),
                         stable,
                         label: label.clone(),
+                        filippov_mode: None,
                     });
                 } else {
                     cur.clear();
@@ -198,6 +240,7 @@ impl OrbitDto {
                 points: cur,
                 stable,
                 label,
+                filippov_mode: None,
             });
         }
         let crossings = orbit
@@ -294,6 +337,7 @@ pub fn project_chart_polylines(
                     points: std::mem::take(&mut pts),
                     stable: None,
                     label: None,
+                    filippov_mode: None,
                 });
             } else {
                 pts.clear();
@@ -304,6 +348,7 @@ pub fn project_chart_polylines(
                 points: pts,
                 stable: None,
                 label: None,
+                filippov_mode: None,
             });
         }
     }
@@ -336,6 +381,7 @@ pub fn project_cylinder_polylines(
                     points: std::mem::take(&mut pts),
                     stable: None,
                     label: None,
+                    filippov_mode: None,
                 });
             } else {
                 pts.clear();
@@ -346,6 +392,7 @@ pub fn project_cylinder_polylines(
                 points: pts,
                 stable: None,
                 label: None,
+                filippov_mode: None,
             });
         }
     }
@@ -438,6 +485,206 @@ pub fn project_curve_traces(
             out.extend(project_chart_polylines(lines, c, comp, view));
             if c != ChartKind::R2 {
                 out.extend(project_cylinder_polylines(&traces.cylinder, comp, view));
+            }
+        }
+    }
+    out
+}
+
+/// Classify and split separating-curve polylines into `crossing`, `sliding`, `escaping`,
+/// and `tangent` segments when adjacent piecewise regions exist along curve `curve_index`.
+pub fn classify_separating_curve_polylines(
+    traces: &CurveTraces,
+    curve_index: usize,
+    pw: &p4_ode::PiecewiseSystem,
+    comp: Compactification,
+    view: ViewMode,
+) -> Vec<PolylineDto> {
+    if pw.vector_fields.len() <= 1 || pw.separating_curves.is_empty() || pw.vf_regions.len() <= 1 {
+        return project_curve_traces(traces, comp, view);
+    }
+
+    let n_curves = pw.separating_curves.len();
+    let Some(hk) = pw.separating_curves.get(curve_index) else {
+        return project_curve_traces(traces, comp, view);
+    };
+    let hk_x = hk.partial_x();
+    let hk_y = hk.partial_y();
+
+    let mode_at_r2 = |pt: [f64; 2]| -> Option<&'static str> {
+        if !pt[0].is_finite() || !pt[1].is_finite() {
+            return None;
+        }
+        let signs = pw.sign_vector(pt[0], pt[1], 1e-6);
+        // Find adjacent region pair agreeing on j != curve_index with +1 vs -1 at curve_index
+        let mut pair: Option<(usize, usize)> = None;
+        for (i, (va, sa)) in pw.vf_regions.iter().enumerate() {
+            if sa.len() != n_curves {
+                continue;
+            }
+            for (vb, sb) in pw.vf_regions.iter().skip(i + 1) {
+                if sb.len() != n_curves || va == vb || sa[curve_index] == sb[curve_index] {
+                    continue;
+                }
+                let ok_other = sa.iter().zip(sb).enumerate().all(|(j, (a, b))| {
+                    j == curve_index || (a == b && (signs[j] == 0 || signs[j] == *a))
+                });
+                if ok_other {
+                    pair = Some(if sa[curve_index] > 0 {
+                        (*va, *vb)
+                    } else {
+                        (*vb, *va)
+                    });
+                    break;
+                }
+            }
+            if pair.is_some() {
+                break;
+            }
+        }
+        let (vf_pos, vf_neg) = pair?;
+        let gx = hk_x.eval(&pt[0], &pt[1]);
+        let gy = hk_y.eval(&pt[0], &pt[1]);
+        let fp = pw.eval_r2(pt[0], pt[1], vf_pos, true);
+        let fn_ = pw.eval_r2(pt[0], pt[1], vf_neg, true);
+        let lp = gx * fp[0] + gy * fp[1];
+        let ln = gx * fn_[0] + gy * fn_[1];
+        if !lp.is_finite() || !ln.is_finite() {
+            return None;
+        }
+        Some(match p4_ode::classify_lie_derivatives(lp, ln, 1e-7) {
+            FilippovMode::Crossing => "crossing",
+            FilippovMode::Sliding => "sliding",
+            FilippovMode::Escaping => "escaping",
+            FilippovMode::Tangent => "tangent",
+        })
+    };
+
+    let split_chart_line = |line: &[[f64; 2]],
+                            to_sp: &dyn Fn([f64; 2]) -> Option<SpherePoint>,
+                            out: &mut Vec<PolylineDto>| {
+        let mut cur_pts: Vec<[f64; 2]> = Vec::new();
+        let mut cur_mode: Option<&'static str> = None;
+        for &raw in line {
+            let Some(sp) = to_sp(raw) else {
+                if cur_pts.len() >= 2 {
+                    out.push(PolylineDto {
+                        points: std::mem::take(&mut cur_pts),
+                        stable: None,
+                        label: None,
+                        filippov_mode: cur_mode.map(str::to_owned),
+                    });
+                } else {
+                    cur_pts.clear();
+                }
+                cur_mode = None;
+                continue;
+            };
+            let Some(uv) =
+                project_to_view(sp, comp, view).filter(|p| p[0].is_finite() && p[1].is_finite())
+            else {
+                if cur_pts.len() >= 2 {
+                    out.push(PolylineDto {
+                        points: std::mem::take(&mut cur_pts),
+                        stable: None,
+                        label: None,
+                        filippov_mode: cur_mode.map(str::to_owned),
+                    });
+                } else {
+                    cur_pts.clear();
+                }
+                cur_mode = None;
+                continue;
+            };
+            let mode = p4_ode::sphere_to_r2(sp, comp).and_then(mode_at_r2);
+            if cur_pts.is_empty() {
+                cur_mode = mode;
+                cur_pts.push(uv);
+            } else if mode == cur_mode {
+                cur_pts.push(uv);
+            } else {
+                // Share the transition vertex so adjacent colored segments join seamlessly
+                cur_pts.push(uv);
+                if cur_pts.len() >= 2 {
+                    out.push(PolylineDto {
+                        points: std::mem::take(&mut cur_pts),
+                        stable: None,
+                        label: None,
+                        filippov_mode: cur_mode.map(str::to_owned),
+                    });
+                } else {
+                    cur_pts.clear();
+                }
+                cur_mode = mode;
+                cur_pts.push(uv);
+            }
+        }
+        if cur_pts.len() >= 2 {
+            out.push(PolylineDto {
+                points: cur_pts,
+                stable: None,
+                label: None,
+                filippov_mode: cur_mode.map(str::to_owned),
+            });
+        }
+    };
+
+    let mut out = Vec::new();
+    let emit_chart = |lines: &[Vec<[f64; 2]>], chart: ChartKind, out: &mut Vec<PolylineDto>| {
+        let to_sp = |xy: [f64; 2]| p4_ode::chart_to_sphere(xy[0], xy[1], chart, comp).ok();
+        for l in lines {
+            split_chart_line(l, &to_sp, out);
+        }
+    };
+    let emit_cyl = |lines: &[Vec<[f64; 2]>], out: &mut Vec<PolylineDto>| {
+        let to_sp = |rt: [f64; 2]| {
+            (rt[0].is_finite() && rt[1].is_finite()).then_some(SpherePoint::PlCylinder {
+                r: rt[0].clamp(0.0, 1.0),
+                theta: rt[1],
+            })
+        };
+        for l in lines {
+            split_chart_line(l, &to_sp, out);
+        }
+    };
+
+    match (comp, view) {
+        (_, ViewMode::Plane { .. }) => emit_chart(&traces.r2, ChartKind::R2, &mut out),
+        (Compactification::Poincare { .. }, ViewMode::Disc) => {
+            emit_chart(&traces.r2, ChartKind::R2, &mut out);
+            emit_chart(&traces.u1, ChartKind::U1, &mut out);
+            emit_chart(&traces.u2, ChartKind::U2, &mut out);
+            emit_chart(&traces.v1, ChartKind::V1, &mut out);
+            emit_chart(&traces.v2, ChartKind::V2, &mut out);
+        }
+        (Compactification::PoincareLyapunov { .. }, ViewMode::Disc) => {
+            emit_chart(&traces.r2, ChartKind::R2, &mut out);
+            emit_cyl(&traces.cylinder, &mut out);
+        }
+        (Compactification::Poincare { .. }, ViewMode::Chart(c)) => {
+            let lines = match c {
+                ChartKind::R2 => &traces.r2,
+                ChartKind::U1 => &traces.u1,
+                ChartKind::U2 => &traces.u2,
+                ChartKind::V1 => &traces.v1,
+                ChartKind::V2 => &traces.v2,
+            };
+            emit_chart(lines, c, &mut out);
+            if c != ChartKind::R2 {
+                emit_chart(&traces.r2, ChartKind::R2, &mut out);
+            }
+        }
+        (Compactification::PoincareLyapunov { .. }, ViewMode::Chart(c)) => {
+            let lines = match c {
+                ChartKind::R2 => &traces.r2,
+                ChartKind::U1 => &traces.u1,
+                ChartKind::U2 => &traces.u2,
+                ChartKind::V1 => &traces.v1,
+                ChartKind::V2 => &traces.v2,
+            };
+            emit_chart(lines, c, &mut out);
+            if c != ChartKind::R2 {
+                emit_cyl(&traces.cylinder, &mut out);
             }
         }
     }

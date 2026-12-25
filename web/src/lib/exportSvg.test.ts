@@ -96,6 +96,68 @@ describe('sceneToSvg', () => {
     expect(svg).toContain('Saddle</text>');
     expect(svg).toContain('Orbit</text>');
   });
+
+  it('styles Filippov sliding/escaping curves and pseudo-equilibrium/fold markers', () => {
+    const scene = makeSampleScene();
+    scene.study!.separating_curves = [
+      {
+        points: [
+          [-0.5, 0],
+          [0, 0],
+        ],
+        stable: null,
+        label: null,
+        filippov_mode: 'sliding',
+      },
+      {
+        points: [
+          [0, 0],
+          [0.5, 0],
+        ],
+        stable: null,
+        label: null,
+        filippov_mode: 'escaping',
+      },
+    ];
+    scene.study!.singularities.push(
+      {
+        index: 2,
+        kind: 'pseudo_equilibrium',
+        label: 'pseudo-eq',
+        chart: 'R2',
+        x0: -0.25,
+        y0: 0,
+        view_pos: [-0.25, 0],
+        stability: 'stable',
+        weakness_order: null,
+        center_reason: null,
+        pb_index: null,
+        stype1: null,
+        is_infinite: false,
+      },
+      {
+        index: 3,
+        kind: 'fold_point',
+        label: 'fold',
+        chart: 'R2',
+        x0: 0,
+        y0: 0,
+        view_pos: [0, 0],
+        stability: null,
+        weakness_order: null,
+        center_reason: null,
+        pb_index: null,
+        stype1: null,
+        is_infinite: false,
+      },
+    );
+    const cam = defaultCamera(500, 400, scene.view);
+    const svg = sceneToSvg(scene, 500, 400, cam, false);
+    expect(svg).toContain(scene.palette.filippov_sliding);
+    expect(svg).toContain(scene.palette.filippov_escaping);
+    expect(svg).toContain(scene.palette.pseudo_equilibrium);
+    expect(svg).toContain(scene.palette.fold_point);
+  });
 });
 
 describe('triggerDownload', () => {

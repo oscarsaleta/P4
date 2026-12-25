@@ -234,6 +234,27 @@ pub struct ColorPalette {
     pub center: String,
     pub semi_elementary: String,
     pub non_elementary: String,
+    #[serde(default = "default_filippov_sliding")]
+    pub filippov_sliding: String,
+    #[serde(default = "default_filippov_escaping")]
+    pub filippov_escaping: String,
+    #[serde(default = "default_pseudo_equilibrium")]
+    pub pseudo_equilibrium: String,
+    #[serde(default = "default_fold_point")]
+    pub fold_point: String,
+}
+
+fn default_filippov_sliding() -> String {
+    "#d97706".to_owned()
+}
+fn default_filippov_escaping() -> String {
+    "#be185d".to_owned()
+}
+fn default_pseudo_equilibrium() -> String {
+    "#059669".to_owned()
+}
+fn default_fold_point() -> String {
+    "#ea580c".to_owned()
 }
 
 impl Default for ColorPalette {
@@ -260,6 +281,10 @@ impl Default for ColorPalette {
             center: "#7c3aed".to_owned(),
             semi_elementary: "#0f172a".to_owned(),
             non_elementary: "#be123c".to_owned(),
+            filippov_sliding: default_filippov_sliding(),
+            filippov_escaping: default_filippov_escaping(),
+            pseudo_equilibrium: default_pseudo_equilibrium(),
+            fold_point: default_fold_point(),
         }
     }
 }

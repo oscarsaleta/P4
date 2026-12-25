@@ -75,7 +75,7 @@ This document captures:
 
 ### Track B — Qualitative Analysis & Diagnostics
 
-- [ ] **Complete Filippov piecewise visualization**
+- [x] **Complete Filippov piecewise visualization**
   - Style crossing, sliding, and escaping segments of separating curves distinctly on the canvas and in exports.
   - Locate, classify, and render **pseudo-equilibria** and **fold/tangency points** ($\nabla h \cdot f^\pm = 0$) in the Singularities table and plot.
 - [x] **Poincaré–Hopf index sum verification**

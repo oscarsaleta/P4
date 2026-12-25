@@ -62,6 +62,8 @@ describe('renderer geometry', () => {
     expect(singularityShape('weak_focus')).toBe('diamond');
     expect(singularityShape('center')).toBe('diamond');
     expect(singularityShape('semi_elementary')).toBe('triangle');
+    expect(singularityShape('pseudo_equilibrium')).toBe('ring_dot');
+    expect(singularityShape('fold_point')).toBe('hollow_diamond');
     expect(singularityShape('non_elementary')).toBe('cross');
 
     const saddle: SingularityDto = {
