@@ -478,11 +478,21 @@ To trace algebraic curves $F(x, y) = 0$ (GCF curves, separating curves, arbitrar
 1. **Square-free preprocessing:** Exact `RBig` inputs are decomposed via `square_free_poly2_rbig` (§1.1) before tracing each factor across $R^2$, $U_1/V_1/U_2/V_2$, and (for PL) the cylinder $G(r, \cos\theta, \sin\theta) = 0$.
 2. **Coefficient normalization & adaptive quadtree:** Each factor is normalized by $\max|c_{ij}|$ and subdivided recursively (depths `initial_depth = 4` to `max_depth = 7`, capped at `200_000` nodes) wherever corners change sign, the center flips sign, $|F(c)| \le 0.8\thinspace \lVert\nabla F(c)\rVert\thinspace \text{diag}$, or a cell is near a singular point ($\nabla F \approx 0$).
 3. **Marching Squares with asymptotic decider:** Extracts zero-crossing segments along leaf-cell edges [Lorensen–Cline 1987], resolving ambiguous saddle cases `5` and `10` using the midpoint sign [Nielson–Hamann 1991].
-4. **Exact-gradient Newton projection:** Each segment endpoint is projected onto $F = 0$ along the exact gradient:
-   $$p \leftarrow p - \frac{F(p)}{\|\nabla F(p)\|^2}\nabla F(p)$$
-   (up to `newton_iters = 8`, halting when $|F| \le \text{tol}$, $\lVert\nabla F\rVert^2 < 10^{-24}$, or residual fails to decrease), then stitched into connected polylines via quantized endpoint hashing (`cell_eps = min_cell * 1e-3`).
+4. **1D safeguarded Newton–bisection edge root refinement:** Zero crossings along each canonically oriented Marching Squares cell edge $(p_0, v_0) \to (p_1, v_1)$ (left$\to$right, bottom$\to$top) are refined directly along the edge $p(t) = p_0 + t(p_1 - p_0)$ (up to 24 iterations, using $t - F/(\nabla F \cdot (p_1 - p_0))$ inside the sign-changing bracket and falling back to bisection), guaranteeing bit-for-bit identical endpoints across shared cell edges without inter-cell projection drift.
+5. **Singular-point branch following (`find_singular_points_f64`):** For bivariate polynomial curves `trace_implicit_f64`, leaf cells flagged near-singular ($|F| \le 2\,\mathrm{diag}^2$ and $\lVert\nabla F\rVert < 0.5\,\mathrm{diag}$) are refined to solutions of $F = 0, \nabla F = 0$ using exact-Hessian 2D Newton with a damped Levenberg–Marquardt fallback on $[F, F_x, F_y]^\top$ for degenerate Hessians (cusps, tacnodes), accepting points with $|F| < 10^{-7}$ and $\lVert\nabla F\rVert < 10^{-5}$ and deduplicating within $2.5\,h_{\min}$. Around each singular point $p_s$ with exclusion radius $r_s = \min(2.5\,h_{\min},\, 0.4\,d_{\text{nearest}})$:
+   - Sample $F$ at $512$ uniformly spaced angles on $\lVert p - p_s\rVert = r_s$ and refine every sign change via bisection to locate boundary exits $q_k$.
+   - At each $q_k$, compute the outward unit tangent $\mathbf{t}_k$ (from $(-F_y, F_x)/\lVert\nabla F\rVert$ oriented outward) and the **vector curvature**
 
-*Limitation:* Branch following directly through singular self-intersections ($\nabla F = 0$, e.g., nodes, cusps, tacnodes) is tracked in [`docs/next-steps-plan.md`](next-steps-plan.md).
+```math
+\vec{\kappa}_k = -\frac{F_{xx}\,t_{k,x}^2 + 2 F_{xy}\,t_{k,x} t_{k,y} + F_{yy}\,t_{k,y}^2}{\lVert\nabla F\rVert^2}\,\nabla F.
+```
+
+   - Classify `SingularPointKind` (`Isolated` for 0 exits, `Cusp` for 2 exits with $\mathbf{t}_0\cdot\mathbf{t}_1 > 0.7$, `Tacnode` for 4 exits containing a parallel pair $\mathbf{t}_i\cdot\mathbf{t}_j > 0.92$, `Node` for 4 transverse exits, otherwise `HigherOrder`).
+   - Trace each half-branch radially inward from $q_k$ to $p_s$ across decreasing radii with bounded angular Newton refinement ($\lvert\Delta\theta\rvert \le 0.08$ rad).
+   - Pair opposite branches across $p_s$ by minimizing $(1 + \mathbf{t}_i\cdot\mathbf{t}_j) + 0.25\,\frac{\lVert\vec{\kappa}_i - \vec{\kappa}_j\rVert}{1 + \lVert\vec{\kappa}_i\rVert + \lVert\vec{\kappa}_j\rVert}$ (for $\mathbf{t}_i\cdot\mathbf{t}_j < -0.3$), ensuring nodal crossings go straight through and tacnodes preserve each smooth branch's curvature sign.
+   - Suppress exterior Marching Squares segments strictly inside $D(p_s, r_s)$, snap crossing endpoints to $q_k$, stitch exterior segments preferring maximum tangent alignment $\mathbf{t}_{\text{prev}}\cdot\mathbf{t}_{\text{next}}$ at multi-way junctions, and splice the resolved singular branches seamlessly into continuous polylines.
+
+*Scope note:* Resolution of isolated higher-multiplicity singular clusters separated by less than $2\,r_s$ falls back to unmerged radial half-branches terminating at $p_s$.
 
 ---
 
