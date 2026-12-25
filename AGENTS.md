@@ -14,7 +14,8 @@ P4 (**v9.1.0**, LGPLv3+) is a **Maple-free, Qt-free pure-Rust** engine (`dashu`,
 | `crates/p4-curves/` | Adaptive quadtree + Marching Squares + Newton implicit curve tracer | `#![forbid(unsafe_code)]` |
 | `crates/p4-ode/` | Typed compactification charts, RK7(8) integrator, orbits, separatrices, Brent/Floquet limit cycles, Filippov crossings | `#![forbid(unsafe_code)]` |
 | `crates/p4-engine/` | WASM-safe JSON project model, legacy P4/P5 `.inp` importer, example library, interactive `Session` | `#![forbid(unsafe_code)]`; zero fs/threads |
-| `crates/p4-wasm/` | Thin `wasm-bindgen` bindings over `p4-engine` JSON API for browser Web Workers | Zero hand-written `unsafe` (`#[wasm_bindgen]` macro emits glue) |
+| `crates/p4-export/` | Pure-Rust immutable scene-graph exporter (`SVG`, `PDF 1.4`, `TikZ`, HiDPI `PNG`) | `#![forbid(unsafe_code)]`; zero fs/threads |
+| `crates/p4-wasm/` | Thin `wasm-bindgen` bindings over `p4-engine` and `p4-export` JSON APIs for browser Web Workers | Zero hand-written `unsafe` (`#[wasm_bindgen]` macro emits glue) |
 | `crates/p4-tools/` | Native Rust CLIs (`p4`, `lyapunov`, `lyapunov_mpf`, `separatrice`) | Pure Rust (`dashu`), zero `sumtables/` |
 | `web/` | Static Svelte 5 + TypeScript + Vite web app / offline PWA (Web Worker, HiDPI Canvas 2D, SVG/PNG export) | Vitest + `svelte-check`; deploys via `.github/workflows/pages.yml` |
 | `src-tauri/` | Thin Tauri v2 desktop wrapper around `web/dist` (native Save dialogs) | Excluded from root Cargo workspace; releases built via `.github/workflows/release.yml` |

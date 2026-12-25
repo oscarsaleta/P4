@@ -147,3 +147,36 @@ fn cancellation_stops_study() {
     let err = shim::study_json(&mut session, &mut |_, _| {}, &|| true).unwrap_err();
     assert!(err.to_lowercase().contains("cancel"));
 }
+
+#[test]
+fn export_shims_emit_all_formats() {
+    let examples_raw = shim::builtin_examples_json().unwrap();
+    let examples: Vec<Project> = serde_json::from_str(&examples_raw).unwrap();
+    let proj = examples[0].clone();
+    let proj_json = serde_json::to_string(&proj).unwrap();
+    let mut session = shim::session_from_json(&proj_json).unwrap();
+    let _ = shim::study_json(&mut session, &mut |_, _| {}, &|| false).unwrap();
+    let view_json = serde_json::to_string(&proj.view).unwrap();
+    let snap: SceneSnapshot =
+        serde_json::from_str(&shim::project_full_scene_json(&session, &view_json).unwrap())
+            .unwrap();
+    let export_scene = p4_export::ExportScene::from_snapshot(snap, proj.view, proj.colors, vec![]);
+    let scene_json = serde_json::to_string(&export_scene).unwrap();
+    let opts_json = serde_json::to_string(&p4_export::ExportOptions {
+        width: 320,
+        height: 240,
+        include_legend: true,
+        png_scale: 1,
+        ..p4_export::ExportOptions::default()
+    })
+    .unwrap();
+
+    let svg = shim::export_svg_json(&scene_json, Some(&opts_json)).unwrap();
+    assert!(svg.contains("<svg "));
+    let pdf = shim::export_pdf_json(&scene_json, Some(&opts_json)).unwrap();
+    assert!(pdf.starts_with(b"%PDF-1.4\n"));
+    let tex = shim::export_tikz_json(&scene_json, Some(&opts_json)).unwrap();
+    assert!(tex.contains("\\begin{tikzpicture}"));
+    let png = shim::export_png_json(&scene_json, Some(&opts_json)).unwrap();
+    assert_eq!(&png[0..8], b"\x89PNG\r\n\x1a\n");
+}

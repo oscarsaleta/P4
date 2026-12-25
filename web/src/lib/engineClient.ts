@@ -1,6 +1,8 @@
 import type {
   AutoPortraitDto,
   DirectionArrowDto,
+  ExportOptionsDto,
+  ExportSceneDto,
   IntegrationSettings,
   LimitCycleDto,
   LimitCycleSearchDto,
@@ -225,6 +227,22 @@ export class EngineClient {
 
   clearLimitCycles(): Promise<void> {
     return this.call({ op: 'clear_limit_cycles' });
+  }
+
+  exportSvg(scene: ExportSceneDto, options: ExportOptionsDto): Promise<string> {
+    return this.call({ op: 'export_svg', scene, options });
+  }
+
+  exportPdf(scene: ExportSceneDto, options: ExportOptionsDto): Promise<Uint8Array> {
+    return this.call({ op: 'export_pdf', scene, options });
+  }
+
+  exportTikz(scene: ExportSceneDto, options: ExportOptionsDto): Promise<string> {
+    return this.call({ op: 'export_tikz', scene, options });
+  }
+
+  exportPng(scene: ExportSceneDto, options: ExportOptionsDto): Promise<Uint8Array> {
+    return this.call({ op: 'export_png', scene, options });
   }
 }
 

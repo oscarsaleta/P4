@@ -88,7 +88,7 @@ This document captures:
 
 ### Track C — Publication Export & CLI Workflows
 
-- [ ] **Shared `p4-export` crate (`SVG`, `PDF`, `TikZ/PGFPlots`, `PNG`)**
+- [x] **Shared `p4-export` crate (`SVG`, `PDF`, `TikZ/PGFPlots`, `PNG`)**
   - Implement immutable scene-graph export in Rust so browser, desktop, and CLI produce identical publication-grade figures (with optional legend, axes/frame, and custom line weights).
 - [ ] **Expanded `p4` CLI (`render` & batch `study`)**
   - Add `p4 render <file.json|.inp> -o <out.svg|pdf|tex|png>` and batch directory/manifest study commands to [`crates/p4-tools/src/bin/p4.rs`](../crates/p4-tools/src/bin/p4.rs) for scripting and regression pipelines.

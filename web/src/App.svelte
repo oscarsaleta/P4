@@ -8,7 +8,7 @@
   import ZoomWindow from './components/ZoomWindow.svelte';
   import { CancelledError, EngineClient } from './lib/engineClient';
   import { BUILD_INFO, formatCommitTimestamp, hasBuildInfo } from './lib/buildInfo';
-  import { exportCanvasPng, sceneToSvg, triggerDownload } from './lib/exportSvg';
+  import { triggerDownload } from './lib/exportSvg';
   import {
     THEME_STORAGE_KEY,
     adaptPaletteForTheme,
@@ -27,6 +27,8 @@
     defaultProject,
     type ColorPalette,
     type DirectionArrowDto,
+    type ExportOptionsDto,
+    type ExportSceneDto,
     type LimitCycleDto,
     type LimitCycleSearchDto,
     type OrbitDto,
@@ -802,12 +804,44 @@
     }
   }
 
+  function buildExportPayload(): { sceneDto: ExportSceneDto; options: ExportOptionsDto } | null {
+    if (!mainPlot) return null;
+    const { width, height } = mainPlot.getSize();
+    const cam = mainPlot.getCamera();
+    const sceneDto: ExportSceneDto = {
+      study: $state.snapshot(studyResult) as StudyResult | null,
+      orbits: $state.snapshot(orbits) as OrbitDto[],
+      separatrices: $state.snapshot(separatrices) as OrbitDto[],
+      arbitrary_curves: $state.snapshot(arbitraryCurves) as PolylineDto[],
+      isoclines: $state.snapshot(isoclines) as PolylineDto[],
+      limit_cycles: $state.snapshot(limitCycles) as LimitCycleDto[],
+      direction_field: showDirectionField
+        ? ($state.snapshot(directionField) as DirectionArrowDto[])
+        : [],
+      connections: $state.snapshot(connections) as SaddleConnectionDto[],
+      view: $state.snapshot(project.view) as ViewSettings,
+      palette: $state.snapshot(project.colors) as ColorPalette,
+    };
+    const options: ExportOptionsDto = {
+      width: Math.max(100, Math.round(width)),
+      height: Math.max(100, Math.round(height)),
+      include_legend: svgLegend,
+      include_axes: true,
+      include_frame: true,
+      show_flow_arrows: showFlowArrows,
+      line_scale: 1.0,
+      png_scale: pngScale,
+      camera: { cx: cam.cx, cy: cam.cy, scale: cam.scale },
+      title: project.name,
+    };
+    return { sceneDto, options };
+  }
+
   async function downloadSvg(): Promise<void> {
-    if (!mainPlot) return;
+    const payload = buildExportPayload();
+    if (!payload) return;
     try {
-      const { width, height } = mainPlot.getSize();
-      const cam = mainPlot.getCamera();
-      const svg = sceneToSvg(scene, width, height, cam, svgLegend);
+      const svg = await engine.exportSvg(payload.sceneDto, payload.options);
       await triggerDownload(
         new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
         `${slugName()}.svg`,
@@ -817,13 +851,47 @@
     }
   }
 
-  async function downloadPng(): Promise<void> {
-    if (!mainPlot) return;
+  async function downloadPdf(): Promise<void> {
+    const payload = buildExportPayload();
+    if (!payload) return;
     try {
-      const { width, height } = mainPlot.getSize();
-      const cam = mainPlot.getCamera();
-      const blob = await exportCanvasPng(scene, width, height, cam, pngScale);
-      await triggerDownload(blob, `${slugName()}@${pngScale}x.png`);
+      const bytes = await engine.exportPdf(payload.sceneDto, payload.options);
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      await triggerDownload(
+        new Blob([copy], { type: 'application/pdf' }),
+        `${slugName()}.pdf`,
+      );
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function downloadTikz(): Promise<void> {
+    const payload = buildExportPayload();
+    if (!payload) return;
+    try {
+      const tex = await engine.exportTikz(payload.sceneDto, payload.options);
+      await triggerDownload(
+        new Blob([tex], { type: 'text/x-tex;charset=utf-8' }),
+        `${slugName()}.tex`,
+      );
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function downloadPng(): Promise<void> {
+    const payload = buildExportPayload();
+    if (!payload) return;
+    try {
+      const bytes = await engine.exportPng(payload.sceneDto, payload.options);
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      await triggerDownload(
+        new Blob([copy], { type: 'image/png' }),
+        `${slugName()}@${pngScale}x.png`,
+      );
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
     }
@@ -1450,6 +1518,8 @@
             Legend
           </label>
           <button type="button" class="small" onclick={downloadSvg}>Export SVG</button>
+          <button type="button" class="small" onclick={downloadPdf}>PDF</button>
+          <button type="button" class="small" onclick={downloadTikz}>TikZ</button>
           <select aria-label="PNG scale" class="scale-select" bind:value={pngScale}>
             <option value={1}>1×</option>
             <option value={2}>2×</option>

@@ -1,0 +1,16 @@
+[package]
+name = "p4-export"
+description = "Pure-Rust publication-grade phase portrait exporter (SVG, PDF, TikZ, PNG)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+p4-engine.workspace = true
+serde.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,208 @@
+use p4_engine::{builtin_examples, Project, Session, ViewKind, ViewSettings};
+use p4_export::{
+    render, render_pdf, render_png, render_svg, render_tikz, ExportError, ExportFormat,
+    ExportOptions, ExportScene,
+};
+
+fn build_scene(example_name: &str, view: Option<ViewSettings>) -> ExportScene {
+    let proj = builtin_examples()
+        .into_iter()
+        .find(|p| p.name == example_name)
+        .unwrap_or_else(|| panic!("missing example {example_name}"));
+    build_scene_from_project(proj, view)
+}
+
+fn build_scene_from_project(proj: Project, view: Option<ViewSettings>) -> ExportScene {
+    let v = view.unwrap_or_else(|| proj.view.clone());
+    let palette = proj.colors.clone();
+    let mut session = Session::new(proj).unwrap();
+    session.study(&mut |_, _| {}, &|| false).unwrap();
+    let _ = session.plot_all_separatrices(Some(v.clone())).unwrap();
+    let dir_field = session
+        .compute_direction_field(10, Some(v.clone()))
+        .unwrap();
+    let snap = session.project_full_scene(&v).unwrap();
+    ExportScene::from_snapshot(snap, v, palette, dir_field)
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFF_u32;
+    for &b in data {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            if crc & 1 != 0 {
+                crc = (crc >> 1) ^ 0xEDB8_8320;
+            } else {
+                crc >>= 1;
+            }
+        }
+    }
+    !crc
+}
+
+#[test]
+fn svg_pdf_tikz_png_export_across_views() {
+    let views = [
+        ("disc", ViewSettings::default()),
+        (
+            "plane",
+            ViewSettings {
+                kind: ViewKind::Plane,
+                projection: -1.0,
+                x_min: -3.0,
+                x_max: 3.0,
+                y_min: -3.0,
+                y_max: 3.0,
+            },
+        ),
+    ];
+
+    for (label, view) in views {
+        let scene = build_scene("Linear Saddle", Some(view));
+        let opts = ExportOptions {
+            width: 480,
+            height: 360,
+            include_legend: true,
+            include_axes: true,
+            include_frame: true,
+            show_flow_arrows: true,
+            line_scale: 1.25,
+            png_scale: 2,
+            camera: None,
+            title: Some(format!("Saddle ({label})")),
+        };
+
+        // SVG
+        let svg = render_svg(&scene, &opts).unwrap();
+        assert!(svg.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+        assert!(svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\""));
+        assert!(svg.contains("width=\"480\" height=\"398\""));
+        assert!(svg.contains("<title>Saddle ("));
+        assert!(svg.contains("Saddle</text>"));
+        assert!(svg.ends_with("</svg>\n"));
+        if label == "disc" {
+            assert!(svg.contains("<circle "));
+        } else {
+            assert!(svg.contains("font-family=\"ui-monospace"));
+        }
+
+        // PDF 1.4
+        let pdf = render_pdf(&scene, &opts).unwrap();
+        assert!(pdf.starts_with(b"%PDF-1.4\n"));
+        let pdf_str = String::from_utf8_lossy(&pdf);
+        assert!(pdf_str.contains("xref\n"));
+        assert!(pdf_str.contains("%%EOF\n"));
+        assert!(pdf_str.contains("/Type /Page"));
+        assert!(pdf_str.contains("Saddle"));
+
+        // Verify exact xref byte offsets point to "N 0 obj"
+        let xref_pos = pdf.windows(5).position(|w| w == b"xref\n").unwrap();
+        let after_xref = std::str::from_utf8(&pdf[xref_pos..]).unwrap();
+        let lines: Vec<&str> = after_xref.lines().collect();
+        for obj_idx in 1..=6 {
+            let entry = lines[2 + obj_idx];
+            let off: usize = entry[..10].parse().unwrap();
+            let prefix = format!("{obj_idx} 0 obj");
+            assert_eq!(
+                &pdf[off..off + prefix.len()],
+                prefix.as_bytes(),
+                "xref offset mismatch for object {obj_idx}"
+            );
+        }
+
+        // TikZ
+        let tikz = render_tikz(&scene, &opts).unwrap();
+        assert!(tikz.contains("\\definecolor{"));
+        assert!(tikz.contains("\\begin{tikzpicture}[x=1cm,y=1cm]"));
+        assert!(tikz.contains("\\draw["));
+        assert!(tikz.contains("\\end{tikzpicture}"));
+
+        // PNG
+        let png = render_png(&scene, &opts).unwrap();
+        assert_eq!(&png[0..8], b"\x89PNG\r\n\x1a\n");
+        let mut pos = 8usize;
+        let mut saw_ihdr = false;
+        let mut saw_idat = false;
+        let mut saw_iend = false;
+        while pos < png.len() {
+            let len = u32::from_be_bytes(png[pos..pos + 4].try_into().unwrap()) as usize;
+            let ctype = &png[pos + 4..pos + 8];
+            let data = &png[pos + 8..pos + 8 + len];
+            let expected_crc =
+                u32::from_be_bytes(png[pos + 8 + len..pos + 12 + len].try_into().unwrap());
+            let mut crc_buf = Vec::with_capacity(4 + len);
+            crc_buf.extend_from_slice(ctype);
+            crc_buf.extend_from_slice(data);
+            assert_eq!(crc32(&crc_buf), expected_crc, "bad CRC in chunk {ctype:?}");
+            match ctype {
+                b"IHDR" => {
+                    saw_ihdr = true;
+                    let w = u32::from_be_bytes(data[0..4].try_into().unwrap());
+                    let h = u32::from_be_bytes(data[4..8].try_into().unwrap());
+                    assert_eq!(w, 960);
+                    assert_eq!(h, 796); // (360 + 38) * 2
+                }
+                b"IDAT" => saw_idat = true,
+                b"IEND" => saw_iend = true,
+                _ => {}
+            }
+            pos += 12 + len;
+        }
+        assert!(saw_ihdr && saw_idat && saw_iend);
+    }
+}
+
+#[test]
+fn pl_annulus_and_filippov_export_render_special_styles() {
+    let pl_scene = build_scene("Liénard System — PL (1, 2)", None);
+    let opts = ExportOptions {
+        width: 320,
+        height: 240,
+        include_legend: true,
+        png_scale: 1,
+        ..ExportOptions::default()
+    };
+    let pl_svg = render_svg(&pl_scene, &opts).unwrap();
+    assert!(pl_svg.contains("stroke-dasharray=\"4 4\""));
+
+    let pw_scene = build_scene("Piecewise Filippov Sliding-Mode", None);
+    let pw_svg = render_svg(&pw_scene, &opts).unwrap();
+    assert!(pw_svg.contains("Pseudo-eq."));
+    assert!(pw_svg.contains("Sliding"));
+    let pw_tikz = render_tikz(&pw_scene, &opts).unwrap();
+    assert!(pw_tikz.contains("Pseudo-eq."));
+    let pw_pdf = render_pdf(&pw_scene, &opts).unwrap();
+    assert!(pw_pdf.starts_with(b"%PDF-1.4\n"));
+    let pw_png = render(&pw_scene, &opts, ExportFormat::Png).unwrap();
+    assert_eq!(&pw_png[0..8], b"\x89PNG\r\n\x1a\n");
+}
+
+#[test]
+fn invalid_options_and_colors_return_typed_errors() {
+    let mut scene = build_scene("Linear Saddle", None);
+    assert!(matches!(
+        render_svg(
+            &scene,
+            &ExportOptions {
+                width: 10,
+                ..ExportOptions::default()
+            }
+        ),
+        Err(ExportError::InvalidDimensions { .. })
+    ));
+    assert!(matches!(
+        render_svg(
+            &scene,
+            &ExportOptions {
+                line_scale: f64::NAN,
+                ..ExportOptions::default()
+            }
+        ),
+        Err(ExportError::InvalidLineScale(_))
+    ));
+    scene.palette.background = "not-a-color".to_owned();
+    assert!(matches!(
+        render_pdf(&scene, &ExportOptions::default()),
+        Err(ExportError::InvalidColor(_))
+    ));
+}
