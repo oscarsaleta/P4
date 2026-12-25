@@ -78,15 +78,34 @@ test('switches color themes and persists preference across reload', async ({ pag
   await page.goto('/');
   await waitForStudyComplete(page);
 
-  await page.getByRole('button', { name: 'Dark' }).click();
+  const themeBtn = page.getByRole('button', { name: /Color theme:/ });
+  await expect(themeBtn).toHaveAttribute('data-theme-pref', 'auto');
+  await expect(themeBtn).toHaveAccessibleName(/Color theme: Auto/);
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'light dark');
+  await expect(page.locator('.topbar .actions > button').last()).toHaveClass(/theme-toggle/);
+
+  const box = await themeBtn.boundingBox();
+  expect(box).not.toBeNull();
+  expect(Math.abs(box!.width - box!.height)).toBeLessThanOrEqual(2);
+  expect(box!.width).toBeGreaterThanOrEqual(24);
+  expect(box!.width).toBeLessThanOrEqual(44);
+
+  await themeBtn.click();
+  await expect(themeBtn).toHaveAttribute('data-theme-pref', 'dark');
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'dark');
 
   await page.reload();
   await waitForStudyComplete(page);
+  await expect(themeBtn).toHaveAttribute('data-theme-pref', 'dark');
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'dark');
 
-  await page.getByRole('button', { name: 'Light', exact: true }).click();
+  await themeBtn.click();
+  await expect(themeBtn).toHaveAttribute('data-theme-pref', 'light');
   await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'light');
+
+  await themeBtn.click();
+  await expect(themeBtn).toHaveAttribute('data-theme-pref', 'auto');
+  await expect(page.locator('meta[name="color-scheme"]')).toHaveAttribute('content', 'light dark');
 });
 
 test('shares project via compressed #p4= URL hash across a fresh context', async ({
