@@ -19,7 +19,7 @@ This document captures:
   - *Target:* Add a pure-Rust `#![forbid(unsafe_code)]` `crates/p4-export/` crate consuming immutable scene graphs (`p4-engine::scene`) and emitting **SVG**, **PDF**, optional **TikZ/PGFPlots**, and HiDPI **PNG**. Reuse it from both the browser/desktop app (via `p4-wasm` or native Tauri) and a new `p4 render` CLI subcommand.
   - *Verification:* Golden snapshot tests for SVG/PDF/TikZ output across Poincaré disc, PL annulus, and planar views, ensuring parity with the interactive canvas renderer.
 
-- [ ] **DOP853 / Vern8 integrator with FSAL & dense output**
+- [x] **DOP853 / Vern8 integrator with FSAL & dense output**
   - *Current state:* [`crates/p4-ode/src/integrator.rs`](../crates/p4-ode/src/integrator.rs) runs Fehlberg RK7(8) (13 stages per step, no FSAL reuse, no continuous dense output).
   - *Target:* Upgrade to DOP853 or Vern8 with FSAL and continuous dense-output polynomials so orbits are smoother, switching-manifold events can be localized directly on the interpolant, and stiff/long trajectories require fewer RHS evaluations.
   - *Verification:* Compare accuracy, energy conservation (harmonic oscillator, Lotka–Volterra), and RHS evaluation counts against RK7(8) across the canonical ODE suite in [`engineering-standards.md`](engineering-standards.md).

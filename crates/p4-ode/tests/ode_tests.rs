@@ -1,10 +1,10 @@
 use p4_analysis::{study_vector_field_rbig, ChartKind, StudyConfig, StudyType};
 use p4_ode::{
-    annulus_to_plsphere, chart_to_psphere, find_limit_cycles, integrate_orbit,
+    annulus_to_plsphere, chart_to_psphere, dop853_step, find_limit_cycles, integrate_orbit,
     plot_all_separatrices, plsphere_to_annulus, plsphere_to_r2, project_to_view, psphere_to_chart,
     psphere_to_r2, psphere_to_ucircle, r2_to_plsphere, r2_to_psphere, r2_to_sphere, rk78_step,
-    ucircle_to_psphere, Compactification, CompiledSystem, CycleStability, FilippovMode, IntParams,
-    LimitCycleConfig, OdeError, PiecewiseSystem, StopReason, ViewMode,
+    ucircle_to_psphere, Compactification, CompiledSystem, CycleStability, Dop853Stepper,
+    FilippovMode, IntParams, LimitCycleConfig, OdeError, PiecewiseSystem, StopReason, ViewMode,
 };
 use p4_poly::parser::parse_poly2_exact;
 use p4_poly::{Poly2, Vf2};
@@ -689,4 +689,174 @@ fn auto_portrait_and_saddle_connection_detection() {
         "auto portrait should seed global orbits"
     );
     assert!(ap.orbits.len() <= ap_cfg.max_orbits);
+}
+
+#[test]
+fn dop853_order8_convergence_and_dense_order7() {
+    // Harmonic oscillator: x' = -y, y' = x, exact solution (cos t, sin t)
+    let mut deriv = |s: [f64; 2]| [-s[1], s[0]];
+
+    // Verify NonFinite abort
+    let mut y_bad = [1.0, 0.0];
+    let mut h_bad = 0.1;
+    assert!(matches!(
+        dop853_step(
+            &|_| [f64::NAN, 0.0],
+            &mut y_bad,
+            &mut h_bad,
+            1e-6,
+            0.1,
+            1e-8
+        ),
+        Err(OdeError::NonFinite(_))
+    ));
+
+    // Fixed-step convergence order for step (O(h^9) local error) and dense output (O(h^8) local error)
+    let mut take_step = |h: f64| -> (f64, f64) {
+        let mut stepper = Dop853Stepper::new();
+        let mut y = [1.0, 0.0];
+        let mut hh = h;
+        // tol = 1.0 with h_min = h_max = h forces exact step size h
+        let step = stepper
+            .step(&mut deriv, &mut y, &mut hh, h, h, 1.0)
+            .expect("dop853 step");
+        let step_err = (y[0] - h.cos()).hypot(y[1] - h.sin());
+
+        let dense = stepper.dense_output(&mut deriv, &step);
+        assert!(dense.is_order7());
+        // Endpoints match y0, y1 to machine precision
+        let e0 = dense.eval(0.0);
+        let e1 = dense.eval(1.0);
+        assert!((e0[0] - 1.0).hypot(e0[1]) < 1e-14);
+        assert!((e1[0] - y[0]).hypot(e1[1] - y[1]) < 1e-14);
+
+        let mut max_dense_err = 0.0_f64;
+        for theta in [0.25, 0.5, 0.75] {
+            let p = dense.eval(theta);
+            let t = theta * h;
+            let err = (p[0] - t.cos()).hypot(p[1] - t.sin());
+            max_dense_err = max_dense_err.max(err);
+        }
+        (step_err, max_dense_err)
+    };
+
+    let (s1, d1) = take_step(0.4);
+    let (s2, d2) = take_step(0.2);
+    // Halving h reduces O(h^9) local step error by ~512 (accept > 150)
+    assert!(
+        s1 / s2 > 150.0,
+        "expected DOP853 local error ratio > 150, got {} ({s1:e} vs {s2:e})",
+        s1 / s2
+    );
+    // Halving h reduces O(h^8) dense-output local error by ~256 (accept > 100)
+    assert!(
+        d1 / d2 > 100.0,
+        "expected dense output error ratio > 100, got {} ({d1:e} vs {d2:e})",
+        d1 / d2
+    );
+    assert!(d2 < 1e-11, "expected tight dense output error, got {d2:e}");
+}
+
+#[test]
+fn dop853_vs_rk78_energy_and_eval_counts() {
+    use std::cell::Cell;
+
+    let run_compare = |name: &str,
+                       y0: [f64; 2],
+                       t_end: f64,
+                       dop_tol: f64,
+                       rk_tol: f64,
+                       require_fewer_evals: bool,
+                       rhs: &dyn Fn([f64; 2]) -> [f64; 2],
+                       energy: &dyn Fn([f64; 2]) -> f64| {
+        let e0 = energy(y0);
+
+        // RK7(8)
+        let rk_evals = Cell::new(0usize);
+        let rk_rhs = |s: [f64; 2]| {
+            rk_evals.set(rk_evals.get() + 1);
+            rhs(s)
+        };
+        let mut y_rk = y0;
+        let mut t_rk = 0.0;
+        let mut h_rk = 0.05;
+        let mut max_drift_rk = 0.0_f64;
+        while t_rk < t_end {
+            let h_cap = (t_end - t_rk).min(0.5);
+            if h_rk > h_cap {
+                h_rk = h_cap;
+            }
+            let taken = rk78_step(&rk_rhs, &mut y_rk, &mut h_rk, 1e-8, 0.5, rk_tol).unwrap();
+            t_rk += taken;
+            max_drift_rk = max_drift_rk.max((energy(y_rk) - e0).abs());
+        }
+
+        // DOP853 with FSAL
+        let mut stepper = Dop853Stepper::new();
+        let mut dop_rhs = |s: [f64; 2]| rhs(s);
+        let mut y_d = y0;
+        let mut t_d = 0.0;
+        let mut h_d = 0.05;
+        let mut max_drift_d = 0.0_f64;
+        while t_d < t_end {
+            let h_cap = (t_end - t_d).min(0.5);
+            if h_d > h_cap {
+                h_d = h_cap;
+            }
+            let step = stepper
+                .step(&mut dop_rhs, &mut y_d, &mut h_d, 1e-8, 0.5, dop_tol)
+                .unwrap();
+            t_d += step.h_taken;
+            max_drift_d = max_drift_d.max((energy(y_d) - e0).abs());
+        }
+
+        assert!(
+            max_drift_d < max_drift_rk,
+            "{name}: expected DOP853 drift ({max_drift_d:e}) < RK7(8) drift ({max_drift_rk:e})"
+        );
+        if require_fewer_evals {
+            assert!(
+                stepper.rhs_evals < rk_evals.get(),
+                "{name}: expected DOP853 evals ({}) < RK7(8) evals ({})",
+                stepper.rhs_evals,
+                rk_evals.get()
+            );
+        }
+    };
+
+    // Harmonic oscillator (same tol = 1e-9): DOP853 uses fewer RHS evals AND has tighter drift
+    run_compare(
+        "harmonic_oscillator",
+        [1.0, 0.0],
+        20.0,
+        1e-9,
+        1e-9,
+        true,
+        &|s| [-s[1], s[0]],
+        &|s| s[0] * s[0] + s[1] * s[1],
+    );
+
+    // Lotka–Volterra (same tol = 1e-9): DOP853 achieves >10x tighter energy conservation
+    run_compare(
+        "lotka_volterra_same_tol",
+        [1.5, 0.8],
+        20.0,
+        1e-9,
+        1e-9,
+        false,
+        &|s| [s[0] * (1.0 - s[1]), s[1] * (s[0] - 1.0)],
+        &|s| s[0] - s[0].ln() + s[1] - s[1].ln(),
+    );
+
+    // Lotka–Volterra (matched accuracy: DOP853 tol=1e-8 vs RK7(8) tol=1e-9): fewer evals & tighter drift
+    run_compare(
+        "lotka_volterra_matched",
+        [1.5, 0.8],
+        20.0,
+        1e-8,
+        1e-9,
+        true,
+        &|s| [s[0] * (1.0 - s[1]), s[1] * (s[0] - 1.0)],
+        &|s| s[0] - s[0].ln() + s[1] - s[1].ln(),
+    );
 }

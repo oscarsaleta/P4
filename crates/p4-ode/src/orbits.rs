@@ -10,7 +10,8 @@ use crate::charts::{
     chart_to_psphere, psphere_to_chart, r2_to_sphere, select_poincare_chart, sphere_to_r2,
     Compactification, SpherePoint,
 };
-use crate::integrator::{brent_root, rk78_step, IntParams};
+use crate::dop853::{DenseOutput, Dop853Stepper};
+use crate::integrator::{brent_root, IntParams};
 use crate::piecewise::{CrossingEvent, FilippovMode, PiecewiseSystem};
 use crate::OdeError;
 
@@ -406,6 +407,200 @@ impl CompiledSystem {
         use_original: bool,
         tol: f64,
     ) -> Result<Option<CrossingEvent>, OdeError> {
+        self.detect_crossing_in_cylinder_with(p0, p1, None, from_region, use_original, tol)
+    }
+
+    pub fn detect_crossing_on_dense_in_chart(
+        &self,
+        chart: ChartKind,
+        dense: &DenseOutput,
+        from_region: usize,
+        use_original: bool,
+        tol: f64,
+    ) -> Result<Option<CrossingEvent>, OdeError> {
+        if self.piecewise.separating_curves.is_empty() {
+            return Ok(None);
+        }
+        let p0 = dense.y0;
+        let p1 = dense.y1;
+        let mut earliest: Option<(f64, usize, [f64; 2], f64)> = None;
+        for idx in 0..self.sep_bundles.len() {
+            let v0 = self.sep_val_chart(idx, chart, p0);
+            let v1 = self.sep_val_chart(idx, chart, p1);
+            if !v0.is_finite() || !v1.is_finite() {
+                continue;
+            }
+            if v0 * v1 < 0.0 {
+                let g = |s: f64| {
+                    let pt = dense.eval(s);
+                    self.sep_val_chart(idx, chart, pt)
+                };
+                let alpha = brent_root(&g, 0.0, 1.0, tol.max(1e-12), 64)?;
+                let pt = dense.eval(alpha);
+                if match earliest {
+                    None => true,
+                    Some((best_a, _, _, _)) => alpha < best_a,
+                } {
+                    earliest = Some((alpha, idx, pt, v0));
+                }
+            } else if v1.abs() <= tol
+                && v0.abs() > tol
+                && match earliest {
+                    None => true,
+                    Some((best_a, _, _, _)) => 1.0 < best_a,
+                }
+            {
+                earliest = Some((1.0, idx, p1, v0));
+            }
+        }
+        let Some((alpha, curve_index, pt, v0)) = earliest else {
+            return Ok(None);
+        };
+        Ok(Some(self.build_chart_crossing_event(
+            chart,
+            p0,
+            p1,
+            curve_index,
+            pt,
+            v0,
+            alpha,
+            from_region,
+            use_original,
+            tol,
+        )))
+    }
+
+    pub fn has_crossing_bracket_in_chart(
+        &self,
+        chart: ChartKind,
+        p0: [f64; 2],
+        p1: [f64; 2],
+        tol: f64,
+    ) -> bool {
+        for idx in 0..self.sep_bundles.len() {
+            let v0 = self.sep_val_chart(idx, chart, p0);
+            let v1 = self.sep_val_chart(idx, chart, p1);
+            if !v0.is_finite() || !v1.is_finite() {
+                continue;
+            }
+            if v0 * v1 < 0.0 || (v1.abs() <= tol && v0.abs() > tol) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn has_crossing_bracket_in_cylinder(&self, p0: [f64; 2], p1: [f64; 2], tol: f64) -> bool {
+        for idx in 0..self.sep_bundles.len() {
+            let v0 = self.sep_val_cylinder(idx, p0[0], p0[1]);
+            let v1 = self.sep_val_cylinder(idx, p1[0], p1[1]);
+            if !v0.is_finite() || !v1.is_finite() {
+                continue;
+            }
+            if v0 * v1 < 0.0 || (v1.abs() <= tol && v0.abs() > tol) {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_chart_crossing_event(
+        &self,
+        chart: ChartKind,
+        p0: [f64; 2],
+        p1: [f64; 2],
+        curve_index: usize,
+        pt: [f64; 2],
+        v0: f64,
+        alpha: f64,
+        from_region: usize,
+        use_original: bool,
+        tol: f64,
+    ) -> CrossingEvent {
+        let eps = 1e-7;
+        let dx = p1[0] - p0[0];
+        let dy = p1[1] - p0[1];
+        let len = dx.hypot(dy).max(1e-12);
+        let nx = dx / len;
+        let ny = dy / len;
+        let side_after = [pt[0] + eps * nx, pt[1] + eps * ny];
+        let side_before = [pt[0] - eps * nx, pt[1] - eps * ny];
+        let to_region = self.vf_index_in_chart(chart, side_after);
+        let (vf_pos, vf_neg) = if v0 > 0.0 {
+            (self.vf_index_in_chart(chart, side_before), to_region)
+        } else {
+            (to_region, self.vf_index_in_chart(chart, side_before))
+        };
+        let mode = match self.comp {
+            Compactification::Poincare { .. } => {
+                let xyz = chart_to_psphere(pt[0], pt[1], chart);
+                if let Some(r2_pt) = crate::charts::psphere_to_r2(xyz) {
+                    self.piecewise.classify_filippov(
+                        curve_index,
+                        r2_pt,
+                        vf_pos,
+                        vf_neg,
+                        use_original,
+                        tol,
+                    )
+                } else {
+                    FilippovMode::Crossing
+                }
+            }
+            Compactification::PoincareLyapunov { p, q } => {
+                let sp = crate::charts::chart_to_sphere(pt[0], pt[1], chart, self.comp)
+                    .unwrap_or(SpherePoint::PlFinite([0.0, 0.0]));
+                if let Some(r2_pt) = crate::charts::plsphere_to_r2(sp, p, q) {
+                    self.piecewise.classify_filippov(
+                        curve_index,
+                        r2_pt,
+                        vf_pos,
+                        vf_neg,
+                        use_original,
+                        tol,
+                    )
+                } else {
+                    FilippovMode::Crossing
+                }
+            }
+        };
+        CrossingEvent {
+            curve_index,
+            point: pt,
+            from_region,
+            to_region,
+            mode,
+            alpha,
+        }
+    }
+
+    pub fn detect_crossing_on_dense_in_cylinder(
+        &self,
+        dense: &DenseOutput,
+        from_region: usize,
+        use_original: bool,
+        tol: f64,
+    ) -> Result<Option<CrossingEvent>, OdeError> {
+        self.detect_crossing_in_cylinder_with(
+            dense.y0,
+            dense.y1,
+            Some(dense),
+            from_region,
+            use_original,
+            tol,
+        )
+    }
+
+    fn detect_crossing_in_cylinder_with(
+        &self,
+        p0: [f64; 2],
+        p1: [f64; 2],
+        dense: Option<&DenseOutput>,
+        from_region: usize,
+        use_original: bool,
+        tol: f64,
+    ) -> Result<Option<CrossingEvent>, OdeError> {
         if self.piecewise.separating_curves.is_empty() {
             return Ok(None);
         }
@@ -418,15 +613,22 @@ impl CompiledSystem {
             }
             if v0 * v1 < 0.0 {
                 let g = |s: f64| {
-                    let r = p0[0] + s * (p1[0] - p0[0]);
-                    let th = p0[1] + s * (p1[1] - p0[1]);
-                    self.sep_val_cylinder(idx, r, th)
+                    let pt = if let Some(d) = dense {
+                        d.eval(s)
+                    } else {
+                        [p0[0] + s * (p1[0] - p0[0]), p0[1] + s * (p1[1] - p0[1])]
+                    };
+                    self.sep_val_cylinder(idx, pt[0], pt[1])
                 };
                 let alpha = brent_root(&g, 0.0, 1.0, tol.max(1e-12), 64)?;
-                let pt = [
-                    p0[0] + alpha * (p1[0] - p0[0]),
-                    p0[1] + alpha * (p1[1] - p0[1]),
-                ];
+                let pt = if let Some(d) = dense {
+                    d.eval(alpha)
+                } else {
+                    [
+                        p0[0] + alpha * (p1[0] - p0[0]),
+                        p0[1] + alpha * (p1[1] - p0[1]),
+                    ]
+                };
                 if match earliest {
                     None => true,
                     Some((best_a, _, _, _)) => alpha < best_a,
@@ -539,6 +741,7 @@ pub fn integrate_orbit(
     };
     let mut hh = params.step_size.abs().clamp(params.h_min, params.h_max) * dir_sign;
     let mut pending_jump = false;
+    let mut stepper = Dop853Stepper::new();
 
     points.push(OrbitPoint {
         point: cur_pt,
@@ -551,8 +754,11 @@ pub fn integrate_orbit(
         let prev_y = y;
         let mut next_y = y;
         let step_res = if in_cylinder {
-            rk78_step(
-                &|state| sys.eval_pl_cylinder(state[0], state[1], vf_idx, params.use_original_vf),
+            let mut deriv = |state: [f64; 2]| {
+                sys.eval_pl_cylinder(state[0], state[1], vf_idx, params.use_original_vf)
+            };
+            stepper.step(
+                &mut deriv,
                 &mut next_y,
                 &mut hh,
                 params.h_min,
@@ -560,8 +766,10 @@ pub fn integrate_orbit(
                 params.tolerance,
             )
         } else {
-            rk78_step(
-                &|state| sys.eval_chart(cur_chart, state, vf_idx, params.use_original_vf),
+            let mut deriv =
+                |state: [f64; 2]| sys.eval_chart(cur_chart, state, vf_idx, params.use_original_vf);
+            stepper.step(
+                &mut deriv,
                 &mut next_y,
                 &mut hh,
                 params.h_min,
@@ -569,30 +777,42 @@ pub fn integrate_orbit(
                 params.tolerance,
             )
         };
-        if step_res.is_err() {
+        let Ok(step_info) = step_res else {
             stop_reason = StopReason::NonFinite;
             break;
-        }
+        };
 
-        // Exact piecewise crossing detection across ALL charts
+        // Exact piecewise crossing detection across ALL charts using DOP853 dense output
         if !sys.piecewise.separating_curves.is_empty() {
             let cross_res = if in_cylinder {
-                sys.detect_crossing_in_cylinder(
-                    prev_y,
-                    next_y,
+                if sys.has_crossing_bracket_in_cylinder(prev_y, next_y, 1e-9) {
+                    let mut deriv = |state: [f64; 2]| {
+                        sys.eval_pl_cylinder(state[0], state[1], vf_idx, params.use_original_vf)
+                    };
+                    let dense = stepper.dense_output(&mut deriv, &step_info);
+                    sys.detect_crossing_on_dense_in_cylinder(
+                        &dense,
+                        vf_idx,
+                        params.use_original_vf,
+                        1e-9,
+                    )
+                } else {
+                    Ok(None)
+                }
+            } else if sys.has_crossing_bracket_in_chart(cur_chart, prev_y, next_y, 1e-9) {
+                let mut deriv = |state: [f64; 2]| {
+                    sys.eval_chart(cur_chart, state, vf_idx, params.use_original_vf)
+                };
+                let dense = stepper.dense_output(&mut deriv, &step_info);
+                sys.detect_crossing_on_dense_in_chart(
+                    cur_chart,
+                    &dense,
                     vf_idx,
                     params.use_original_vf,
                     1e-9,
                 )
             } else {
-                sys.detect_crossing_in_chart(
-                    cur_chart,
-                    prev_y,
-                    next_y,
-                    vf_idx,
-                    params.use_original_vf,
-                    1e-9,
-                )
+                Ok(None)
             };
             if let Ok(Some(ev)) = cross_res {
                 let cross_pt = if in_cylinder {
@@ -637,6 +857,7 @@ pub fn integrate_orbit(
                             ev.point[1] + (dy / dlen) * eps,
                         ];
                         vf_idx = ev.to_region;
+                        stepper.reset();
                         pending_jump = false;
                         continue;
                     }
@@ -662,6 +883,7 @@ pub fn integrate_orbit(
                             hh *= c.dir_vec_field as f64;
                             pending_jump = true;
                             vf_idx = sys.vf_index_in_chart(cur_chart, y);
+                            stepper.reset();
                             continue;
                         }
                     }
@@ -682,6 +904,7 @@ pub fn integrate_orbit(
                         cur_chart = next_chart;
                         y = ny;
                         vf_idx = sys.vf_index_in_chart(cur_chart, y);
+                        stepper.reset();
                     }
                 }
             }
@@ -710,6 +933,7 @@ pub fn integrate_orbit(
                         y = [x, y_c];
                         cur_pt = SpherePoint::PlFinite(y);
                         vf_idx = sys.vf_index_in_chart(ChartKind::R2, y);
+                        stepper.reset();
                     } else {
                         cur_pt = SpherePoint::PlCylinder { r, theta };
                     }
@@ -737,6 +961,7 @@ pub fn integrate_orbit(
                             in_cylinder = true;
                             y = [r, theta];
                             vf_idx = sys.vf_index_in_cylinder(r, theta);
+                            stepper.reset();
                             cur_pt = sp;
                         } else {
                             cur_pt = sp;

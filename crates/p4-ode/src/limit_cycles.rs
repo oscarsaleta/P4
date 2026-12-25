@@ -9,7 +9,8 @@ use crate::charts::{
     chart_to_psphere, project_to_view, psphere_to_chart, r2_to_sphere, select_poincare_chart,
     sphere_to_r2, view_to_sphere, Compactification, SpherePoint, ViewMode,
 };
-use crate::integrator::{brent_root, rk78_step, IntParams};
+use crate::dop853::Dop853Stepper;
+use crate::integrator::{brent_root, IntParams};
 use crate::orbits::{integrate_orbit, CompiledSystem, Orbit};
 use crate::piecewise::FilippovMode;
 use crate::OdeError;
@@ -362,22 +363,23 @@ fn poincare_return(
     let leave_thresh = (1e-4 * len.min(1.0)).max(1e-7);
     let mut prev_l = 0.0_f64;
     let mut elapsed = 0.0_f64;
+    let mut stepper = Dop853Stepper::new();
 
     for step in 0..cfg.max_steps_per_return {
         let prev_state = state;
-        let step_h = hh;
         let mut next_y = state.y;
-        let step_ok = rk78_step(
-            &|st| state.eval_rhs(sys, st, params.use_original_vf),
+        let mut deriv = |st| prev_state.eval_rhs(sys, st, params.use_original_vf);
+        let Ok(step_info) = stepper.step(
+            &mut deriv,
             &mut next_y,
             &mut hh,
             params.h_min,
             params.h_max,
             params.tolerance,
-        );
-        if step_ok.is_err() {
+        ) else {
             return None;
-        }
+        };
+        let step_h = step_info.h_taken;
         // Track piecewise separating curve crossings across all charts
         if !sys.piecewise.separating_curves.is_empty() {
             let cross = if state.in_cylinder {
@@ -402,7 +404,10 @@ fn poincare_return(
                 match ev.mode {
                     FilippovMode::Sliding | FilippovMode::Escaping => return None,
                     _ => {
-                        state.vf_idx = ev.to_region;
+                        if state.vf_idx != ev.to_region {
+                            state.vf_idx = ev.to_region;
+                            stepper.reset();
+                        }
                     }
                 }
             }
@@ -413,6 +418,12 @@ fn poincare_return(
             * (prev_state.time_scale(sys, prev_state.y, params.use_original_vf)
                 + state.time_scale(sys, state.y, params.use_original_vf));
         let (next_state, sp) = state.advance_chart(sys)?;
+        if next_state.chart != state.chart
+            || next_state.in_cylinder != state.in_cylinder
+            || next_state.vf_idx != state.vf_idx
+        {
+            stepper.reset();
+        }
         state = next_state;
 
         let Some(uv) = project_to_view(sp, sys.comp, view) else {
@@ -430,51 +441,30 @@ fn poincare_return(
         if left_section && prev_l != 0.0 && prev_l * l <= 0.0 {
             let crossing_pos_to_neg = prev_l > 0.0 && l <= 0.0;
             if crossing_pos_to_neg == want_pos_to_neg {
-                // Refine crossing inside the final step by bisecting h ∈ [0, step_h]
-                let mut h_lo = 0.0_f64;
-                let mut h_hi = step_h;
-                let mut hit_uv = uv;
-                let mut hit_h = step_h;
-                let mut hit_y = next_y;
-                for _ in 0..40 {
-                    let h_mid = 0.5 * (h_lo + h_hi);
-                    let mut y_mid = prev_state.y;
-                    let mut h_tmp = h_mid;
-                    let ok = rk78_step(
-                        &|st| prev_state.eval_rhs(sys, st, params.use_original_vf),
-                        &mut y_mid,
-                        &mut h_tmp,
-                        h_mid.abs().max(1e-15),
-                        h_mid.abs().max(1e-15),
-                        params.tolerance,
-                    );
-                    if ok.is_err() {
-                        break;
-                    }
+                // Refine crossing inside the step directly on the DOP853 7th-order dense output
+                let dense = stepper.dense_output(&mut deriv, &step_info);
+                let l_at = |theta: f64| -> Option<(f64, [f64; 2], [f64; 2])> {
+                    let y_mid = dense.eval(theta);
                     let mid_state = StepState {
                         y: y_mid,
                         ..prev_state
                     };
-                    let Some(mid_sp) = mid_state.to_sphere(sys) else {
-                        break;
-                    };
-                    let Some(mid_uv) = project_to_view(mid_sp, sys.comp, view) else {
-                        break;
-                    };
-                    let l_mid = line_val(mid_uv);
-                    if !l_mid.is_finite() {
-                        break;
-                    }
-                    hit_uv = mid_uv;
-                    hit_h = h_mid;
-                    hit_y = y_mid;
-                    if l_mid.abs() <= 1e-12 {
-                        break;
-                    }
-                    if (prev_l > 0.0) == (l_mid > 0.0) {
-                        h_lo = h_mid;
-                    } else {
-                        h_hi = h_mid;
+                    let mid_sp = mid_state.to_sphere(sys)?;
+                    let mid_uv = project_to_view(mid_sp, sys.comp, view)?;
+                    let lm = line_val(mid_uv);
+                    lm.is_finite().then_some((lm, mid_uv, y_mid))
+                };
+                let (mut hit_uv, mut hit_h, mut hit_y) = (uv, step_h, next_y);
+                let l0 = l_at(0.0).map(|t| t.0).unwrap_or(f64::NAN);
+                let l1 = l_at(1.0).map(|t| t.0).unwrap_or(f64::NAN);
+                if l0.is_finite() && l1.is_finite() && l0 * l1 <= 0.0 {
+                    let g = |theta: f64| l_at(theta).map(|t| t.0).unwrap_or(f64::NAN);
+                    if let Ok(theta_star) = brent_root(&g, 0.0, 1.0, 1e-12, 48) {
+                        if let Some((_, m_uv, m_y)) = l_at(theta_star) {
+                            hit_uv = m_uv;
+                            hit_h = theta_star * step_h;
+                            hit_y = m_y;
+                        }
                     }
                 }
                 let partial_dt = hit_h.abs()
