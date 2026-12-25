@@ -4,6 +4,7 @@
 //! separatrices, Brent/Floquet limit cycles, and Filippov piecewise crossings.
 
 pub mod charts;
+pub mod dop853;
 pub mod error;
 pub mod integrator;
 pub mod limit_cycles;
@@ -18,6 +19,7 @@ pub use charts::{
     r2_to_psphere, r2_to_sphere, select_poincare_chart, sphere_to_r2, ucircle_to_psphere,
     view_to_sphere, Compactification, SpherePoint, ViewMode,
 };
+pub use dop853::{dop853_step, DenseOutput, Dop853Step, Dop853Stepper};
 pub use error::OdeError;
 pub use integrator::{brent_root, rk78_step, IntParams};
 pub use limit_cycles::{

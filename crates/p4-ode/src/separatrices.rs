@@ -7,7 +7,8 @@ use p4_analysis::{BlowupTrajectory, ChartKind, Singularity};
 use p4_poly::Poly1;
 
 use crate::charts::{chart_to_sphere, r2_to_sphere, Compactification, SpherePoint};
-use crate::integrator::{rk78_step, IntParams};
+use crate::dop853::Dop853Stepper;
+use crate::integrator::IntParams;
 use crate::orbits::{integrate_orbit, CompiledSystem, Orbit, OrbitPoint};
 use crate::OdeError;
 
@@ -266,6 +267,7 @@ pub fn plot_singularity_separatrices(
                 let t0 = 1e-4_f64;
                 let mut state = [t0, traj.sep.eval(&t0)];
                 let mut hh = 1e-3_f64 * (dir as f64);
+                let mut stepper = Dop853Stepper::new();
                 let max_blow_steps = 500usize;
                 for _ in 0..max_blow_steps {
                     let [cx, cy] = blow_down_xy(traj, state[0], state[1]);
@@ -286,8 +288,8 @@ pub fn plot_singularity_separatrices(
                             break;
                         }
                     }
-                    let step_ok = rk78_step(
-                        &|s| {
+                    let step_ok = stepper.step(
+                        &mut |s| {
                             [
                                 traj.local_vf.p.eval(&s[0], &s[1]),
                                 traj.local_vf.q.eval(&s[0], &s[1]),

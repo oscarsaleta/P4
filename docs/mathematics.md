@@ -412,23 +412,33 @@ Whenever `sphere_sum != 2`, it flags a topological discrepancy indicating a miss
 
 ## 10. Numerical Integration & Implicit Curve Tracing
 
-### 10.1 Fehlberg RK7(8) Adaptive Integrator
-**Implementation:** `crates/p4-ode/src/integrator.rs`
-**References:** [Fehlberg 1968; Hairer–Nørsett–Wanner 1993, Ch. II.5]
+### 10.1 Dormand–Prince DOP853 (Primary) & Fehlberg RK7(8) Adaptive Integrators
+**Implementation:** `crates/p4-ode/src/dop853.rs`, `crates/p4-ode/src/integrator.rs`
+**References:** [Dormand–Prince 1980; Hairer–Nørsett–Wanner 1993, Ch. II.5–II.6; Fehlberg 1968]
 
-Orbits are integrated using Fehlberg's 13-stage embedded Runge–Kutta pair of orders 7 and 8 (`rk78_step`). From stage evaluations $r_0, \dots, r_{12}$ it computes the 8th-order advance $f$ and embedded 7th-order estimate $b$, with local error estimate and mixed absolute/relative tolerance:
+Global orbits, blow-up local trajectories, and Poincaré return maps use the **Dormand–Prince 8(5,3) (`DOP853`)** embedded Runge–Kutta integrator (`Dop853Stepper`) with **First-Same-As-Last (FSAL)** stage reuse and **7th-order continuous dense output**. Fehlberg's 13-stage RK7(8) pair (`rk78_step`) remains available for reference comparisons and benchmarks.
 
-```math
-d = \frac{1}{2}\sum_{k=1}^{2} |f_k - b_k|, \qquad e_3 = \text{tol}\left(1 + 10^{-2}\sum_{k=1}^{2}|f_k|\right).
-```
-
-The step size is updated via the order-8 optimal controller:
+- **Main step (12 stages, 11 new RHS calls after FSAL):** Starting from cached $k_0 = f(y_0)$ (reset upon any chart switch, cylinder transition, antipodal jump, piecewise crossing, or time-direction reversal), DOP853 computes internal stages $k_1, \dots, k_{11}$ from the tableau $(A_{\text{main}}, c)$, advances $y_1 = y_0 + h\sum_{j=0}^{11} b_j k_j$, and evaluates $k_{12} = f(y_1)$ which is cached as the next step's $k_0$.
+- **Combined 5th/3rd-order error estimator:** With scale $\text{sc}_k = \text{tol}(1 + 10^{-2}\max(|y_{0,k}|, |y_{1,k}|))$ and embedded weights $E_5, E_3$ over $k_0, \dots, k_{12}$:
 
 ```math
-h_{\text{next}} = 0.9\,h\left(\frac{e_3}{d}\right)^{1/8},
+e_5 = \sum_{k=1}^{2}\left(\frac{\sum_{j=0}^{12} E_{5,j}\, k_{j,k}}{\text{sc}_k}\right)^2, \qquad e_3 = \sum_{k=1}^{2}\left(\frac{\sum_{j=0}^{12} E_{3,j}\, k_{j,k}}{\text{sc}_k}\right)^2,
 ```
 
-clamped to $[h_{\min}, h_{\max}]$ with a hard retry cap `MAX_RK_RETRIES = 64`. Any `NaN` or `Inf` state or stage triggers step-size reduction or returns `Err(OdeError::NonFinite)` rather than looping indefinitely.
+```math
+\text{err} = |h|\,\frac{e_5}{\sqrt{2\,(e_5 + 0.01\,e_3)}}.
+```
+
+- **Step-size control & safety guards:** Steps are accepted when $\text{err} \le 1$ (or $|h| \le h_{\min}$), with step multiplier $\mathrm{clamp}(0.9\,\text{err}^{-1/8},\, 0.2,\, 6.0)$ bounded to $[h_{\min}, h_{\max}]$ and a hard retry cap `MAX_RK_RETRIES = 64`. Any non-finite stage, state, or error norm shrinks $h$ or returns `Err(OdeError::NonFinite)`.
+- **7th-order continuous dense output (`DenseOutput`):** When an event (switching-manifold crossing or Poincaré section return) is bracketed on a step, three additional stages $k_{13}, k_{14}, k_{15}$ are evaluated via $A_{\text{extra}}$ to assemble Hairer–Nørsett–Wanner's polynomial $r_0, \dots, r_7$ (where $r_0 = y_0$, $r_1 = y_1 - y_0$, $r_2 = h k_0 - r_1$, $r_3 = r_1 - h k_{12} - r_2$, and $r_{4+d} = h \sum_{j=0}^{15} D_{d,j} k_j$ for $d = 0, \dots, 3$):
+
+```math
+u(\theta) = r_0 + \theta\Big(r_1 + (1-\theta)\big(r_2 + \theta(r_3 + (1-\theta)(r_4 + \theta(r_5 + (1-\theta)(r_6 + \theta r_7))))\big)\Big), \qquad \theta \in [0, 1].
+```
+
+If any extra stage is non-finite, dense output falls back cleanly to the 4th-order cubic Hermite interpolant using $(r_0, \dots, r_3)$ with zero extra RHS evaluations.
+
+For reference, `rk78_step` uses Fehlberg's 13-stage pair with local error $d = \frac{1}{2}\sum_{k=1}^2 |f_k - b_k|$, $e_3 = \text{tol}(1 + 10^{-2}\sum_{k=1}^2 |f_k|)$, and $h_{\text{next}} = 0.9\,h(e_3/d)^{1/8}$.
 
 ### 10.2 Bounded Brent's 1D Root-Finder
 **Implementation:** `crates/p4-ode/src/integrator.rs`
@@ -441,7 +451,8 @@ For scalar root-finding on a sign-changing bracket $[a, b]$ with $g(a) g(b) \le 
 
 - **Chart switching:** On Poincaré compactifications, integration switches automatically among $R^2, U_1, V_1, U_2, V_2$ using the $Z = \sqrt{2}/2$ threshold (§3.3). On PL compactifications, integration transitions smoothly between `PlFinite` ($x^2 + y^2 \le 1$) and `PlCylinder` ($r \le 1$).
 - **GCF flow mode:** When `use_original_vf = true`, the compiled chart vector field is multiplied by the corresponding chart pullback of $G(x, y)$ (`gcf_bundles`), preserving true time orientation on both sides of $\lbrace G = 0\rbrace$.
-- **Separatrix seeding:** For saddles and semi-elementary singularities, the exit parameter $t_{\text{exit}} > 0$ solving $t^2 + S(t)^2 = \varepsilon^2$ is found by bisection (64 iterations). P4 emits the local Taylor polynomial (or blow-down chain for `NonElementary` points) out to radius $\varepsilon$, then continues globally with RK7(8) (backward for stable branches, forward for unstable branches).
+- **Separatrix seeding:** For saddles and semi-elementary singularities, the exit parameter $t_{\text{exit}} > 0$ solving $t^2 + S(t)^2 = \varepsilon^2$ is found by bisection (64 iterations). P4 emits the local Taylor polynomial (or blow-down chain integrated with DOP853 for `NonElementary` points) out to radius $\varepsilon$, then continues globally with DOP853 (backward for stable branches, forward for unstable branches).
+- **Dense-output event localization:** Switching-manifold crossings ($h_k(u(\theta)) = 0$) along an accepted step are localized directly on the 7th-order DOP853 continuous interpolant via bounded Brent root-finding (`max_iters = 64`).
 
 ### 10.4 Implicit Curve & Isocline Tracing
 **Implementation:** `crates/p4-curves/src/tracer.rs`, `crates/p4-curves/src/charts.rs`
@@ -547,7 +558,7 @@ defined in any supported view coordinate space: Cartesian `R2`, compactified Poi
 ### 12.2 Crossing Orientation & Step Bisection Localization
 Let $d = p_1 - p_0$ and $\ell(q) = \frac{-d_y(q_x - p_{0,x}) + d_x(q_y - p_{0,y})}{\lVert d\rVert}$ be the signed normal distance to $\Sigma$ in view coordinates.
 - An infinitesimal forward probe step $\Delta t = 10^{-6}/\lVert f\rVert$ establishes the initial normal velocity sign $\mathrm{sgn}(\dot{\ell}_0)$; sections where $|\dot{\ell}_0| < 10^{-10}$ (tangency) are skipped.
-- Once the trajectory leaves a guard band $|\ell| > \max(10^{-4}\min(\lVert d\rVert, 1),\thinspace  10^{-7})$, the first return crossing with the **same** orientation sign is refined inside the bracketing RK7(8) step by 40 iterations of bisection on $h \in [0, h_{\text{step}}]$ until $|\ell| \le 10^{-12}$, returning the section parameter $P_\pm(s) \in \mathbb{R}$.
+- Once the trajectory leaves a guard band $|\ell| > \max(10^{-4}\min(\lVert d\rVert, 1),\thinspace  10^{-7})$, the first return crossing with the **same** orientation sign is refined directly on the bracketing step's 7th-order DOP853 dense-output polynomial $u(\theta)$ via bounded Brent root-finding on $\theta \in [0, 1]$ (`max_iters = 48`, tolerance $10^{-12}$), returning the section parameter $P_\pm(s) \in \mathbb{R}$ without taking inner RK sub-steps.
 
 ### 12.3 Physical Period Recovery Across Rescaled Charts
 Because compactification charts rescale time by a positive state-dependent factor $\alpha(y)$ ($dt_{\text{phys}} = \alpha(y)\thinspace d\tau_{\text{chart}}$), the true physical period $T$ of a closed orbit in original coordinates is recovered by accumulating the trapezoidal integral along every integration step:
@@ -661,6 +672,7 @@ P4's interactive parameter sliders enable real-time exploration of classical cod
 - **Collins, G. E. (1971).** The calculation of multivariate polynomial resultants. *Journal of the ACM*, 18(4), 515–532.
 - **Collins, G. E. (1975).** Quantifier elimination for real closed fields by cylindrical algebraic decomposition. In *Automata Theory and Formal Languages*, LNCS 33, Springer, 134–183.
 - **Cox, D. A., Little, J., & O'Shea, D. (2015).** *Ideals, Varieties, and Algorithms* (4th ed.). Springer, Cham.
+- **Dormand, J. R., & Prince, P. J. (1980).** A family of embedded Runge–Kutta formulae. *Journal of Computational and Applied Mathematics*, 6(1), 19–26.
 - **Dulac, H. (1937).** Recherche des cycles limites. *Comptes Rendus de l'Académie des Sciences*, 204, 1703–1706.
 - **Dumortier, F. (1977).** Singularities of vector fields on the plane. *Journal of Differential Equations*, 23(1), 53–106.
 - **Dumortier, F., Llibre, J., & Artés, J. C. (2006).** *Qualitative Theory of Planar Differential Systems*. Universitext, Springer, Berlin.
