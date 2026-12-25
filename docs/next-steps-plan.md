@@ -109,7 +109,7 @@ This document captures:
     - Piecewise Filippov sliding-mode example
 - [x] **Component decomposition of `web/src/App.svelte`**
   - Split the ~1,740-line [`web/src/App.svelte`](../web/src/App.svelte) into focused Svelte 5 components (top toolbar, equation editor, piecewise editor, study settings, plot tools, view/palette panel, singularities & log tabs) while keeping `$state` proxy unwrapping clean.
-- [ ] **Playwright E2E tests**
+- [x] **Playwright E2E tests**
   - Add end-to-end browser tests exercising real WASM loading, study execution, canvas rendering, interactive tools, theme switching, offline PWA caching, and SVG/PNG exports.
 - [x] **Interactive quality-of-life polish**
   - Hover-linking between rows in the Singularities table and markers on the canvas/zoom views.

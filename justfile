@@ -152,6 +152,11 @@ test-rust *args:
 test-web *args:
     npm --prefix {{ web_dir }} test -- {{ args }}
 
+[group('test')]
+[doc('Run Playwright browser E2E tests against built web/dist')]
+test-e2e *args:
+    npm --prefix {{ web_dir }} run test:e2e -- {{ args }}
+
 # ---------------------------------------------------------------------------
 # Formatting, linting & CI
 # ---------------------------------------------------------------------------

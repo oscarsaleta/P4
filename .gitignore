@@ -7,6 +7,8 @@
 /web/src/lib/wasm/pkg
 /web/node_modules
 /web/dist
+/web/playwright-report
+/web/test-results
 
 # OS / editor / temporary files
 .DS_Store
