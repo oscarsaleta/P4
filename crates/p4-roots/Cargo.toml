@@ -15,3 +15,10 @@ dashu-int.workspace = true
 dashu-ratio.workspace = true
 p4-poly.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "roots_suite"
+harness = false

@@ -9,6 +9,7 @@
 pub mod charts;
 mod complex;
 mod error;
+mod fast_eval;
 pub mod gcd;
 mod hom_poly;
 pub mod parser;
@@ -23,6 +24,7 @@ pub use charts::{
 pub use complex::Complex;
 pub use dashu_ratio::RBig;
 pub use error::{PolyError, Span};
+pub use fast_eval::CompiledVf2;
 pub use gcd::{
     exact_div_poly2_rbig, gcd_poly1_rbig, gcd_poly2_rbig, normalize_primitive_poly2_rbig,
     reduce_vf_gcd_rbig, resultant_poly2_y_rbig, square_free_poly1_rbig, square_free_poly2_rbig,

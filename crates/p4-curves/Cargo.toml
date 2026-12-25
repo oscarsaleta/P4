@@ -10,7 +10,19 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+parallel = ["dep:rayon"]
+
 [dependencies]
 dashu-ratio.workspace = true
 p4-poly.workspace = true
+rayon = { workspace = true, optional = true }
 thiserror.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "curves_suite"
+harness = false

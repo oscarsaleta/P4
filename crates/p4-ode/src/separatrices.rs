@@ -337,13 +337,36 @@ pub fn plot_all_separatrices(
     sings: &[Singularity],
     params: &IntParams,
 ) -> Result<Vec<SeparatrixTrace>, OdeError> {
+    #[cfg(feature = "parallel")]
+    let per_sing: Result<Vec<Vec<SeparatrixTrace>>, OdeError> = {
+        use rayon::prelude::*;
+        sings
+            .par_iter()
+            .enumerate()
+            .map(|(idx, s)| {
+                let mut traces = plot_singularity_separatrices(sys, s, params)?;
+                for t in &mut traces {
+                    t.sing_index = Some(idx);
+                }
+                Ok(traces)
+            })
+            .collect()
+    };
+    #[cfg(not(feature = "parallel"))]
+    let per_sing: Result<Vec<Vec<SeparatrixTrace>>, OdeError> = sings
+        .iter()
+        .enumerate()
+        .map(|(idx, s)| {
+            let mut traces = plot_singularity_separatrices(sys, s, params)?;
+            for t in &mut traces {
+                t.sing_index = Some(idx);
+            }
+            Ok(traces)
+        })
+        .collect();
     let mut out = Vec::new();
-    for (idx, s) in sings.iter().enumerate() {
-        let mut traces = plot_singularity_separatrices(sys, s, params)?;
-        for t in &mut traces {
-            t.sing_index = Some(idx);
-        }
-        out.extend(traces);
+    for mut traces in per_sing? {
+        out.append(&mut traces);
     }
     Ok(out)
 }

@@ -41,7 +41,7 @@ This document captures:
   - *Target:* Resolve and explicitly trace branches through nodal, cuspidal, and tacnodal self-intersections ($\nabla F = 0$) so connected implicit curves do not fragment or misconnect at singularities.
   - *Verification:* Continuity and residual tests on lemniscates, nodal cubics, cusps, and intersecting algebraic curves.
 
-- [ ] **Performance benchmarks, parallelism & SIMD**
+- [x] **Performance benchmarks, parallelism & SIMD**
   - *Current state:* No `criterion` benchmark suite exists yet; native builds do not parallelize batch tasks with `rayon` (and the web app uses a single Web Worker); [`crates/p4-poly/src/poly2.rs`](../crates/p4-poly/src/poly2.rs) uses scalar nested 2D Horner evaluation.
   - *Target:*
     - Add a `criterion` benchmark harness covering canonical degree 2–7 systems (reporting wall-clock time, RHS evaluation count, and accuracy).

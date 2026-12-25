@@ -88,14 +88,17 @@ impl TraceConfig {
 /// Refine a zero crossing along the canonically oriented segment `(p0, v0) -> (p1, v1)`
 /// using 1D safeguarded Newton–bisection, guaranteeing bit-for-bit identical endpoints
 /// across shared Marching Squares cell edges.
-fn refine_edge_root(
+fn refine_edge_root<F>(
     p0: [f64; 2],
     v0: f64,
     p1: [f64; 2],
     v1: f64,
-    eval_fg: &dyn Fn(f64, f64) -> (f64, f64, f64),
+    eval_fg: F,
     tol: f64,
-) -> [f64; 2] {
+) -> [f64; 2]
+where
+    F: Fn(f64, f64) -> (f64, f64, f64),
+{
     if v0 == 0.0 {
         return p0;
     }
@@ -654,7 +657,7 @@ type TraceResult = (Vec<Vec<[f64; 2]>>, Vec<SingularPoint>);
 /// Core adaptive quadtree + Marching Squares tracer parameterized by `(F, ∂F/∂x, ∂F/∂y)`,
 /// with optional exact-Hessian singular-point branch resolution.
 fn trace_generic(
-    eval_fg: &dyn Fn(f64, f64) -> (f64, f64, f64),
+    eval_fg: &(dyn Fn(f64, f64) -> (f64, f64, f64) + Sync),
     eval_jet: Option<&dyn Fn(f64, f64) -> Jet2>,
     cfg: &TraceConfig,
 ) -> Result<TraceResult, CurvesError> {
@@ -665,115 +668,143 @@ fn trace_generic(
     let min_dim = (cfg.x_max - cfg.x_min).min(cfg.y_max - cfg.y_min);
     let min_cell = min_dim / ((1usize << cfg.max_depth) as f64);
 
-    let mut stack: Vec<(f64, f64, f64, f64, usize)> = Vec::with_capacity(n0 * n0);
+    let mut roots: Vec<(f64, f64, f64, f64, usize)> = Vec::with_capacity(n0 * n0);
     for ix in 0..n0 {
         let x0 = cfg.x_min + (ix as f64) * dx0;
         let x1 = if ix + 1 == n0 { cfg.x_max } else { x0 + dx0 };
         for iy in 0..n0 {
             let y0 = cfg.y_min + (iy as f64) * dy0;
             let y1 = if iy + 1 == n0 { cfg.y_max } else { y0 + dy0 };
-            stack.push((x0, x1, y0, y1, cfg.initial_depth));
+            roots.push((x0, x1, y0, y1, cfg.initial_depth));
         }
     }
 
+    let max_segments = (cfg.max_points / 2).max(1);
+    let max_nodes_per_root = (200_000usize / roots.len().max(1)).max(512);
+    let has_jet = eval_jet.is_some();
+
+    let trace_cell = |root: (f64, f64, f64, f64, usize)| {
+        let mut stack = vec![root];
+        let mut cell_segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+        let mut cell_sings: Vec<[f64; 2]> = Vec::new();
+        let mut visited = 0usize;
+
+        while let Some((x0, x1, y0, y1, depth)) = stack.pop() {
+            visited += 1;
+            if visited > max_nodes_per_root || cell_segs.len() >= max_segments {
+                break;
+            }
+            let v00 = eval_fg(x0, y0).0;
+            let v10 = eval_fg(x1, y0).0;
+            let v11 = eval_fg(x1, y1).0;
+            let v01 = eval_fg(x0, y1).0;
+            if !v00.is_finite() || !v10.is_finite() || !v11.is_finite() || !v01.is_finite() {
+                continue;
+            }
+            let (fc, gx, gy) = eval_fg(0.5 * (x0 + x1), 0.5 * (y0 + y1));
+            let diag = (x1 - x0).hypot(y1 - y0);
+            let grad_mag = gx.hypot(gy);
+
+            let b0 = u8::from(v00 >= 0.0);
+            let b1 = u8::from(v10 >= 0.0);
+            let b2 = u8::from(v11 >= 0.0);
+            let b3 = u8::from(v01 >= 0.0);
+            let case = b0 | (b1 << 1) | (b2 << 2) | (b3 << 3);
+
+            let has_crossing = case != 0 && case != 15;
+            let center_crossing = fc.is_finite() && ((fc >= 0.0) != (v00 >= 0.0));
+            let near_curve =
+                fc.is_finite() && grad_mag.is_finite() && fc.abs() <= 0.8 * grad_mag * diag;
+            let near_singular =
+                fc.is_finite() && fc.abs() <= diag * diag * 2.0 && grad_mag < 0.5 * diag;
+
+            if depth < cfg.max_depth
+                && (has_crossing || center_crossing || near_curve || near_singular)
+            {
+                let xm = 0.5 * (x0 + x1);
+                let ym = 0.5 * (y0 + y1);
+                let nd = depth + 1;
+                stack.push((x0, xm, y0, ym, nd));
+                stack.push((xm, x1, y0, ym, nd));
+                stack.push((x0, xm, ym, y1, nd));
+                stack.push((xm, x1, ym, y1, nd));
+                continue;
+            }
+
+            if has_jet
+                && fc.is_finite()
+                && fc.abs() <= diag * (grad_mag + 2.0 * diag)
+                && grad_mag < 2.5 * diag
+            {
+                cell_sings.push([0.5 * (x0 + x1), 0.5 * (y0 + y1)]);
+            }
+
+            if !has_crossing {
+                continue;
+            }
+
+            let e_bot = refine_edge_root([x0, y0], v00, [x1, y0], v10, eval_fg, cfg.tol);
+            let e_right = refine_edge_root([x1, y0], v10, [x1, y1], v11, eval_fg, cfg.tol);
+            let e_top = refine_edge_root([x0, y1], v01, [x1, y1], v11, eval_fg, cfg.tol);
+            let e_left = refine_edge_root([x0, y0], v00, [x0, y1], v01, eval_fg, cfg.tol);
+
+            let push_seg = |segs: &mut Vec<([f64; 2], [f64; 2])>, pa: [f64; 2], pb: [f64; 2]| {
+                if (pa[0] - pb[0]).hypot(pa[1] - pb[1]) > 1e-12 {
+                    segs.push((pa, pb));
+                }
+            };
+
+            match case {
+                1 | 14 => push_seg(&mut cell_segs, e_left, e_bot),
+                2 | 13 => push_seg(&mut cell_segs, e_bot, e_right),
+                3 | 12 => push_seg(&mut cell_segs, e_left, e_right),
+                4 | 11 => push_seg(&mut cell_segs, e_right, e_top),
+                6 | 9 => push_seg(&mut cell_segs, e_bot, e_top),
+                7 | 8 => push_seg(&mut cell_segs, e_left, e_top),
+                5 => {
+                    if fc >= 0.0 {
+                        push_seg(&mut cell_segs, e_left, e_top);
+                        push_seg(&mut cell_segs, e_bot, e_right);
+                    } else {
+                        push_seg(&mut cell_segs, e_left, e_bot);
+                        push_seg(&mut cell_segs, e_right, e_top);
+                    }
+                }
+                10 => {
+                    if fc >= 0.0 {
+                        push_seg(&mut cell_segs, e_left, e_bot);
+                        push_seg(&mut cell_segs, e_right, e_top);
+                    } else {
+                        push_seg(&mut cell_segs, e_left, e_top);
+                        push_seg(&mut cell_segs, e_bot, e_right);
+                    }
+                }
+                _ => {}
+            }
+        }
+        (cell_segs, cell_sings)
+    };
+
+    #[cfg(feature = "parallel")]
+    let batches: Vec<_> = {
+        use rayon::prelude::*;
+        roots.into_par_iter().map(trace_cell).collect()
+    };
+    #[cfg(not(feature = "parallel"))]
+    let batches: Vec<_> = roots.into_iter().map(trace_cell).collect();
+
     let mut segments: Vec<([f64; 2], [f64; 2])> = Vec::new();
     let mut sing_candidates: Vec<[f64; 2]> = Vec::new();
-    let max_segments = (cfg.max_points / 2).max(1);
-    let mut visited_nodes = 0usize;
-    let max_nodes = 200_000usize;
-
-    while let Some((x0, x1, y0, y1, depth)) = stack.pop() {
-        visited_nodes += 1;
-        if visited_nodes > max_nodes || segments.len() >= max_segments {
+    for (mut cs, mut cands) in batches {
+        if segments.len() >= max_segments {
             break;
         }
-        let v00 = eval_fg(x0, y0).0;
-        let v10 = eval_fg(x1, y0).0;
-        let v11 = eval_fg(x1, y1).0;
-        let v01 = eval_fg(x0, y1).0;
-        if !v00.is_finite() || !v10.is_finite() || !v11.is_finite() || !v01.is_finite() {
-            continue;
+        let rem = max_segments - segments.len();
+        if cs.len() > rem {
+            cs.truncate(rem);
         }
-        let (fc, gx, gy) = eval_fg(0.5 * (x0 + x1), 0.5 * (y0 + y1));
-        let diag = (x1 - x0).hypot(y1 - y0);
-        let grad_mag = gx.hypot(gy);
-
-        let b0 = u8::from(v00 >= 0.0);
-        let b1 = u8::from(v10 >= 0.0);
-        let b2 = u8::from(v11 >= 0.0);
-        let b3 = u8::from(v01 >= 0.0);
-        let case = b0 | (b1 << 1) | (b2 << 2) | (b3 << 3);
-
-        let has_crossing = case != 0 && case != 15;
-        let center_crossing = fc.is_finite() && ((fc >= 0.0) != (v00 >= 0.0));
-        let near_curve =
-            fc.is_finite() && grad_mag.is_finite() && fc.abs() <= 0.8 * grad_mag * diag;
-        let near_singular =
-            fc.is_finite() && fc.abs() <= diag * diag * 2.0 && grad_mag < 0.5 * diag;
-
-        if depth < cfg.max_depth && (has_crossing || center_crossing || near_curve || near_singular)
-        {
-            let xm = 0.5 * (x0 + x1);
-            let ym = 0.5 * (y0 + y1);
-            let nd = depth + 1;
-            stack.push((x0, xm, y0, ym, nd));
-            stack.push((xm, x1, y0, ym, nd));
-            stack.push((x0, xm, ym, y1, nd));
-            stack.push((xm, x1, ym, y1, nd));
-            continue;
-        }
-
-        if eval_jet.is_some()
-            && fc.is_finite()
-            && fc.abs() <= diag * (grad_mag + 2.0 * diag)
-            && grad_mag < 2.5 * diag
-        {
-            sing_candidates.push([0.5 * (x0 + x1), 0.5 * (y0 + y1)]);
-        }
-
-        if !has_crossing {
-            continue;
-        }
-
-        let e_bot = refine_edge_root([x0, y0], v00, [x1, y0], v10, eval_fg, cfg.tol);
-        let e_right = refine_edge_root([x1, y0], v10, [x1, y1], v11, eval_fg, cfg.tol);
-        let e_top = refine_edge_root([x0, y1], v01, [x1, y1], v11, eval_fg, cfg.tol);
-        let e_left = refine_edge_root([x0, y0], v00, [x0, y1], v01, eval_fg, cfg.tol);
-
-        let push_seg = |segs: &mut Vec<([f64; 2], [f64; 2])>, pa: [f64; 2], pb: [f64; 2]| {
-            if (pa[0] - pb[0]).hypot(pa[1] - pb[1]) > 1e-12 {
-                segs.push((pa, pb));
-            }
-        };
-
-        match case {
-            1 | 14 => push_seg(&mut segments, e_left, e_bot),
-            2 | 13 => push_seg(&mut segments, e_bot, e_right),
-            3 | 12 => push_seg(&mut segments, e_left, e_right),
-            4 | 11 => push_seg(&mut segments, e_right, e_top),
-            6 | 9 => push_seg(&mut segments, e_bot, e_top),
-            7 | 8 => push_seg(&mut segments, e_left, e_top),
-            5 => {
-                // Asymptotic decider using center sign
-                if fc >= 0.0 {
-                    push_seg(&mut segments, e_left, e_top);
-                    push_seg(&mut segments, e_bot, e_right);
-                } else {
-                    push_seg(&mut segments, e_left, e_bot);
-                    push_seg(&mut segments, e_right, e_top);
-                }
-            }
-            10 => {
-                if fc >= 0.0 {
-                    push_seg(&mut segments, e_left, e_bot);
-                    push_seg(&mut segments, e_right, e_top);
-                } else {
-                    push_seg(&mut segments, e_left, e_top);
-                    push_seg(&mut segments, e_bot, e_right);
-                }
-            }
-            _ => {}
-        }
+        segments.append(&mut cs);
+        sing_candidates.append(&mut cands);
     }
 
     let Some(jet_fn) = eval_jet else {
