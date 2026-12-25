@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Pure-Rust `p4-export` crate & publication exports** (`p4-export`, `p4-wasm`, `web/`): immutable `#![forbid(unsafe_code)]` scene-graph exporter emitting vector **SVG**, vector **PDF 1.4**, **TikZ/PGFPlots**, and HiDPI **PNG** (with Liang–Barsky viewport clipping and pure-Rust RFC 1951 fixed-Huffman RLE PNG encoding), wired into `p4-wasm` and the web toolbar.
+- **Expanded `p4` CLI (`render` & batch `study`)** (`p4-tools`, `justfile`, `docs/standalone-tools.md`): added `p4 render <file.json|.inp> -o <out.svg|pdf|tex|png>` (with layout, legend, flow-arrow, direction-field, and auto-portrait flags) and `p4 study --batch <dir|manifest.json>` (alias `p4 batch`) for scripted regression pipelines.
+- **KaTeX math rendering** (`web/`): renders vector field previews, separating curves, Hamiltonian `H(x, y)`, Bendixson–Dulac divergence, Poincaré–Hopf index sums, and study logs with KaTeX in both light and dark themes (with a Formatted/Raw log toggle and automatic PWA precaching of bundled KaTeX fonts).
+- **Shareable URL-hash project state (`#p4=...`)** (`web/`, `docs/user-guide.md`): encodes compact default-stripped projects using `deflate-raw` compression (`#p4=z1.` with `#p4=j1.` fallback) via a **Share** button, and hydrates shared URLs on load and `hashchange` without any backend server.
+- **Expanded built-in example library** (`p4-engine`): added 6 canonical systems — Takens–Bogdanov (Nilpotent Blow-up), Kukles Cubic Weak Focus, Liénard System on Poincaré–Lyapunov `(1, 2)`, Hamiltonian with GCF Factor, Dicritical Star Singularity, and Piecewise Filippov Sliding-Mode.
+- **Singularity hover-linking & keyboard shortcuts** (`web/`, `docs/user-guide.md`): bidirectional hover highlighting between rows in the Singularities table and markers on the main canvas and Zoom Views, plus keyboard shortcuts (`1`–`6` tool modes, `R` reset view, `Cmd/Ctrl+Z` overlay undo, `A` Auto Portrait, `F` direction field, `?` Help, `Esc` reset/close).
+- **Playwright end-to-end browser test suite** (`web/`, `.github/workflows/ci.yml`, `justfile`, `docs/development.md`): added 7 Chromium E2E tests covering real WASM loading, study execution, examples & KaTeX, interactive tools/shortcuts/hover/zoom, theme persistence, `#p4=` sharing, SVG/PDF/TikZ/PNG downloads, and offline PWA service worker caching, integrated into CI.
+
+### Changed
+- **Component decomposition of `web/src/App.svelte`** (`web/`): refactored the monolithic `App.svelte` into 8 focused Svelte 5 components (`TopBar`, `EquationEditor`, `PiecewiseEditor`, `StudySettingsPanel`, `PlotToolsPanel`, `ViewPalettePanel`, `PlotToolbar`, `OutputPanel`) with shared layout utilities in `web/src/app.css`.
+- **Unified WASM export pipeline** (`web/`): switched browser SVG and PNG downloads to the shared `p4-export` WASM crate alongside new PDF and TikZ exports for identical publication output across browser, desktop, and CLI.
+
 ## [9.1.0] - 2026-12-25
 
 Minor feature release adding interactive bifurcation exploration, Auto Portrait, flow visualization, Filippov piecewise styling, qualitative diagnostics, and a formalized mathematical reference.
