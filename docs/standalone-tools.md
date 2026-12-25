@@ -22,7 +22,7 @@ Both compute Poincaré–Lyapunov focal values for $\dot{z} = iz + F(z,\bar{z})$
 | `checktbl.cpp` | Resolves `sum<k>.tab` path, checks existence, calls `create_sum(k)` if missing |
 | `createtbl.cpp` | Recursively builds `sum<k>.tab` via prefixes of `sum<k-i>.tab` + `system("mv ...")` / `chmod` |
 
-- **`Imgz` & `Regz` equivalence:** Both compute the exact same operator $\operatorname{Im}(G(\partial_z(fg)))$ (`Imgz` via $(h-\bar{h})/2i$, `Regz` via $\operatorname{Re}(-ih)$).
+- **`Imgz` & `Regz` equivalence:** Both compute the exact same operator $\mathrm{Im}(G(\partial_z(fg)))$ (`Imgz` via $(h-\bar{h})/2i$, `Regz` via $\mathrm{Re}(-ih)$).
 - **Exponential `sum<2k>.tab` cost:** Each file stores all $2^{2k-1}$ ordered integer compositions of $2k$ (e.g., `sum20.tab` has **524,288 lines**). Instead of memoizing $M_1, \dots, M_{2k-1}$ in $O(k^2)$ polynomial ops, P4 recomputes shared prefixes from scratch for every line, only skipping compositions where a homogeneous degree $F_{a_i+1} \equiv 0$.
 
 ### CLI Modes & Arguments
@@ -70,8 +70,8 @@ Maple calls: `<exeprefix><bindir><lyapunov|lyapunov_mpf> "<in>" "<out>" MAPLE <p
 ### What It Actually Does
 **Common misconception:** `separatrice` does **not** compute Taylor/Puiseux series and does **not** integrate ODEs. Maple (`src-mpl/type.mpl:manifold` / `center_manifold`) computes the polynomial $y = S(x) = \sum_{k=2}^n c_k x^k$; `separatrice` is strictly a **numerical tangency & orientation validator**:
 
-1. **`find_step(separatrice, 1.5 * epsilon)` (`:324-386`):** Doubles/halves and bisects to find $t^*$ with $\operatorname{sign}(t^*) = \text{direction}$ inside the $\pm 1\%$ annulus around $R = 1.5\varepsilon$: $(0.99R)^2 < (t^*)^2 + S(t^*)^2 < (1.01R)^2$.
-2. **`find_slopes` (`:392-429`):** Samples $t_i = (i+1) t^* / 100$ (`NUMBER = 100`), computes $\theta_{\text{vec},i} = \operatorname{atan2}(Q, P)$ and oriented $\theta_{\text{sep},i} = \operatorname{atan2}(S'(t_i), 1) + c$ ($c = \pi$ if `(stable && dir == 1) || (!stable && dir == -1)` else `0`), and takes shortest circular angle difference $\Delta\theta_i \in [0, \pi]$.
+1. **`find_step(separatrice, 1.5 * epsilon)` (`:324-386`):** Doubles/halves and bisects to find $t^*$ with $\mathrm{sign}(t^*) = \text{direction}$ inside the $\pm 1\%$ annulus around $R = 1.5\varepsilon$: $(0.99R)^2 < (t^*)^2 + S(t^*)^2 < (1.01R)^2$.
+2. **`find_slopes` (`:392-429`):** Samples $t_i = (i+1) t^* / 100$ (`NUMBER = 100`), computes $\theta_{\text{vec},i} = \mathrm{atan2}(Q, P)$ and oriented $\theta_{\text{sep},i} = \mathrm{atan2}(S'(t_i), 1) + c$ ($c = \pi$ if `(stable && dir == 1) || (!stable && dir == -1)` else `0`), and takes shortest circular angle difference $\Delta\theta_i \in [0, \pi]$.
 3. **`relative_error_test` (`:208-231`):** Despite the name, checks an **absolute** bound: $\Delta\theta_i \le \text{MAX\_ERROR} = 10^{-6}\text{ rad}$ for all 100 points.
 
 ### CLI & Exit Codes

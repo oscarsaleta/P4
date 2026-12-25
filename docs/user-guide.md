@@ -39,7 +39,7 @@ Use the **Singularities** (including each point's Poincaré index), **Finite Log
 
 - **Poincaré–Hopf index sum** on $S^2$ (`Σ ind(p) = 2` for isolated singularities).
 - **Exact Hamiltonian** $H(x, y)$ when $\partial_x P + \partial_y Q \equiv 0$.
-- **Bendixson–Dulac divergence check** certifying non-existence of limit cycles when $\operatorname{div}(P, Q)$ has constant nonzero sign on $\mathbb{R}^2$.
+- **Bendixson–Dulac divergence check** certifying non-existence of limit cycles when $\mathrm{div}(P, Q)$ has constant nonzero sign on $\mathbb{R}^2$.
 - **Candidate homoclinic/heteroclinic connections** detected between saddle separatrices.
 
 ## 4. Interactive Plot Tools

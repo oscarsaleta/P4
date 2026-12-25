@@ -62,9 +62,9 @@ cd src-mpl && make -f MakeTexMaple clean && make -f MakeTexMaple all
 
 - **REDUCE port heritage:** P4 was originally written in **REDUCE** (see `reduce_*` function prefixes, `openfile`/`closefile` emulating `out`/`shut`, `Original file: "find_real_roots.red"`, and untranslated `integrate(f[1], y)` in `weakfocus.mpl:18`).
 - **"Numeric" bivariate solver is still symbolic:** `find_real_roots_numeric` (`realroot.mpl`) still calls `map(allvalues, [solve({P, Q}, {x, y})])` and merely wraps the output in `evalf(...)` — it does **not** use homotopy continuation or numerical subdivision, so moderate-degree ($\ge 4$) systems can blow up in Gröbner basis computation.
-- **Univariate numeric solver:** `real_roots_numeric` calls `fsolve(f, x, complex, fulldigits)`, keeps $|\operatorname{Im}(z)| \le 10^{-\text{prec}}$, deduplicates via `reduce_eeq`, and sorts ascending.
+- **Univariate numeric solver:** `real_roots_numeric` calls `fsolve(f, x, complex, fulldigits)`, keeps $|\mathrm{Im}(z)| \le 10^{-\text{prec}}$, deduplicates via `reduce_eeq`, and sorts ascending.
 - **`radsimp` workaround:** `custom.hpp:242-244` defines `MAPLE_SIMPLIFY_EXPRESSIONS` as `try radsimp(simplify(expr), ratdenom) catch: simplify(expr) end try` to avoid a Maple divide-by-zero bug in `radsimp`.
-- **Brittle `plots[implicitplot]` AST scraping:** Both `p4gcf.mpl` and `separatingcurves.mpl` factor the polynomial with `factors(...)`, call `plots[implicitplot]` on `grid=[m, m]` where $m = \operatorname{round}(\sqrt{\text{user\_numpoints}}) + 1$, convert Maple `Array` objects via `CURVES_ARRAY_TO_LISTLIST`, and emit space-separated `x y` polylines separated by `,`.
+- **Brittle `plots[implicitplot]` AST scraping:** Both `p4gcf.mpl` and `separatingcurves.mpl` factor the polynomial with `factors(...)`, call `plots[implicitplot]` on `grid=[m, m]` where $m = \mathrm{round}(\sqrt{\text{user\_numpoints}}) + 1$, convert Maple `Array` objects via `CURVES_ARRAY_TO_LISTLIST`, and emit space-separated `x y` polylines separated by `,`.
 - **Broken `quit(1)` backtick syntax:** `P4InputVF.cpp` wraps generated scripts with ``if normalexit=0 then `quit`(0); else `quit(1)` end if:``. Backticks around `quit(1)` form a **Maple symbol name**, not a call, so nonzero exit status is never returned.
 - **Global mutable state everywhere:** No Maple `module` encapsulation; `rounded`, `Digits`, `user_precision`, `ManXPos/Neg`, `ManYPos/Neg`, `currentopenfile`, `user_f`, `user_p`, `user_q` are all mutated globally.
 - **Lyapunov MPFR bit-conversion bug:** `weakfocus.mpl` passes `user_precision0 * 2 + 2` as precision bits, claiming decimal-to-binary conversion ($\log_2 10 \approx 3.32$, not `2`).
@@ -81,7 +81,7 @@ P4 does **not** need a general-purpose CAS — replacing `p4.m` and `p4gcf.m` re
 
 1. Exact rationals $\mathbb{Q}$, IEEE `f64`, and MPFR floats (for zero-testing without catastrophic cancellation; note `.tab` outputs are all floats `%g`).
 2. Univariate/bivariate/trivariate polynomials + bivariate GCD over $\mathbb{Q}[x,y]$ + square-free factorization.
-3. Univariate real root isolation (Sturm / Vincent–Collins–Akritas + Aberth–Ehrlich/Newton) and bivariate real root solving (resultant $\operatorname{Res}_y(P,Q)$ / RUR / interval Newton).
+3. Univariate real root isolation (Sturm / Vincent–Collins–Akritas + Aberth–Ehrlich/Newton) and bivariate real root solving (resultant $\mathrm{Res}_y(P,Q)$ / RUR / interval Newton).
 4. $2 \times 2$ eigen-decomposition, affine normal forms, formal power series jets, and polynomial integration (Hamiltonian check).
 5. Direct generic port of the complexified integrating factor Lyapunov recurrence (eliminating `lyapunovsym` + disk sumtables).
 6. 2D lower-left convex hull (Newton polygon) + quasihomogeneous blow-up pullback & tree traversal.
