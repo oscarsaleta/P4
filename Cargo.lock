@@ -389,6 +389,8 @@ version = "9.1.0"
 dependencies = [
  "p4-analysis",
  "p4-engine",
+ "p4-export",
+ "serde",
  "serde_json",
 ]
 
