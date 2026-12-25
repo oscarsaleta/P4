@@ -114,7 +114,16 @@
   let errorMsg = $state<string | null>(null);
   let sidebarTab = $state<'equations' | 'piecewise' | 'study' | 'tools' | 'view'>('equations');
   let outputTab = $state<'singularities' | 'fin' | 'inf'>('singularities');
+  let expandedPanel = $state<'none' | 'output' | 'plot'>('none');
   let toolMode = $state<ToolMode>('pan');
+
+  function toggleOutputExpanded(): void {
+    expandedPanel = expandedPanel === 'output' ? 'none' : 'output';
+  }
+
+  function togglePlotExpanded(): void {
+    expandedPanel = expandedPanel === 'plot' ? 'none' : 'plot';
+  }
 
   // Plot tool inputs
   let orbitX = $state(1.0);
@@ -1166,6 +1175,7 @@
           helpOpen = false;
           aboutOpen = false;
           updateDialogOpen = false;
+          expandedPanel = 'none';
           toolMode = 'pan';
           lcDraftPoint = null;
           lcPendingR2 = null;
@@ -1344,35 +1354,45 @@
       </footer>
     </aside>
 
-    <section class="content">
-      <PlotToolbar
-        {toolMode}
-        bind:showDirectionField
-        bind:showFlowArrows
-        bind:svgLegend
-        bind:pngScale
-        hasStudy={!!studyResult}
-        {busy}
-        {integrationError}
-        onselecttool={(mode) => {
-          toolMode = mode;
-          lcDraftPoint = null;
-          lcPendingR2 = null;
-        }}
-        ontogglefield={refreshDirectionField}
-        onautoportrait={runAutoPortrait}
-        onaddzoom={addZoomWindow}
-        onexportsvg={downloadSvg}
-        onexportpdf={downloadPdf}
-        onexporttikz={downloadTikz}
-        onexportpng={downloadPng}
-      />
+    <section
+      class={{
+        content: true,
+        'output-expanded': expandedPanel === 'output',
+        'plot-expanded': expandedPanel === 'plot',
+      }}
+    >
+      <div class="plot-chrome">
+        <PlotToolbar
+          {toolMode}
+          bind:showDirectionField
+          bind:showFlowArrows
+          bind:svgLegend
+          bind:pngScale
+          hasStudy={!!studyResult}
+          {busy}
+          {integrationError}
+          onselecttool={(mode) => {
+            toolMode = mode;
+            lcDraftPoint = null;
+            lcPendingR2 = null;
+          }}
+          ontogglefield={refreshDirectionField}
+          onautoportrait={runAutoPortrait}
+          onaddzoom={addZoomWindow}
+          onexportsvg={downloadSvg}
+          onexportpdf={downloadPdf}
+          onexporttikz={downloadTikz}
+          onexportpng={downloadPng}
+        />
+      </div>
 
       <div class="plot-area">
         <PlotCanvas
           bind:this={mainPlot}
           {scene}
           cursorLabel={toolMode === 'pan' ? 'grab' : 'crosshair'}
+          expanded={expandedPanel === 'plot'}
+          ontoggleexpand={togglePlotExpanded}
           onclickpoint={onCanvasClick}
           onhoversingularity={(idx) => (hoveredSingularityIndex = idx)}
         />
@@ -1398,18 +1418,24 @@
         </div>
       {/if}
 
-      <Legend
-        palette={project.colors}
-        isPiecewise={project.vector_fields.length > 1 && project.separating_curves.length > 0}
-      />
+      <div class="plot-chrome">
+        <Legend
+          palette={project.colors}
+          isPiecewise={project.vector_fields.length > 1 && project.separating_curves.length > 0}
+        />
+      </div>
 
-      <OutputPanel
-        {studyResult}
-        {connections}
-        bind:outputTab
-        highlightedSingularityIndex={hoveredSingularityIndex}
-        onhoversingularity={(idx) => (hoveredSingularityIndex = idx)}
-      />
+      <div class="output-wrap">
+        <OutputPanel
+          {studyResult}
+          {connections}
+          bind:outputTab
+          expanded={expandedPanel === 'output'}
+          ontoggleexpand={toggleOutputExpanded}
+          highlightedSingularityIndex={hoveredSingularityIndex}
+          onhoversingularity={(idx) => (hoveredSingularityIndex = idx)}
+        />
+      </div>
     </section>
   </main>
 </div>
@@ -1516,6 +1542,27 @@
     min-block-size: 0;
     min-inline-size: 0;
     overflow: auto;
+  }
+
+  .content.output-expanded :is(.plot-chrome, .plot-area, .zoom-grid) {
+    display: none;
+  }
+
+  .content.output-expanded .output-wrap {
+    flex: 1;
+    min-block-size: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .content.plot-expanded .output-wrap {
+    display: none;
+  }
+
+  @media (max-width: 860px) {
+    .content.output-expanded .output-wrap {
+      min-block-size: 70dvb;
+    }
   }
 
   .plot-area {

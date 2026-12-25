@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ExpandIcon from './ExpandIcon.svelte';
   import {
     defaultCamera,
     findHoveredSingularity,
@@ -16,6 +17,8 @@
     cursorLabel?: string;
     height?: string;
     label?: string;
+    expanded?: boolean;
+    ontoggleexpand?: () => void;
   }
 
   let {
@@ -25,6 +28,8 @@
     cursorLabel = 'crosshair',
     height = '100%',
     label = 'Phase portrait canvas',
+    expanded = false,
+    ontoggleexpand,
   }: Props = $props();
 
   let lastHoveredSing: number | null = null;
@@ -206,7 +211,21 @@
     {:else}
       <span></span>
     {/if}
-    <button type="button" class="small" onclick={resetView} title="Reset zoom and pan">Reset view</button>
+    <div class="hud-actions">
+      <button type="button" class="small" onclick={resetView} title="Reset zoom and pan">Reset view</button>
+      {#if ontoggleexpand}
+        <button
+          type="button"
+          class="small icon-btn"
+          aria-pressed={expanded}
+          aria-label={expanded ? 'Restore plot size' : 'Expand plot area'}
+          title={expanded ? 'Restore plot size (Esc)' : 'Expand plot area'}
+          onclick={() => ontoggleexpand?.()}
+        >
+          <ExpandIcon {expanded} />
+        </button>
+      {/if}
+    </div>
   </div>
 </div>
 
@@ -233,6 +252,19 @@
 
   .hud > * {
     pointer-events: auto;
+  }
+
+  .hud-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-inline: 0.4rem;
   }
 
   .coords {

@@ -493,3 +493,40 @@ test('typesets transformed chart expressions in KaTeX and sustains 60Hz Canvas 2
   // Headless Chromium software rasterization may jitter slightly; enforce smooth < 33ms budget (target < 16.67ms on GPU)
   expect(meanMs).toBeLessThan(33.3);
 });
+
+test('expands output panel and plot area via toggles and double-click', async ({ page }) => {
+  await page.goto('/');
+  await waitForStudyComplete(page);
+
+  const canvas = page.locator('canvas[aria-label="Phase portrait canvas"]');
+  const outputPanel = page.locator('.output-panel');
+
+  const initialCanvasBox = await canvas.boundingBox();
+  expect(initialCanvasBox).not.toBeNull();
+
+  await page.getByRole('button', { name: 'Expand output panel' }).click();
+  await expect(canvas).toBeHidden();
+  const expandedOutputBox = await outputPanel.boundingBox();
+  expect(expandedOutputBox).not.toBeNull();
+  expect(expandedOutputBox!.height).toBeGreaterThan(400);
+
+  await page.getByRole('button', { name: 'Restore output panel size' }).click();
+  await expect(canvas).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Finite Log', exact: true }).dblclick();
+  await expect(canvas).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Raw' })).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(canvas).toBeVisible();
+  await expect(outputPanel).toBeVisible();
+
+  await page.getByRole('button', { name: 'Expand plot area' }).click();
+  await expect(outputPanel).toBeHidden();
+  await expect
+    .poll(async () => (await canvas.boundingBox())?.height ?? 0)
+    .toBeGreaterThan(initialCanvasBox!.height);
+
+  await page.getByRole('button', { name: 'Restore plot size' }).click();
+  await expect(outputPanel).toBeVisible();
+});

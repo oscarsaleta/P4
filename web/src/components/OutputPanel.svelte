@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ExpandIcon from './ExpandIcon.svelte';
   import MathFormula from './MathFormula.svelte';
   import { exprToLatex, parseStudyLogLines } from '../lib/mathLatex';
   import type { SaddleConnectionDto, StudyResult } from '../lib/types';
@@ -7,6 +8,8 @@
     studyResult: StudyResult | null;
     connections: SaddleConnectionDto[];
     outputTab: 'singularities' | 'fin' | 'inf';
+    expanded?: boolean;
+    ontoggleexpand?: () => void;
     highlightedSingularityIndex?: number | null;
     onhoversingularity?: (index: number | null) => void;
   }
@@ -15,6 +18,8 @@
     studyResult,
     connections,
     outputTab = $bindable(),
+    expanded = false,
+    ontoggleexpand,
     highlightedSingularityIndex = null,
     onhoversingularity,
   }: Props = $props();
@@ -24,23 +29,60 @@
   const infLogLines = $derived(parseStudyLogLines(studyResult?.inf_log ?? ''));
 </script>
 
-<section class="output-panel">
+<section class={{ 'output-panel': true, expanded }}>
   <div class="tabs" role="tablist" aria-label="Study output tabs">
-    <button type="button" role="tab" aria-selected={outputTab === 'singularities'} class={{ active: outputTab === 'singularities' }} onclick={() => (outputTab = 'singularities')}>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={outputTab === 'singularities'}
+      class={{ active: outputTab === 'singularities' }}
+      onclick={() => (outputTab = 'singularities')}
+      ondblclick={() => ontoggleexpand?.()}
+    >
       Singularities ({studyResult?.singularities.length ?? 0})
     </button>
-    <button type="button" role="tab" aria-selected={outputTab === 'fin'} class={{ active: outputTab === 'fin' }} onclick={() => (outputTab = 'fin')}>Finite Log</button>
-    <button type="button" role="tab" aria-selected={outputTab === 'inf'} class={{ active: outputTab === 'inf' }} onclick={() => (outputTab = 'inf')}>Infinite Log</button>
-    {#if outputTab === 'fin' || outputTab === 'inf'}
-      <button
-        type="button"
-        class="log-toggle small"
-        onclick={() => (rawLogs = !rawLogs)}
-        title="Toggle between KaTeX-formatted and raw plain-text logs"
-      >
-        {rawLogs ? 'Formatted' : 'Raw'}
-      </button>
-    {/if}
+    <button
+      type="button"
+      role="tab"
+      aria-selected={outputTab === 'fin'}
+      class={{ active: outputTab === 'fin' }}
+      onclick={() => (outputTab = 'fin')}
+      ondblclick={() => ontoggleexpand?.()}
+    >Finite Log</button>
+    <button
+      type="button"
+      role="tab"
+      aria-selected={outputTab === 'inf'}
+      class={{ active: outputTab === 'inf' }}
+      onclick={() => (outputTab = 'inf')}
+      ondblclick={() => ontoggleexpand?.()}
+    >Infinite Log</button>
+    <div class="tab-actions">
+      {#if outputTab === 'fin' || outputTab === 'inf'}
+        <button
+          type="button"
+          class="log-toggle small"
+          onclick={() => (rawLogs = !rawLogs)}
+          title="Toggle between KaTeX-formatted and raw plain-text logs"
+        >
+          {rawLogs ? 'Formatted' : 'Raw'}
+        </button>
+      {/if}
+      {#if ontoggleexpand}
+        <button
+          type="button"
+          class="small icon-btn expand-toggle"
+          aria-pressed={expanded}
+          aria-label={expanded ? 'Restore output panel size' : 'Expand output panel'}
+          title={expanded
+            ? 'Restore output panel size (double-click a tab or press Esc)'
+            : 'Expand output panel (double-click a tab)'}
+          onclick={() => ontoggleexpand?.()}
+        >
+          <ExpandIcon {expanded} />
+        </button>
+      {/if}
+    </div>
   </div>
 
   {#if studyResult?.poincare_hopf || studyResult?.hamiltonian || studyResult?.bendixson_dulac || connections.length > 0}
@@ -182,12 +224,19 @@
   .output-panel {
     display: flex;
     flex-direction: column;
-    max-block-size: 210px;
-    min-block-size: 140px;
+    block-size: 210px;
+    flex: 0 0 auto;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--surface);
     overflow: hidden;
+  }
+
+  .output-panel.expanded {
+    block-size: auto;
+    max-block-size: none;
+    flex: 1 1 auto;
+    min-block-size: 0;
   }
 
   .output-body {
@@ -292,9 +341,18 @@
     word-break: break-word;
   }
 
-  .log-toggle {
+  .tab-actions {
     margin-inline-start: auto;
+    display: flex;
+    gap: 0.3rem;
+    align-items: center;
     margin-block-end: 0.2rem;
-    align-self: center;
+  }
+
+  .icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding-inline: 0.4rem;
   }
 </style>
