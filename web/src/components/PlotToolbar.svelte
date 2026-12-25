@@ -39,13 +39,13 @@
     onexportpng,
   }: Props = $props();
 
-  const toolButtons: { mode: ToolMode; label: string }[] = [
-    { mode: 'pan', label: 'Pan' },
-    { mode: 'orbit_fwd', label: 'Orbit +' },
-    { mode: 'orbit_bwd', label: 'Orbit −' },
-    { mode: 'orbit_both', label: 'Orbit ±' },
-    { mode: 'pick_sep', label: 'Pick Sep.' },
-    { mode: 'pick_lc', label: 'LC Segment' },
+  const toolButtons: { mode: ToolMode; label: string; hotkey: string }[] = [
+    { mode: 'pan', label: 'Pan', hotkey: '1' },
+    { mode: 'orbit_fwd', label: 'Orbit +', hotkey: '2' },
+    { mode: 'orbit_bwd', label: 'Orbit −', hotkey: '3' },
+    { mode: 'orbit_both', label: 'Orbit ±', hotkey: '4' },
+    { mode: 'pick_sep', label: 'Pick Sep.', hotkey: '5' },
+    { mode: 'pick_lc', label: 'LC Segment', hotkey: '6' },
   ];
 </script>
 
@@ -55,6 +55,7 @@
       <button
         type="button"
         class={{ small: true, primary: toolMode === tb.mode }}
+        title={`${tb.label} (${tb.hotkey})`}
         onclick={() => onselecttool(tb.mode)}
       >
         {tb.label}
@@ -63,7 +64,7 @@
   </div>
 
   <div class="btn-row">
-    <label class="inline-check" title="Toggle normalized direction field arrows">
+    <label class="inline-check" title="Toggle normalized direction field arrows (F)">
       <input type="checkbox" bind:checked={showDirectionField} onchange={ontogglefield} />
       Field
     </label>
@@ -71,7 +72,7 @@
       <input type="checkbox" bind:checked={showFlowArrows} />
       Arrows
     </label>
-    <button type="button" class="small primary" disabled={!hasStudy || busy || !!integrationError} onclick={onautoportrait}>Auto Portrait</button>
+    <button type="button" class="small primary" title="Generate Auto Portrait (A)" disabled={!hasStudy || busy || !!integrationError} onclick={onautoportrait}>Auto Portrait</button>
     <button type="button" class="small" onclick={onaddzoom}>+ Zoom View</button>
     <label class="inline-check">
       <input type="checkbox" bind:checked={svgLegend} />

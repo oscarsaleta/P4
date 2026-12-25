@@ -82,10 +82,22 @@
     <section>
       <h3>4. Import &amp; Export</h3>
       <p>
-        Save/load P4 JSON projects or import legacy P4/P5 <code>.inp</code> files. Export vector
-        <strong>SVG</strong> (with optional legend) or high-DPI <strong>PNG</strong> (1×/2×/3×).
-        Legacy EPS, XFig, and JPEG exports were dropped in favor of SVG and PNG.
+        Share projects via compressed <code>#p4=</code> links, save/load P4 JSON projects, or import
+        legacy P4/P5 <code>.inp</code> files. Export vector <strong>SVG</strong>,
+        <strong>PDF</strong>, <strong>TikZ</strong>, or high-DPI <strong>PNG</strong> (1×/2×/3×).
       </p>
+    </section>
+    <section>
+      <h3>5. Keyboard Shortcuts</h3>
+      <ul>
+        <li><kbd>1</kbd>–<kbd>6</kbd> — switch click mode (Pan, Orbit +/−/±, Pick Sep., LC Segment)</li>
+        <li><kbd>R</kbd> — reset view zoom and pan</li>
+        <li><kbd>Cmd/Ctrl</kbd>+<kbd>Z</kbd> — undo last plotted overlay (orbit, curve, isocline, or limit cycle)</li>
+        <li><kbd>A</kbd> — run Auto Portrait</li>
+        <li><kbd>F</kbd> — toggle direction field quiver</li>
+        <li><kbd>?</kbd> — open this help dialog</li>
+        <li><kbd>Esc</kbd> — return to Pan mode / cancel draft limit-cycle point / close dialogs</li>
+      </ul>
     </section>
     <p class="note">Full guide: <code>docs/user-guide.md</code> in the repository.</p>
   </div>

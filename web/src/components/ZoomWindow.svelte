@@ -16,6 +16,8 @@
     studyKey: number;
     overlayKey: number;
     showFlowArrows?: boolean;
+    highlightedSingularityIndex?: number | null;
+    onhoversingularity?: (index: number | null) => void;
     onclose: (id: number) => void;
     onupdateview: (id: number, view: ViewSettings) => void;
   }
@@ -28,6 +30,8 @@
     studyKey,
     overlayKey,
     showFlowArrows = true,
+    highlightedSingularityIndex = null,
+    onhoversingularity,
     onclose,
     onupdateview,
   }: Props = $props();
@@ -73,6 +77,7 @@
     view,
     palette,
     showFlowArrows,
+    highlightedSingularityIndex,
   });
 
   const kinds: { value: ViewKind; label: string }[] = [
@@ -135,7 +140,12 @@
   {#if err}
     <p class="zoom-err">{err}</p>
   {/if}
-  <PlotCanvas {scene} height="260px" label="Secondary zoom viewport #{id}" />
+  <PlotCanvas
+    {scene}
+    height="260px"
+    label="Secondary zoom viewport #{id}"
+    {onhoversingularity}
+  />
 </article>
 
 <style>
