@@ -202,6 +202,32 @@ dialog::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  [popover].p4-popover-menu {
+    opacity: 0;
+    transition: opacity, translate, display, overlay;
+    transition-duration: 0.15s;
+    transition-behavior: allow-discrete;
+  }
+
+  @supports selector(:popover-open) {
+    [popover].p4-popover-menu {
+      translate: 0 -0.25rem;
+    }
+  }
+
+  [popover].p4-popover-menu:popover-open {
+    opacity: 1;
+    translate: 0 0;
+    transition-duration: 0.1s;
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 -0.25rem;
+    }
+  }
+}
+
 /* Shared layout utilities across sidebar and output panels */
 .tabs {
   display: flex;
