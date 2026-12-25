@@ -1,6 +1,6 @@
 # Next Steps Plan (Post-v9.0.0)
 
-> **Status:** Planning backlog — tracks remaining deferred/simplified items from the v9.0.0 pure-Rust rewrite alongside proposed post-v9.0 features, diagnostics, performance work, and UX improvements.
+> **Status:** Planning backlog — tracks remaining deferred/simplified items from the v9.0.0 pure-Rust rewrite alongside proposed post-v9.0 features, diagnostics, performance work, and UX improvements. Track A and Track B shipped in **v9.1.0**; Section 1 and Tracks C–D remain open.
 
 > **Read this when:** choosing, scoping, or implementing the next P4 feature, numerical upgrade, or frontend improvement.
 
@@ -119,9 +119,9 @@ This document captures:
 
 ## Suggested Sequencing
 
-1. **Quick, high-value wins:** Expanded examples library, keyboard shortcuts, Singularities table ↔ canvas hover-linking, URL-hash sharing, and Poincaré–Hopf index sum readout.
-2. **Visual & teaching impact:** Flow arrows / direction field overlay, interactive parameter sliders, Poincaré return map inspector + period $T$, and KaTeX typesetting.
-3. **Core math & numerical depth:** Full Filippov sliding-mode integration & visualization, DOP853 with dense output, `criterion` benchmarks, exact Hamiltonian/Bendixson–Dulac diagnostics, and Krawczyk/branch-following upgrades.
+1. **Quick, high-value wins:** Expanded examples library, keyboard shortcuts, Singularities table ↔ canvas hover-linking, and URL-hash sharing.
+2. **Visual & teaching impact:** KaTeX typesetting.
+3. **Core math & numerical depth:** Full Filippov sliding-mode integration, DOP853 with dense output, `criterion` benchmarks, and Krawczyk/branch-following upgrades.
 4. **Publication & architecture:** `p4-export` crate (`SVG`/`PDF`/`TikZ`/`PNG`) + `p4 render` CLI, `App.svelte` decomposition, and Playwright E2E coverage.
 
 ---

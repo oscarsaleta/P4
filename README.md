@@ -1,6 +1,6 @@
 # P4 — Polynomial Planar Phase Portraits
 
-P4 (**v9.0.0**, LGPLv3+) computes and plots qualitative planar phase portraits of polynomial ODEs and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov $(p, q)$ compactifications.
+P4 (**v9.1.0**, LGPLv3+) computes and plots qualitative planar phase portraits of polynomial ODEs and piecewise polynomial systems on Poincaré and Poincaré–Lyapunov $(p, q)$ compactifications.
 
 Unlike older versions, P4 requires **no Maple, no Qt, and no compiler setup**. Everything runs **100% locally on your own computer** — whether you open it in your browser or install the desktop app.
 
@@ -35,7 +35,7 @@ Prefer a traditional standalone app with its own window and native **Save** dial
 
 ### Windows *(Windows 10 / 11, 64-bit)*
 
-1. Download **`P4_9.0.0_x64-setup.exe`** (recommended) or **`P4_9.0.0_x64_en-US.msi`**.
+1. Download **`P4_9.1.0_x64-setup.exe`** (recommended) or **`P4_9.1.0_x64_en-US.msi`**.
 2. Double-click the downloaded file to run the installer.
 3. If **Windows protected your PC** (SmartScreen) appears:
    - Click **More info**.
@@ -44,7 +44,7 @@ Prefer a traditional standalone app with its own window and native **Save** dial
 
 ### macOS *(Apple Silicon & Intel — Universal App)*
 
-1. Download **`P4_9.0.0_universal.dmg`**. *(This single file works on both Apple Silicon M1–M4 and Intel Macs.)*
+1. Download **`P4_9.1.0_universal.dmg`**. *(This single file works on both Apple Silicon M1–M4 and Intel Macs.)*
 2. Double-click the `.dmg` file and drag **P4** into your **Applications** folder.
 3. Open **P4** from **Applications**. If macOS says it cannot verify P4:
    - Click **Done** (or **Cancel**).
@@ -60,14 +60,14 @@ Prefer a traditional standalone app with its own window and native **Save** dial
 ### Linux *(64-bit)*
 
 - **Portable (any distribution):**
-  1. Download **`P4_9.0.0_amd64.AppImage`**.
-  2. Right-click the file → **Properties → Permissions** and enable **Allow executing file as program** (or run `chmod +x P4_9.0.0_amd64.AppImage`).
+  1. Download **`P4_9.1.0_amd64.AppImage`**.
+  2. Right-click the file → **Properties → Permissions** and enable **Allow executing file as program** (or run `chmod +x P4_9.1.0_amd64.AppImage`).
   3. Double-click it to launch P4.
 - **Ubuntu / Debian:**
-  1. Download **`P4_9.0.0_amd64.deb`**.
+  1. Download **`P4_9.1.0_amd64.deb`**.
   2. Double-click it to install with your Software Center, or run:
      ```sh
-     sudo apt install ./P4_9.0.0_amd64.deb
+     sudo apt install ./P4_9.1.0_amd64.deb
      ```
 
 ---
