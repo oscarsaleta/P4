@@ -36,7 +36,7 @@ This document captures:
   - *Target:* Add an interval Newton / Krawczyk subdivision numeric fallback (and evaluate Rational Univariate Representation for exact mode) so higher-degree systems remain fast and certified without resultant blow-up.
   - *Verification:* Benchmark and root-count checks on degree 4–7 bivariate systems, verifying backward residuals and uniqueness/completeness in bounded domains.
 
-- [ ] **Singular-point branch following in `p4-curves`**
+- [x] **Singular-point branch following in `p4-curves`**
   - *Current state:* [`crates/p4-curves/src/tracer.rs`](../crates/p4-curves/src/tracer.rs) performs square-free decomposition and adaptive quadtree refinement near $\nabla F = 0$, halting Newton projection when $\lVert\nabla F\rVert^2 < 10^{-24}$.
   - *Target:* Resolve and explicitly trace branches through nodal, cuspidal, and tacnodal self-intersections ($\nabla F = 0$) so connected implicit curves do not fragment or misconnect at singularities.
   - *Verification:* Continuity and residual tests on lemniscates, nodal cubics, cusps, and intersecting algebraic curves.

@@ -1,6 +1,6 @@
 use p4_curves::{
-    isocline_poly, trace_implicit_f64, trace_implicit_rbig, trace_poly_bundle_rbig, CurvesError,
-    TraceConfig,
+    find_singular_points_f64, isocline_poly, trace_implicit_f64, trace_implicit_rbig,
+    trace_poly_bundle_rbig, CurvesError, SingularPointKind, TraceConfig,
 };
 use p4_poly::parser::parse_poly2_exact;
 use p4_poly::RBig;
@@ -109,5 +109,108 @@ fn small_rational_circle_and_even_multiplicity_pl_cylinder() {
     assert!(
         !bundle.cylinder.is_empty(),
         "even-multiplicity PL curve must trace on cylinder after square-free decomposition"
+    );
+}
+
+#[test]
+fn singular_branch_following_lemniscate_and_crossing_lines() {
+    let cfg = TraceConfig::with_bounds(-2.0, 2.0, -2.0, 2.0);
+
+    // 1. Crossing lines x^2 - y^2 = 0 -> 2 continuous diagonal lines through (0, 0)
+    let lines_f = parse_poly2_exact("x^2 - y^2").unwrap().to_f64();
+    let sings = find_singular_points_f64(&lines_f, &cfg).unwrap();
+    assert_eq!(sings.len(), 1);
+    assert_eq!(sings[0].kind, SingularPointKind::Node);
+    assert!(sings[0].pos[0].hypot(sings[0].pos[1]) < 1e-6);
+
+    let polys = trace_implicit_f64(&lines_f, &cfg).unwrap();
+    assert_residuals_small(&polys, &lines_f, 1e-6, "crossing_lines");
+    // Expect two continuous diagonal lines connecting opposite quadrants across (0, 0)
+    let has_pos_diag = polys.iter().any(|pl| {
+        pl.iter().any(|&[x, y]| x < -1.0 && y < -1.0)
+            && pl.iter().any(|&[x, y]| x > 1.0 && y > 1.0)
+            && pl.iter().any(|&[x, y]| x.hypot(y) < 1e-3)
+    });
+    let has_neg_diag = polys.iter().any(|pl| {
+        pl.iter().any(|&[x, y]| x < -1.0 && y > 1.0)
+            && pl.iter().any(|&[x, y]| x > 1.0 && y < -1.0)
+            && pl.iter().any(|&[x, y]| x.hypot(y) < 1e-3)
+    });
+    assert!(
+        has_pos_diag && has_neg_diag,
+        "expected continuous diagonal lines across (0, 0), got {} polylines",
+        polys.len()
+    );
+
+    // 2. Lemniscate (x^2 + y^2)^2 - 2*(x^2 - y^2) = 0 passes cleanly through (0, 0)
+    let lem = parse_poly2_exact("(x^2 + y^2)^2 - 2*(x^2 - y^2)")
+        .unwrap()
+        .to_f64();
+    let lem_sings = find_singular_points_f64(&lem, &cfg).unwrap();
+    assert_eq!(lem_sings.len(), 1);
+    assert_eq!(lem_sings[0].kind, SingularPointKind::Node);
+    let lem_polys = trace_implicit_f64(&lem, &cfg).unwrap();
+    assert_residuals_small(&lem_polys, &lem, 1e-6, "lemniscate_node");
+    assert!(
+        lem_polys
+            .iter()
+            .any(|pl| pl.iter().any(|&[x, y]| x.hypot(y) < 1e-3)),
+        "lemniscate must pass continuously through (0, 0)"
+    );
+}
+
+#[test]
+fn singular_branch_following_nodal_cubic_cusp_and_tacnode() {
+    let cfg = TraceConfig::with_bounds(-2.0, 2.0, -2.0, 2.0);
+
+    // 1. Nodal cubic: y^2 - x^2*(x + 1) = 0
+    let nodal = parse_poly2_exact("y^2 - x^2*(x + 1)").unwrap().to_f64();
+    let n_sings = find_singular_points_f64(&nodal, &cfg).unwrap();
+    assert_eq!(n_sings.len(), 1);
+    assert_eq!(n_sings[0].kind, SingularPointKind::Node);
+    let n_polys = trace_implicit_f64(&nodal, &cfg).unwrap();
+    assert_residuals_small(&n_polys, &nodal, 1e-6, "nodal_cubic");
+    assert!(n_polys
+        .iter()
+        .any(|pl| pl.iter().any(|&[x, y]| x.hypot(y) < 1e-3)));
+
+    // 2. Cusp: y^2 - x^3 = 0 -> single connected polyline spanning both y > 0 and y < 0 wings
+    let cusp = parse_poly2_exact("y^2 - x^3").unwrap().to_f64();
+    let c_sings = find_singular_points_f64(&cusp, &cfg).unwrap();
+    assert_eq!(c_sings.len(), 1);
+    assert_eq!(c_sings[0].kind, SingularPointKind::Cusp);
+    let c_polys = trace_implicit_f64(&cusp, &cfg).unwrap();
+    assert_residuals_small(&c_polys, &cusp, 1e-6, "cusp_branch");
+    assert!(
+        c_polys.iter().any(|pl| {
+            pl.iter().any(|&[x, y]| x.hypot(y) < 1e-3)
+                && pl.iter().any(|&[x, y]| x > 0.5 && y > 0.3)
+                && pl.iter().any(|&[x, y]| x > 0.5 && y < -0.3)
+        }),
+        "cusp wings must join continuously at (0, 0)"
+    );
+
+    // 3. Tacnode: y^2 - x^4 = 0 -> two smooth parabolas y = +x^2 and y = -x^2 preserving sign of y
+    let tac = parse_poly2_exact("y^2 - x^4").unwrap().to_f64();
+    let t_sings = find_singular_points_f64(&tac, &cfg).unwrap();
+    assert_eq!(t_sings.len(), 1);
+    assert_eq!(t_sings[0].kind, SingularPointKind::Tacnode);
+    let t_polys = trace_implicit_f64(&tac, &cfg).unwrap();
+    assert_residuals_small(&t_polys, &tac, 1e-5, "tacnode");
+    let has_upper = t_polys.iter().any(|pl| {
+        pl.iter().any(|&[x, _]| x < -0.5)
+            && pl.iter().any(|&[x, _]| x > 0.5)
+            && pl.iter().any(|&[x, y]| x.hypot(y) < 1e-3)
+            && pl.iter().all(|&[_, y]| y >= -1e-4)
+    });
+    let has_lower = t_polys.iter().any(|pl| {
+        pl.iter().any(|&[x, _]| x < -0.5)
+            && pl.iter().any(|&[x, _]| x > 0.5)
+            && pl.iter().any(|&[x, y]| x.hypot(y) < 1e-3)
+            && pl.iter().all(|&[_, y]| y <= 1e-4)
+    });
+    assert!(
+        has_upper && has_lower,
+        "expected two smooth parabolas preserving sign of y across tacnode (0, 0)"
     );
 }
