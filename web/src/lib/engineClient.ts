@@ -1,4 +1,5 @@
 import type {
+  AutoPortraitDto,
   DirectionArrowDto,
   IntegrationSettings,
   LimitCycleDto,
@@ -123,6 +124,10 @@ export class EngineClient {
 
   plotAllSeparatrices(view?: ViewSettings): Promise<OrbitDto[]> {
     return this.call({ op: 'plot_all_separatrices', view });
+  }
+
+  autoPortrait(density?: number, view?: ViewSettings): Promise<AutoPortraitDto> {
+    return this.call({ op: 'auto_portrait', density, view });
   }
 
   plotSingularitySeparatrices(singIndex: number, view?: ViewSettings): Promise<OrbitDto[]> {

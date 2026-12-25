@@ -69,6 +69,7 @@
     arbitraryCurves: localScene?.arbitrary_curves ?? [],
     isoclines: localScene?.isoclines ?? [],
     limitCycles: localScene?.limit_cycles ?? [],
+    connections: localScene?.connections ?? [],
     view,
     palette,
     showFlowArrows,

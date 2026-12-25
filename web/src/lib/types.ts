@@ -217,6 +217,21 @@ export interface StudyResult {
   bendixson_dulac?: BendixsonDulacDto | null;
 }
 
+export interface SaddleConnectionDto {
+  kind: 'homoclinic' | 'heteroclinic' | string;
+  from_sing: number;
+  to_sing: number;
+  min_distance: number;
+  alignment: number;
+  view_pos: [number, number] | null;
+}
+
+export interface AutoPortraitDto {
+  orbits: OrbitDto[];
+  separatrices: OrbitDto[];
+  connections: SaddleConnectionDto[];
+}
+
 export interface SceneSnapshot {
   study: StudyResult;
   orbits: OrbitDto[];
@@ -224,6 +239,7 @@ export interface SceneSnapshot {
   limit_cycles: LimitCycleDto[];
   arbitrary_curves: PolylineDto[];
   isoclines: PolylineDto[];
+  connections?: SaddleConnectionDto[];
 }
 
 export function defaultPalette(): ColorPalette {
@@ -314,6 +330,7 @@ export type WorkerRequest =
   | { id: number; op: 'integrate_orbit'; x: number; y: number; dir: number; view?: ViewSettings }
   | { id: number; op: 'continue_last_orbit'; dir?: number; view?: ViewSettings }
   | { id: number; op: 'plot_all_separatrices'; view?: ViewSettings }
+  | { id: number; op: 'auto_portrait'; density?: number; view?: ViewSettings }
   | { id: number; op: 'plot_singularity_separatrices'; singIndex: number; view?: ViewSettings }
   | {
       id: number;

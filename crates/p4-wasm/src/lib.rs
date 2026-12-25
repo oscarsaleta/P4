@@ -150,6 +150,15 @@ impl Session {
         shim::plot_all_separatrices_json(&mut self.inner, view_json.as_deref()).map_err(to_js_err)
     }
 
+    /// Generate a balanced phase portrait (separatrices + saddle connections + global orbits).
+    pub fn auto_portrait(
+        &mut self,
+        density: Option<f64>,
+        view_json: Option<String>,
+    ) -> Result<String, JsValue> {
+        shim::auto_portrait_json(&mut self.inner, density, view_json.as_deref()).map_err(to_js_err)
+    }
+
     /// Compute and project separatrices for a single singularity index.
     pub fn plot_singularity_separatrices(
         &mut self,

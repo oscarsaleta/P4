@@ -8,7 +8,7 @@ use p4_analysis::{
 use p4_curves::CurveTraces;
 use p4_ode::{
     project_to_view, Compactification, CycleStability, FilippovMode, LimitCycle, Orbit,
-    SeparatrixTrace, SpherePoint, StopReason, ViewMode,
+    SaddleConnection, SeparatrixTrace, SpherePoint, StopReason, ViewMode,
 };
 use serde::{Deserialize, Serialize};
 
@@ -840,6 +840,40 @@ pub struct StudyResult {
     pub bendixson_dulac: Option<BendixsonDulacDto>,
 }
 
+/// Serializable candidate homoclinic/heteroclinic saddle connection DTO.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SaddleConnectionDto {
+    pub kind: String,
+    pub from_sing: usize,
+    pub to_sing: usize,
+    pub min_distance: f64,
+    pub alignment: f64,
+    pub view_pos: Option<[f64; 2]>,
+}
+
+impl SaddleConnectionDto {
+    pub fn from_connection(c: &SaddleConnection, comp: Compactification, view: ViewMode) -> Self {
+        let view_pos = project_to_view(c.midpoint, comp, view)
+            .filter(|uv| uv[0].is_finite() && uv[1].is_finite());
+        Self {
+            kind: c.kind.as_str().to_owned(),
+            from_sing: c.from_sing,
+            to_sing: c.to_sing,
+            min_distance: c.min_distance,
+            alignment: c.alignment,
+            view_pos,
+        }
+    }
+}
+
+/// Complete Auto Portrait output payload.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AutoPortraitDto {
+    pub orbits: Vec<OrbitDto>,
+    pub separatrices: Vec<OrbitDto>,
+    pub connections: Vec<SaddleConnectionDto>,
+}
+
 /// Complete re-projected scene snapshot across all study and overlay layers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SceneSnapshot {
@@ -849,4 +883,6 @@ pub struct SceneSnapshot {
     pub limit_cycles: Vec<LimitCycleDto>,
     pub arbitrary_curves: Vec<PolylineDto>,
     pub isoclines: Vec<PolylineDto>,
+    #[serde(default)]
+    pub connections: Vec<SaddleConnectionDto>,
 }

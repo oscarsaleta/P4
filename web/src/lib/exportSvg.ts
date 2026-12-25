@@ -264,6 +264,19 @@ export function sceneToSvg(
     }
   }
 
+  if (scene.connections && scene.connections.length > 0) {
+    for (const c of scene.connections) {
+      if (!c.view_pos) continue;
+      const [u, v] = c.view_pos;
+      if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
+      const [sx, sy] = worldToScreen(u, v, w, h, cam);
+      const col = c.kind === 'homoclinic' ? '#9333ea' : '#0284c7';
+      body.push(
+        `<circle cx="${fmt(sx)}" cy="${fmt(sy)}" r="10" fill="none" stroke="${col}" stroke-width="2" stroke-dasharray="4 3" />`,
+      );
+    }
+  }
+
   if (study) {
     for (const s of study.singularities) {
       const el = singularitySvg(s, w, h, cam, scene);
