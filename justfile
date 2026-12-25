@@ -153,6 +153,14 @@ test-web *args:
     npm --prefix {{ web_dir }} test -- {{ args }}
 
 [group('test')]
+[doc('Run Criterion benchmark suite across p4-poly, p4-ode, p4-roots, and p4-curves')]
+bench *args:
+    cargo bench -p p4-poly --bench poly_eval -- {{ args }}
+    cargo bench -p p4-ode --bench ode_suite --features parallel -- {{ args }}
+    cargo bench -p p4-roots --bench roots_suite -- {{ args }}
+    cargo bench -p p4-curves --bench curves_suite --features parallel -- {{ args }}
+
+[group('test')]
 [doc('Run Playwright browser E2E tests against built web/dist')]
 test-e2e *args:
     npm --prefix {{ web_dir }} run test:e2e -- {{ args }}

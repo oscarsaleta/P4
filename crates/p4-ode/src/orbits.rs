@@ -4,7 +4,9 @@
 //! Fixes the legacy adaptive-step overwrite bug (`math_orbits.cpp:343,398,422`).
 
 use p4_analysis::ChartKind;
-use p4_poly::{pl_charts, poincare_charts, poly_bundle, PlCharts, PoincareCharts, PolyBundle};
+use p4_poly::{
+    pl_charts, poincare_charts, poly_bundle, CompiledVf2, PlCharts, PoincareCharts, PolyBundle,
+};
 
 use crate::charts::{
     chart_to_psphere, psphere_to_chart, r2_to_sphere, select_poincare_chart, sphere_to_r2,
@@ -61,6 +63,8 @@ pub struct CompiledSystem {
     pub comp: Compactification,
     pub poincare_charts: Vec<PoincareCharts<f64>>,
     pub pl_charts: Vec<PlCharts<f64>>,
+    /// Precompiled SIMD-friendly paired `(P, Q)` evaluators for `[R2, U1, V1, U2, V2]`.
+    pub fast_charts: Vec<[CompiledVf2; 5]>,
     pub gcf_bundles: Vec<PolyBundle<f64>>,
     pub sep_bundles: Vec<PolyBundle<f64>>,
 }
@@ -69,18 +73,35 @@ impl CompiledSystem {
     pub fn compile(piecewise: PiecewiseSystem, comp: Compactification) -> Result<Self, OdeError> {
         let mut pc = Vec::new();
         let mut pl = Vec::new();
+        let mut fast_charts = Vec::with_capacity(piecewise.reduced_fields.len());
         let (pw_w, qw_w) = match comp {
             Compactification::Poincare { .. } => (1, 1),
             Compactification::PoincareLyapunov { p, q } => (p, q),
         };
         for vf in &piecewise.reduced_fields {
+            let r2_fast = CompiledVf2::compile(vf);
             match comp {
                 Compactification::Poincare { .. } => {
-                    pc.push(poincare_charts(&vf.p, &vf.q, &0.0));
+                    let c = poincare_charts(&vf.p, &vf.q, &0.0);
+                    fast_charts.push([
+                        r2_fast,
+                        CompiledVf2::compile(&c.u1),
+                        CompiledVf2::compile(&c.v1),
+                        CompiledVf2::compile(&c.u2),
+                        CompiledVf2::compile(&c.v2),
+                    ]);
+                    pc.push(c);
                 }
                 Compactification::PoincareLyapunov { p, q } => {
                     let charts = pl_charts(&vf.p, &vf.q, p, q, &0.0)
                         .map_err(|e| OdeError::InvalidInput(e.to_string()))?;
+                    fast_charts.push([
+                        r2_fast,
+                        CompiledVf2::compile(&charts.u1),
+                        CompiledVf2::compile(&charts.v1),
+                        CompiledVf2::compile(&charts.u2),
+                        CompiledVf2::compile(&charts.v2),
+                    ]);
                     pl.push(charts);
                 }
             }
@@ -104,6 +125,7 @@ impl CompiledSystem {
             comp,
             poincare_charts: pc,
             pl_charts: pl,
+            fast_charts,
             gcf_bundles,
             sep_bundles,
         })
@@ -149,34 +171,14 @@ impl CompiledSystem {
         use_original: bool,
     ) -> [f64; 2] {
         let idx = vf_idx.min(self.piecewise.reduced_fields.len() - 1);
-        let mut f = match self.comp {
-            Compactification::Poincare { .. } => {
-                let c = &self.poincare_charts[idx];
-                let vf = match chart {
-                    ChartKind::R2 => &self.piecewise.reduced_fields[idx],
-                    ChartKind::U1 => &c.u1,
-                    ChartKind::V1 => &c.v1,
-                    ChartKind::U2 => &c.u2,
-                    ChartKind::V2 => &c.v2,
-                };
-                [vf.p.eval(&y[0], &y[1]), vf.q.eval(&y[0], &y[1])]
-            }
-            Compactification::PoincareLyapunov { .. } => {
-                let vf = if chart == ChartKind::R2 {
-                    &self.piecewise.reduced_fields[idx]
-                } else {
-                    let c = &self.pl_charts[idx];
-                    match chart {
-                        ChartKind::U1 => &c.u1,
-                        ChartKind::V1 => &c.v1,
-                        ChartKind::U2 => &c.u2,
-                        ChartKind::V2 => &c.v2,
-                        ChartKind::R2 => unreachable!(),
-                    }
-                };
-                [vf.p.eval(&y[0], &y[1]), vf.q.eval(&y[0], &y[1])]
-            }
+        let slot = match chart {
+            ChartKind::R2 => 0,
+            ChartKind::U1 => 1,
+            ChartKind::V1 => 2,
+            ChartKind::U2 => 3,
+            ChartKind::V2 => 4,
         };
+        let mut f = self.fast_charts[idx][slot].eval_pair(y[0], y[1]);
         if use_original {
             let g = self.eval_gcf_chart(chart, y, idx);
             f[0] *= g;

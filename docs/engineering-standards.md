@@ -58,7 +58,49 @@
 
 ---
 
-## 5. AI Agent & Pull Request Workflow
+## 5. Criterion Benchmark Baselines & Browser Parallelism Evaluation
+
+Run the full benchmark suite with `just bench --quick` (or individual `cargo bench -p <crate> --bench <suite>` invocations). Reference measurements below were recorded on Apple Silicon (release profile, `criterion --quick`):
+
+### 5.1 Fused Paired Horner Evaluation (`p4-poly::CompiledVf2`)
+| Degree | Sparse `Poly2::eval` (4 pts) | `CompiledVf2::eval_pair` | `CompiledVf2::eval_batch_4` |
+|---|---|---|---|
+| Degree 2 | `85.6 ns` | `25.6 ns` (**3.34×**) | `11.1 ns` (**7.73×**) |
+| Degree 4 | `115.3 ns` | `52.4 ns` (**2.20×**) | `23.2 ns` (**4.98×**) |
+| Degree 7 | `204.3 ns` | `114.2 ns` (**1.79×**) | `50.4 ns` (**4.06×**) |
+
+### 5.2 ODE Integration (`p4-ode`, `T = 20`, `tol = 1e-9`)
+| System | RK7(8) | DOP853 (FSAL) | Notes |
+|---|---|---|---|
+| Harmonic (deg 1) | `14.2 µs` | `13.8 µs` | 565 vs. 715 RHS evals (4× tighter energy drift) |
+| Lotka–Volterra (deg 2) | `18.2 µs` | `23.9 µs` | 17× tighter energy drift at equal `tol` |
+| Van der Pol (deg 3) | `26.8 µs` | `39.5 µs` | Strict 5th/3rd-order error norm |
+| Polynomial (deg 5) | `21.7 µs` | `19.6 µs` | Faster + FSAL reuse |
+| Polynomial (deg 7) | `27.4 µs` | `26.3 µs` | Faster + FSAL reuse |
+
+### 5.3 Bivariate Root Solvers (`p4-roots`)
+| System | Krawczyk (interval) | Exact RUR | Exact Resultant |
+|---|---|---|---|
+| Deg 2 (`circle ∩ line`) | `5.86 µs` | `292.1 µs` | `295.1 µs` |
+| Deg 4 (`x^4+y^4-17, x^2-y^2-3`) | `20.6 µs` | `795.5 µs` | `813.3 µs` |
+| Deg 5 (factorized) | `49.3 µs` | `1.37 ms` | `1.40 ms` |
+| Deg 7 (Chebyshev-like) | `41.2 µs` | — | — |
+
+### 5.4 Optional `rayon` Parallelism (`--features parallel`, native only)
+| Workload | Single-threaded | `rayon` parallel | Speedup |
+|---|---|---|---|
+| `limit_cycle_sweep_vdp_32` (`p4-ode`) | `26.22 ms` | `4.95 ms` | **5.29×** |
+| `all_separatrices_duffing_2saddles` (`p4-ode`) | `1.73 ms` | `0.92 ms` | **1.88×** |
+| `trace_deg6_curve` (`p4-curves`) | `1.64 ms` | `0.53 ms` | **3.13×** |
+| `trace_nodal_cubic` (`p4-curves`) | `716.8 µs` | `290.8 µs` | **2.47×** |
+| `trace_tacnode` (`p4-curves`) | `948.7 µs` | `771.9 µs` | **1.23×** |
+
+### 5.5 Browser Multi-Worker Evaluation
+`p4-wasm` intentionally excludes the `parallel` feature so it compiles cleanly to single-threaded `wasm32-unknown-unknown` without requiring `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy` headers (`SharedArrayBuffer`) — which GitHub Pages does not allow on arbitrary static hosts. Because typical single-worker WASM tasks complete in tens of milliseconds (limit-cycle sweeps, Auto Portrait, and curve tracing), a single dedicated Web Worker keeps the UI responsive and preserves zero-config static PWA deployment. A pooled message-passing multi-worker dispatcher can be added later without `SharedArrayBuffer` if user-facing degree 6+ interactive sweeps ever become latency-bound.
+
+---
+
+## 6. AI Agent & Pull Request Workflow
 
 1. **Read routed docs first:** Check `AGENTS.md` and read the relevant `docs/*.md` files before editing.
 2. **Respect IPC contracts:** Update both sides of any file format/IPC change in lockstep.

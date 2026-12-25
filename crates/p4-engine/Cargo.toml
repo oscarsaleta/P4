@@ -10,11 +10,16 @@ repository.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+parallel = ["dep:rayon", "p4-ode/parallel", "p4-curves/parallel"]
+
 [dependencies]
 p4-analysis.workspace = true
 p4-curves.workspace = true
 p4-ode.workspace = true
 p4-poly.workspace = true
+rayon = { workspace = true, optional = true }
 serde.workspace = true
 thiserror.workspace = true
 

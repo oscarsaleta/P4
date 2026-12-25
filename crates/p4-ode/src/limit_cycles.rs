@@ -501,13 +501,31 @@ pub fn inspect_limit_cycles(
     let mut backward_samples: Vec<ReturnMapSample> = Vec::with_capacity(cfg.grid_samples + 1);
     let res_tol = cfg.tol * 10.0;
 
+    type GridSample = (f64, Option<(f64, i8, f64)>);
     for dir in [1i8, -1i8] {
         let mut prev_s = 0.0_f64;
         let mut prev_sample: Option<(f64, i8)> = None;
 
-        for i in 0..=cfg.grid_samples {
-            let s = (i as f64) / (cfg.grid_samples as f64);
-            let ret = poincare_return(sys, cfg, params, s, dir);
+        #[cfg(feature = "parallel")]
+        let grid_results: Vec<GridSample> = {
+            use rayon::prelude::*;
+            (0..=cfg.grid_samples)
+                .into_par_iter()
+                .map(|i| {
+                    let s = (i as f64) / (cfg.grid_samples as f64);
+                    (s, poincare_return(sys, cfg, params, s, dir))
+                })
+                .collect()
+        };
+        #[cfg(not(feature = "parallel"))]
+        let grid_results: Vec<GridSample> = (0..=cfg.grid_samples)
+            .map(|i| {
+                let s = (i as f64) / (cfg.grid_samples as f64);
+                (s, poincare_return(sys, cfg, params, s, dir))
+            })
+            .collect();
+
+        for (s, ret) in grid_results {
             let sample_entry = match ret {
                 Some((p, _, period)) if p.is_finite() && period.is_finite() => ReturnMapSample {
                     s,
