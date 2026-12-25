@@ -108,8 +108,10 @@ Pure-Rust, `#![forbid(unsafe_code)]` binaries built with `cargo build --release 
 
 - **`p4`** (`crates/p4-tools/src/bin/p4.rs`):
   - `p4 study <file.json|.inp> [-o <result.json>]` — run a qualitative study on a JSON project or legacy P4/P5 `.inp` file and emit serialized `StudyResult` JSON (stdout if `-o` is omitted).
+  - `p4 study --batch <dir|manifest.json> [-o <summary.json>]` (alias `p4 batch`) — batch-study a directory of `.json`/`.inp` files or a JSON assertion manifest (`expected_singularities`, `require_poincare_hopf_valid`).
+  - `p4 render <file.json|.inp> -o <out.svg|pdf|tex|png> [options]` — render publication figures via `p4-export` (supports `--format`, `--width`, `--height`, `--scale`, `--line-scale`, `--view`, `--legend`, `--no-axes`, `--no-frame`, `--no-arrows`, `--auto-portrait`, `--study-only`, `--direction-field [density]`).
   - `p4 convert <file.inp> -o <project.json>` — convert a legacy P4/P5 `.inp` file to versioned JSON (`format_version: 1`).
-  - Exit codes: `0` = ok, `2` = usage error, `3` = I/O error, `4` = parse/study/serialization error.
+  - Exit codes: `0` = ok, `2` = usage error, `3` = I/O error, `4` = parse/study/assertion/serialization error.
 - **`lyapunov` / `lyapunov_mpf`:**
   - Uses an **$O(k^2)$ dynamic-programming** recurrence in `crates/p4-analysis/src/lyapunov.rs`, completely eliminating `sumtables/` / `sum_tables/` disk files and the $2^{2k-1}$ composition blow-up.
   - Accepts legacy syntax `<inputfile> <outputfile> [MAPLE [WINDOWS|LINUX [sumtablepath]]]` (plus optional `--digits <N>` on `lyapunov_mpf`).

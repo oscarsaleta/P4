@@ -14,7 +14,7 @@ This document captures:
 
 ## 1. Remaining Items from the Modernization Strategy
 
-- [ ] **Dedicated `p4-export` crate & PDF/headless export**
+- [x] **Dedicated `p4-export` crate & PDF/headless export**
   - *Current state:* Vector SVG and HiDPI PNG exports exist only in the browser frontend ([`web/src/lib/exportSvg.ts`](../web/src/lib/exportSvg.ts)). There is no PDF export, and the `p4` CLI ([`crates/p4-tools/src/bin/p4.rs`](../crates/p4-tools/src/bin/p4.rs)) only outputs JSON (`study` and `convert`).
   - *Target:* Add a pure-Rust `#![forbid(unsafe_code)]` `crates/p4-export/` crate consuming immutable scene graphs (`p4-engine::scene`) and emitting **SVG**, **PDF**, optional **TikZ/PGFPlots**, and HiDPI **PNG**. Reuse it from both the browser/desktop app (via `p4-wasm` or native Tauri) and a new `p4 render` CLI subcommand.
   - *Verification:* Golden snapshot tests for SVG/PDF/TikZ output across Poincaré disc, PL annulus, and planar views, ensuring parity with the interactive canvas renderer.
@@ -90,7 +90,7 @@ This document captures:
 
 - [x] **Shared `p4-export` crate (`SVG`, `PDF`, `TikZ/PGFPlots`, `PNG`)**
   - Implement immutable scene-graph export in Rust so browser, desktop, and CLI produce identical publication-grade figures (with optional legend, axes/frame, and custom line weights).
-- [ ] **Expanded `p4` CLI (`render` & batch `study`)**
+- [x] **Expanded `p4` CLI (`render` & batch `study`)**
   - Add `p4 render <file.json|.inp> -o <out.svg|pdf|tex|png>` and batch directory/manifest study commands to [`crates/p4-tools/src/bin/p4.rs`](../crates/p4-tools/src/bin/p4.rs) for scripting and regression pipelines.
 - [ ] **KaTeX math rendering in web & desktop UI**
   - Render equations, chart transforms, Lyapunov constants, and study logs cleanly with KaTeX in both light and dark themes.
