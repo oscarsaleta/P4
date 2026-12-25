@@ -2,12 +2,15 @@
 
 use dashu_ratio::RBig;
 use p4_poly::gcd::{exact_div_poly2_rbig, reduce_vf_gcd_rbig};
-use p4_poly::{MpFloat, PlCharts, PoincareCharts, Poly2, Vf2};
+use p4_poly::{format_poly2_f64, format_poly2_rbig, MpFloat, PlCharts, PoincareCharts, Poly2, Vf2};
 use p4_roots::RealPoint;
 
 use crate::classify::{
     analyze_finite_singularities_mpf, analyze_finite_singularities_rbig,
     classify_finite_singularity_rbig,
+};
+use crate::diagnostics::{
+    analyze_bendixson_dulac_f64, analyze_bendixson_dulac_rbig, BendixsonDulacResult,
 };
 use crate::infinity::{analyze_infinite_mpf, analyze_infinite_rbig, InfiniteAnalysis};
 use crate::types::{ChartKind, Singularity, StudyConfig};
@@ -149,6 +152,8 @@ pub struct VfStudyResult {
     pub poincare_charts: Option<PoincareCharts<f64>>,
     pub pl_charts: Option<PlCharts<f64>>,
     pub poincare_hopf: PoincareHopfCheck,
+    pub hamiltonian_expr: Option<String>,
+    pub bendixson_dulac: BendixsonDulacResult,
     pub fin_log: String,
     pub inf_log: String,
 }
@@ -182,6 +187,11 @@ pub fn study_vector_field_rbig(
     };
 
     let is_hamiltonian = Poly2::is_hamiltonian(&p_red, &q_red);
+    let hamiltonian_expr = is_hamiltonian
+        .then(|| Poly2::hamiltonian(&p_red, &q_red))
+        .flatten()
+        .map(|h| format_poly2_rbig(&h));
+    let bendixson_dulac = analyze_bendixson_dulac_rbig(&p_red, &q_red);
     let gcf_info = GcfInfo {
         orig: Vf2 {
             p: p.to_f64(),
@@ -200,9 +210,12 @@ pub fn study_vector_field_rbig(
     if had_common_factor {
         fin_log.push_str("The system has a common factor (GCF).\n");
     }
-    if is_hamiltonian {
-        fin_log.push_str("The reduced system is Hamiltonian.\n");
+    if let Some(ref h_expr) = hamiltonian_expr {
+        fin_log.push_str(&format!(
+            "The reduced system is Hamiltonian: H(x, y) = {h_expr}\n"
+        ));
     }
+    fin_log.push_str(&format!("Bendixson–Dulac: {}\n", bendixson_dulac.summary));
 
     let finite_singularities = match study_type {
         StudyType::All | StudyType::FiniteOnly => {
@@ -311,6 +324,8 @@ pub fn study_vector_field_rbig(
         poincare_charts,
         pl_charts,
         poincare_hopf,
+        hamiltonian_expr,
+        bendixson_dulac,
         fin_log,
         inf_log,
     })
@@ -325,22 +340,32 @@ pub fn study_vector_field_mpf(
 ) -> Result<VfStudyResult, AnalysisError> {
     let work = config.working_digits();
     let zero = MpFloat::zero(work);
-    let is_hamiltonian = Poly2::is_hamiltonian(p, q);
+    let p_f = p.to_f64();
+    let q_f = q.to_f64();
+    let bendixson_dulac = analyze_bendixson_dulac_f64(&p_f, &q_f, config.tol_f64().max(1e-12));
+    let is_hamiltonian = bendixson_dulac.sign == crate::diagnostics::DivergenceSign::Zero;
+    let hamiltonian_expr = is_hamiltonian
+        .then(|| Poly2::hamiltonian(&p_f, &q_f))
+        .flatten()
+        .map(|h| format_poly2_f64(&h));
     let gcf_info = GcfInfo {
         orig: Vf2 {
-            p: p.to_f64(),
-            q: q.to_f64(),
+            p: p_f.clone(),
+            q: q_f.clone(),
         },
-        reduced: Vf2 {
-            p: p.to_f64(),
-            q: q.to_f64(),
-        },
+        reduced: Vf2 { p: p_f, q: q_f },
         gcf: Poly2::from_scalar(1.0),
         had_common_factor: false,
         is_hamiltonian,
     };
 
     let mut fin_log = String::new();
+    if let Some(ref h_expr) = hamiltonian_expr {
+        fin_log.push_str(&format!(
+            "The reduced system is Hamiltonian: H(x, y) = {h_expr}\n"
+        ));
+    }
+    fin_log.push_str(&format!("Bendixson–Dulac: {}\n", bendixson_dulac.summary));
     let finite_singularities = match study_type {
         StudyType::All | StudyType::FiniteOnly => {
             let sings = analyze_finite_singularities_mpf(p, q, config, ChartKind::R2)?;
@@ -397,6 +422,8 @@ pub fn study_vector_field_mpf(
         poincare_charts,
         pl_charts,
         poincare_hopf,
+        hamiltonian_expr,
+        bendixson_dulac,
         fin_log,
         inf_log,
     })

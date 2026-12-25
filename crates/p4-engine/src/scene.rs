@@ -2,7 +2,8 @@
 //! and the WebAssembly worker (`p4-wasm`).
 
 use p4_analysis::{
-    CenterReason, ChartKind, PoincareHopfCheck, Singularity, Stability, WeakFocusKind,
+    BendixsonDulacResult, CenterReason, ChartKind, PoincareHopfCheck, Singularity, Stability,
+    WeakFocusKind,
 };
 use p4_curves::CurveTraces;
 use p4_ode::{
@@ -478,6 +479,26 @@ impl From<&PoincareHopfCheck> for PoincareHopfDto {
     }
 }
 
+/// Serializable Bendixson–Dulac divergence diagnostic.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BendixsonDulacDto {
+    pub divergence_expr: String,
+    pub sign: String,
+    pub no_limit_cycles: bool,
+    pub summary: String,
+}
+
+impl From<&BendixsonDulacResult> for BendixsonDulacDto {
+    fn from(bd: &BendixsonDulacResult) -> Self {
+        Self {
+            divergence_expr: bd.divergence_expr.clone(),
+            sign: bd.sign.as_str().to_owned(),
+            no_limit_cycles: bd.no_limit_cycles,
+            summary: bd.summary.clone(),
+        }
+    }
+}
+
 /// Complete study result serialized as JSON.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StudyResult {
@@ -492,6 +513,10 @@ pub struct StudyResult {
     pub q: usize,
     #[serde(default)]
     pub poincare_hopf: Option<PoincareHopfDto>,
+    #[serde(default)]
+    pub hamiltonian: Option<String>,
+    #[serde(default)]
+    pub bendixson_dulac: Option<BendixsonDulacDto>,
 }
 
 /// Complete re-projected scene snapshot across all study and overlay layers.

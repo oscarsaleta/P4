@@ -20,8 +20,8 @@ use crate::project::{
     IntegrationSettings, Project, StudyMode, VectorFieldSpec, ViewKind, ViewSettings,
 };
 use crate::scene::{
-    project_curve_traces, separatrix_to_dto, LimitCycleDto, OrbitDto, PoincareHopfDto, PolylineDto,
-    SceneSnapshot, SingularityDto, StudyResult,
+    project_curve_traces, separatrix_to_dto, BendixsonDulacDto, LimitCycleDto, OrbitDto,
+    PoincareHopfDto, PolylineDto, SceneSnapshot, SingularityDto, StudyResult,
 };
 use crate::EngineError;
 
@@ -261,6 +261,8 @@ pub struct Session {
     sing_inf: bool,
     used_numeric_constants: bool,
     poincare_hopf: Option<PoincareHopfDto>,
+    hamiltonian: Option<String>,
+    bendixson_dulac: Option<BendixsonDulacDto>,
 }
 
 impl Session {
@@ -295,6 +297,8 @@ impl Session {
             sing_inf: false,
             used_numeric_constants: false,
             poincare_hopf: None,
+            hamiltonian: None,
+            bendixson_dulac: None,
         })
     }
 
@@ -419,6 +423,8 @@ impl Session {
         let mut used_num_any = false;
         let mut sing_inf_any = false;
         let mut poincare_hopf: Option<PoincareHopfDto> = None;
+        let mut hamiltonian: Option<String> = None;
+        let mut bendixson_dulac: Option<BendixsonDulacDto> = None;
 
         let trace_cfg = TraceConfig::with_bounds(
             self.project.view.x_min.min(-5.0),
@@ -500,6 +506,8 @@ impl Session {
                 inf_log.push_str(&format!("=== Region VF #{i} ===\n"));
             } else if n_curves == 0 {
                 poincare_hopf = Some(PoincareHopfDto::from(&res.poincare_hopf));
+                hamiltonian = res.hamiltonian_expr.clone();
+                bendixson_dulac = Some(BendixsonDulacDto::from(&res.bendixson_dulac));
             }
             fin_log.push_str(&res.fin_log);
             inf_log.push_str(&res.inf_log);
@@ -614,6 +622,8 @@ impl Session {
         self.sing_inf = sing_inf_any;
         self.used_numeric_constants = used_num_any;
         self.poincare_hopf = poincare_hopf;
+        self.hamiltonian = hamiltonian;
+        self.bendixson_dulac = bendixson_dulac;
 
         on_progress(1.0, "Study complete.");
         self.build_study_result(comp, view)
@@ -653,6 +663,8 @@ impl Session {
             p: self.project.study.p,
             q: self.project.study.q,
             poincare_hopf: self.poincare_hopf.clone(),
+            hamiltonian: self.hamiltonian.clone(),
+            bendixson_dulac: self.bendixson_dulac.clone(),
         })
     }
 
