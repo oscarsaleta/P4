@@ -20,7 +20,8 @@ pub use charts::{
 pub use error::OdeError;
 pub use integrator::{brent_root, rk78_step, IntParams};
 pub use limit_cycles::{
-    find_limit_cycles, CycleStability, LimitCycle, LimitCycleConfig, SectionSpace,
+    find_limit_cycles, inspect_limit_cycles, CycleStability, LimitCycle, LimitCycleConfig,
+    LimitCycleSearchResult, ReturnMapSample, SectionSpace,
 };
 pub use orbits::{integrate_orbit, CompiledSystem, Orbit, OrbitPoint, StopReason};
 pub use piecewise::{classify_lie_derivatives, CrossingEvent, FilippovMode, PiecewiseSystem};

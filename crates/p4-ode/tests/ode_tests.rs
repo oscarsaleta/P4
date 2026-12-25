@@ -555,4 +555,48 @@ fn compactified_po_and_pl_limit_cycles() {
     );
     let r_pl = cycles_pl[0].seed_r2[0].hypot(cycles_pl[0].seed_r2[1]);
     assert!((r_pl - 3.0).abs() < 0.05, "expected R≈3.0, got {r_pl}");
+
+    // Verify exact physical period T ≈ 2π on both Poincaré (R=10) and PL (1, 2) (R=3) cycles
+    let two_pi = std::f64::consts::TAU;
+    assert!(
+        (cycles_po[0].period - two_pi).abs() < 0.05,
+        "expected Poincaré period ≈ 2π ({two_pi}), got {}",
+        cycles_po[0].period
+    );
+    assert!(
+        (cycles_pl[0].period - two_pi).abs() < 0.05,
+        "expected PL (1, 2) period ≈ 2π ({two_pi}), got {}",
+        cycles_pl[0].period
+    );
+
+    // Verify inspect_limit_cycles produces return-map samples with a sign change
+    let inspected = p4_ode::inspect_limit_cycles(
+        &sys_po,
+        &LimitCycleConfig {
+            p0: [0.7, 0.0],
+            p1: [0.96, 0.0],
+            section_space: SectionSpace::Disc,
+            grid_samples: 16,
+            max_steps_per_return: 4000,
+            tol: 1e-6,
+        },
+        &IntParams {
+            h_max: 0.05,
+            tolerance: 1e-9,
+            max_points: 1000,
+            ..IntParams::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(inspected.forward_samples.len(), 17);
+    assert_eq!(inspected.backward_samples.len(), 17);
+    let disps: Vec<f64> = inspected
+        .forward_samples
+        .iter()
+        .filter_map(|s| s.displacement)
+        .collect();
+    assert!(
+        disps.iter().any(|&d| d > 0.0) && disps.iter().any(|&d| d < 0.0),
+        "expected sign change in return displacement g(s) = P(s) - s"
+    );
 }

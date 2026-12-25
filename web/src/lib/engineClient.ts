@@ -1,6 +1,7 @@
 import type {
   IntegrationSettings,
   LimitCycleDto,
+  LimitCycleSearchDto,
   OrbitDto,
   PolylineDto,
   Project,
@@ -152,6 +153,16 @@ export class EngineClient {
     sectionSpace?: string,
   ): Promise<LimitCycleDto[]> {
     return this.call({ op: 'find_limit_cycles', p0, p1, gridSamples, sectionSpace, view });
+  }
+
+  inspectLimitCycles(
+    p0: [number, number],
+    p1: [number, number],
+    gridSamples: number,
+    sectionSpace: string,
+    view?: ViewSettings,
+  ): Promise<LimitCycleSearchDto> {
+    return this.call({ op: 'inspect_limit_cycles', p0, p1, gridSamples, sectionSpace, view });
   }
 
   findNearestSingularity(u: number, v: number, view?: ViewSettings): Promise<number | null> {

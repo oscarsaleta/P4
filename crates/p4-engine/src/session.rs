@@ -10,9 +10,9 @@ use p4_curves::{
     isocline_poly, trace_poly_bundle_f64, trace_poly_bundle_rbig, CurveTraces, TraceConfig,
 };
 use p4_ode::{
-    find_limit_cycles, integrate_orbit, plot_all_separatrices, plot_singularity_separatrices,
-    r2_to_sphere, Compactification, CompiledSystem, IntParams, LimitCycle, LimitCycleConfig, Orbit,
-    PiecewiseSystem, SectionSpace, SeparatrixTrace, ViewMode,
+    find_limit_cycles, inspect_limit_cycles, integrate_orbit, plot_all_separatrices,
+    plot_singularity_separatrices, r2_to_sphere, Compactification, CompiledSystem, IntParams,
+    LimitCycle, LimitCycleConfig, Orbit, PiecewiseSystem, SectionSpace, SeparatrixTrace, ViewMode,
 };
 use p4_poly::parser::{parse_param_value, parse_poly2_expr, ParamValue, ParsedPoly};
 use p4_poly::{Poly2, RBig, Vf2};
@@ -22,8 +22,8 @@ use crate::project::{
 };
 use crate::scene::{
     classify_separating_curve_polylines, project_curve_traces, separatrix_to_dto,
-    BendixsonDulacDto, LimitCycleDto, OrbitDto, PoincareHopfDto, PolylineDto, SceneSnapshot,
-    SingularityDto, StudyResult,
+    BendixsonDulacDto, LimitCycleDto, LimitCycleSearchDto, OrbitDto, PoincareHopfDto, PolylineDto,
+    ReturnMapSampleDto, SceneSnapshot, SingularityDto, StudyResult,
 };
 use crate::EngineError;
 
@@ -905,6 +905,70 @@ impl Session {
         view: Option<ViewSettings>,
     ) -> Result<Vec<LimitCycleDto>, EngineError> {
         self.find_limit_cycles_in_space(p0, p1, SectionSpace::R2, grid_samples, view)
+    }
+
+    /// Search for limit cycles intersecting transverse segment `[p0, p1]` in `section_space`
+    /// (`R2`, Poincaré/PL `Disc`, or directional `Chart`), returning both cycles and return-map samples.
+    pub fn inspect_limit_cycles(
+        &mut self,
+        p0: [f64; 2],
+        p1: [f64; 2],
+        section_space: SectionSpace,
+        grid_samples: usize,
+        view: Option<ViewSettings>,
+    ) -> Result<LimitCycleSearchDto, EngineError> {
+        if !p0[0].is_finite() || !p0[1].is_finite() || !p1[0].is_finite() || !p1[1].is_finite() {
+            return Err(EngineError::InvalidProject(
+                "limit cycle segment endpoints must be finite".into(),
+            ));
+        }
+        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
+        let params = to_int_params(&self.project);
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        let lc_cfg = LimitCycleConfig {
+            p0,
+            p1,
+            section_space,
+            grid_samples: grid_samples.clamp(4, 2_000),
+            ..LimitCycleConfig::default()
+        };
+        let result = inspect_limit_cycles(sys, &lc_cfg, &params)?;
+        let cycles = result
+            .cycles
+            .iter()
+            .map(|c| LimitCycleDto::from_cycle(c, comp, vm))
+            .collect();
+        let forward_samples = result
+            .forward_samples
+            .into_iter()
+            .map(|s| ReturnMapSampleDto {
+                s: s.s,
+                return_s: s.return_s,
+                displacement: s.displacement,
+                period: s.period,
+            })
+            .collect();
+        let backward_samples = result
+            .backward_samples
+            .into_iter()
+            .map(|s| ReturnMapSampleDto {
+                s: s.s,
+                return_s: s.return_s,
+                displacement: s.displacement,
+                period: s.period,
+            })
+            .collect();
+        self.limit_cycles.extend(result.cycles);
+        Ok(LimitCycleSearchDto {
+            cycles,
+            p0,
+            p1,
+            section_space: section_space.label().to_owned(),
+            forward_samples,
+            backward_samples,
+        })
     }
 
     /// Search for limit cycles intersecting transverse segment `[p0, p1]` in `section_space`

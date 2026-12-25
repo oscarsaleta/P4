@@ -69,7 +69,7 @@ This document captures:
 - [ ] **One-click "Auto Portrait" & homoclinic/heteroclinic detection**
   - Seed evenly spaced global orbits (e.g., Jobard–Lefer style) alongside all separatrices to generate a balanced phase portrait in a single click.
   - Flag candidate homoclinic/heteroclinic saddle connections when an unstable separatrix enters a tolerance neighborhood of a saddle's stable manifold with compatible orientation.
-- [ ] **Poincaré return map inspector & period reporting**
+- [x] **Poincaré return map inspector & period reporting**
   - Report the computed period $T$ alongside the Floquet multiplier $\mu$ for each detected limit cycle.
   - Render an interactive 1D sparkline/plot of the return displacement $g(s) = P(s) - s$ along the user's transverse Poincaré section so users can immediately see why a cycle was (or was not) located.
 
