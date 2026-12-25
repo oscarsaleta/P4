@@ -1243,12 +1243,37 @@
           <button type="button" role="tab" aria-selected={outputTab === 'inf'} class={{ active: outputTab === 'inf' }} onclick={() => (outputTab = 'inf')}>Infinite Log</button>
         </div>
 
+        {#if studyResult?.poincare_hopf}
+          <div class="diag-strip" aria-label="Study diagnostics">
+            <span
+              class={{
+                'diag-badge': true,
+                'diag-ok': studyResult.poincare_hopf.applicable && studyResult.poincare_hopf.valid,
+                'diag-warn':
+                  studyResult.poincare_hopf.applicable && !studyResult.poincare_hopf.valid,
+                'diag-na': !studyResult.poincare_hopf.applicable,
+              }}
+              title={studyResult.poincare_hopf.note}
+            >
+              {#if studyResult.poincare_hopf.applicable}
+                {studyResult.poincare_hopf.valid ? '✓' : '⚠'} Poincaré–Hopf: Σ ind = {studyResult
+                  .poincare_hopf.sphere_sum} (expected {studyResult.poincare_hopf.expected})
+              {:else}
+                Poincaré–Hopf: N/A — {studyResult.poincare_hopf.note.replace(
+                  /^Not applicable:\s*/i,
+                  '',
+                )}
+              {/if}
+            </span>
+          </div>
+        {/if}
+
         <div class="output-body">
           {#if outputTab === 'singularities'}
             {#if studyResult && studyResult.singularities.length > 0}
               <table>
                 <thead>
-                  <tr><th>#</th><th>Chart</th><th>Coords</th><th>Type</th><th>Stability</th><th>Details</th></tr>
+                  <tr><th>#</th><th>Chart</th><th>Coords</th><th>Type</th><th>Stability</th><th>Index</th><th>Details</th></tr>
                 </thead>
                 <tbody>
                   {#each studyResult.singularities as s}
@@ -1258,6 +1283,7 @@
                       <td class="mono">({s.x0.toFixed(4)}, {s.y0.toFixed(4)})</td>
                       <td>{s.kind.replace('_', ' ')}</td>
                       <td>{s.stability ?? '—'}</td>
+                      <td class="mono">{s.poincare_index ?? '—'}</td>
                       <td class="detail">{s.label}</td>
                     </tr>
                   {/each}
@@ -1700,6 +1726,43 @@
     flex: 1;
     overflow: auto;
     padding: 0.45rem 0.65rem;
+  }
+
+  .diag-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.65rem;
+    border-block-end: 1px solid var(--border);
+    background: var(--surface-alt);
+    font-size: 0.75rem;
+  }
+
+  .diag-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    font-weight: 500;
+  }
+
+  .diag-ok {
+    color: #15803d;
+    border-color: color-mix(in srgb, #15803d 45%, transparent);
+    background: color-mix(in srgb, #15803d 10%, transparent);
+  }
+
+  .diag-warn {
+    color: #b45309;
+    border-color: color-mix(in srgb, #b45309 45%, transparent);
+    background: color-mix(in srgb, #b45309 10%, transparent);
+  }
+
+  .diag-na {
+    color: var(--muted);
   }
 
   table {

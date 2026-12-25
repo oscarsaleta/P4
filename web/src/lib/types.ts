@@ -123,6 +123,7 @@ export interface SingularityDto {
   stype1: number | null;
   is_infinite: boolean;
   is_virtual?: boolean;
+  poincare_index?: number;
 }
 
 export interface PolylineDto {
@@ -153,6 +154,16 @@ export interface LimitCycleDto {
   orbit: OrbitDto;
 }
 
+export interface PoincareHopfDto {
+  applicable: boolean;
+  finite_sum: number;
+  infinite_sum: number;
+  sphere_sum: number;
+  expected: number;
+  valid: boolean;
+  note: string;
+}
+
 export interface StudyResult {
   singularities: SingularityDto[];
   gcf_curves: PolylineDto[];
@@ -163,6 +174,7 @@ export interface StudyResult {
   sing_inf: boolean;
   p: number;
   q: number;
+  poincare_hopf?: PoincareHopfDto | null;
 }
 
 export interface SceneSnapshot {

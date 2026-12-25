@@ -284,3 +284,74 @@ fn v1_antipodal_coordinates_and_sing_inf_coverage() {
     assert!(g_mpf.u1_v1_sings.iter().any(|s| s.chart() == ChartKind::U1));
     assert!(g_mpf.u1_v1_sings.iter().any(|s| s.chart() == ChartKind::V1));
 }
+
+#[test]
+fn poincare_hopf_index_sum_holds_on_canonical_systems() {
+    let cfg = StudyConfig::default();
+
+    let cases = [
+        ("linear saddle", "x", "-y", -1, 4),
+        ("harmonic center", "-y", "x", 1, 0),
+        ("lotka-volterra", "x*(1 - y)", "y*(x - 1)", 0, 2),
+        ("saddle-node", "x^2", "y", 0, 2),
+        ("cusp", "y", "x^2", 0, 2),
+    ];
+
+    for (name, p_expr, q_expr, exp_fin, exp_inf) in cases {
+        let p = parse_poly2_exact(p_expr).unwrap();
+        let q = parse_poly2_exact(q_expr).unwrap();
+        let res = study_vector_field_rbig(&p, &q, None, &StudyType::All, &cfg).unwrap();
+        assert!(res.poincare_hopf.applicable, "{name}: should be applicable");
+        assert_eq!(res.poincare_hopf.finite_sum, exp_fin, "{name}: finite_sum");
+        assert_eq!(
+            res.poincare_hopf.infinite_sum, exp_inf,
+            "{name}: infinite_sum"
+        );
+        assert_eq!(res.poincare_hopf.sphere_sum, 2, "{name}: sphere_sum");
+        assert!(res.poincare_hopf.valid, "{name}: should be valid");
+        assert!(
+            res.inf_log.contains("Poincaré–Hopf check:"),
+            "{name}: log missing summary"
+        );
+    }
+
+    // Van der Pol (mu = 0.2) and Bautin weak focus (order 3)
+    for (name, p_expr, q_expr) in [
+        ("van der pol", "y", "(1/5)*(1 - x^2)*y - x"),
+        (
+            "bautin order 3",
+            "-y - 2*x^2 + 2*x*y + y^2",
+            "x + x^2 - x*y - y^2",
+        ),
+    ] {
+        let p = parse_poly2_exact(p_expr).unwrap();
+        let q = parse_poly2_exact(q_expr).unwrap();
+        let res = study_vector_field_rbig(&p, &q, None, &StudyType::All, &cfg).unwrap();
+        assert!(res.poincare_hopf.applicable, "{name}: should be applicable");
+        assert_eq!(res.poincare_hopf.sphere_sum, 2, "{name}: sphere_sum");
+        assert!(res.poincare_hopf.valid, "{name}: should be valid");
+    }
+
+    // Non-applicable: line of singularities at infinity
+    let p_hom = parse_poly2_exact("x^2").unwrap();
+    let q_hom = parse_poly2_exact("x*y").unwrap();
+    let res_hom = study_vector_field_rbig(&p_hom, &q_hom, None, &StudyType::All, &cfg).unwrap();
+    assert!(!res_hom.poincare_hopf.applicable);
+    assert!(res_hom.poincare_hopf.note.contains("line of singularities"));
+
+    // Non-applicable: Poincaré–Lyapunov (1, 2)
+    let pl_cfg = StudyConfig {
+        p_weight: 1,
+        q_weight: 2,
+        ..cfg.clone()
+    };
+    let p_h = parse_poly2_exact("-y").unwrap();
+    let q_h = parse_poly2_exact("x").unwrap();
+    let res_pl = study_vector_field_rbig(&p_h, &q_h, None, &StudyType::All, &pl_cfg).unwrap();
+    assert!(!res_pl.poincare_hopf.applicable);
+    assert!(res_pl.poincare_hopf.note.contains("Poincaré–Lyapunov"));
+
+    // Non-applicable: finite-only study mode
+    let res_fin = study_vector_field_rbig(&p_h, &q_h, None, &StudyType::FiniteOnly, &cfg).unwrap();
+    assert!(!res_fin.poincare_hopf.applicable);
+}

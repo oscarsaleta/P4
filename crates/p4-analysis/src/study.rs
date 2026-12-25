@@ -43,6 +43,103 @@ pub struct GcfInfo {
     pub is_hamiltonian: bool,
 }
 
+/// Poincaré–Hopf index sum verification on the Poincaré sphere `S²`.
+///
+/// For isolated singularities of a smooth polynomial vector field on `S²`,
+/// finite singularities appear on both hemispheres (contributing `2 * finite_sum`),
+/// while infinite singularities on `S¹_∞` are already listed with antipodal pairs.
+/// The expected total index is the Euler characteristic `χ(S²) = 2`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PoincareHopfCheck {
+    pub applicable: bool,
+    pub finite_sum: i32,
+    pub infinite_sum: i32,
+    pub sphere_sum: i32,
+    pub expected: i32,
+    pub valid: bool,
+    pub note: String,
+}
+
+impl PoincareHopfCheck {
+    /// Compute the Poincaré–Hopf check from study outputs.
+    pub fn compute(
+        study_type: &StudyType,
+        config: &StudyConfig,
+        finite_sings: &[Singularity],
+        infinite: Option<&InfiniteAnalysis>,
+    ) -> Self {
+        let expected = 2;
+        if !matches!(study_type, StudyType::All) {
+            return Self {
+                applicable: false,
+                finite_sum: 0,
+                infinite_sum: 0,
+                sphere_sum: 0,
+                expected,
+                valid: false,
+                note: "Not applicable: partial study mode".to_owned(),
+            };
+        }
+        if config.p_weight != 1 || config.q_weight != 1 {
+            return Self {
+                applicable: false,
+                finite_sum: 0,
+                infinite_sum: 0,
+                sphere_sum: 0,
+                expected,
+                valid: false,
+                note: format!(
+                    "Not applicable: Poincaré–Lyapunov ({}, {}) compactification",
+                    config.p_weight, config.q_weight
+                ),
+            };
+        }
+        let Some(inf) = infinite else {
+            return Self {
+                applicable: false,
+                finite_sum: 0,
+                infinite_sum: 0,
+                sphere_sum: 0,
+                expected,
+                valid: false,
+                note: "Not applicable: infinite singularities not analyzed".to_owned(),
+            };
+        };
+        if inf.sing_inf {
+            return Self {
+                applicable: false,
+                finite_sum: 0,
+                infinite_sum: 0,
+                sphere_sum: 0,
+                expected,
+                valid: false,
+                note: "Not applicable: line of singularities at infinity".to_owned(),
+            };
+        }
+        let finite_sum: i32 = finite_sings.iter().map(Singularity::poincare_index).sum();
+        let infinite_sum: i32 = inf
+            .u1_v1_sings
+            .iter()
+            .chain(&inf.u2_v2_sings)
+            .map(Singularity::poincare_index)
+            .sum();
+        let sphere_sum = 2 * finite_sum + infinite_sum;
+        let valid = sphere_sum == expected;
+        let note = format!(
+            "Σ ind(p) on S² = 2·({finite_sum}) + ({infinite_sum}) = {sphere_sum} (expected {expected})"
+        );
+        Self {
+            applicable: true,
+            finite_sum,
+            infinite_sum,
+            sphere_sum,
+            expected,
+            valid,
+            note,
+        }
+    }
+}
+
 /// Complete qualitative study output for one polynomial vector field.
 #[derive(Clone, Debug)]
 pub struct VfStudyResult {
@@ -51,6 +148,7 @@ pub struct VfStudyResult {
     pub infinite: Option<InfiniteAnalysis>,
     pub poincare_charts: Option<PoincareCharts<f64>>,
     pub pl_charts: Option<PlCharts<f64>>,
+    pub poincare_hopf: PoincareHopfCheck,
     pub fin_log: String,
     pub inf_log: String,
 }
@@ -201,12 +299,18 @@ pub fn study_vector_field_rbig(
         }
     };
 
+    let poincare_hopf =
+        PoincareHopfCheck::compute(study_type, config, &finite_singularities, infinite.as_ref());
+    let mut inf_log = inf_log;
+    inf_log.push_str(&format!("\nPoincaré–Hopf check: {}\n", poincare_hopf.note));
+
     Ok(VfStudyResult {
         gcf: gcf_info,
         finite_singularities,
         infinite,
         poincare_charts,
         pl_charts,
+        poincare_hopf,
         fin_log,
         inf_log,
     })
@@ -281,12 +385,18 @@ pub fn study_vector_field_mpf(
         }
     };
 
+    let poincare_hopf =
+        PoincareHopfCheck::compute(study_type, config, &finite_singularities, infinite.as_ref());
+    let mut inf_log = inf_log;
+    inf_log.push_str(&format!("\nPoincaré–Hopf check: {}\n", poincare_hopf.note));
+
     Ok(VfStudyResult {
         gcf: gcf_info,
         finite_singularities,
         infinite,
         poincare_charts,
         pl_charts,
+        poincare_hopf,
         fin_log,
         inf_log,
     })

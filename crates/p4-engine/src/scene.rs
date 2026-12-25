@@ -1,7 +1,9 @@
 //! Serializable scene/result DTOs exchanged across `p4-engine`, the `p4` CLI,
 //! and the WebAssembly worker (`p4-wasm`).
 
-use p4_analysis::{CenterReason, ChartKind, Singularity, Stability, WeakFocusKind};
+use p4_analysis::{
+    CenterReason, ChartKind, PoincareHopfCheck, Singularity, Stability, WeakFocusKind,
+};
 use p4_curves::CurveTraces;
 use p4_ode::{
     project_to_view, Compactification, CycleStability, FilippovMode, LimitCycle, Orbit,
@@ -27,6 +29,8 @@ pub struct SingularityDto {
     pub is_infinite: bool,
     #[serde(default)]
     pub is_virtual: bool,
+    #[serde(default)]
+    pub poincare_index: i32,
 }
 
 impl SingularityDto {
@@ -119,6 +123,7 @@ impl SingularityDto {
             stype1,
             is_infinite,
             is_virtual,
+            poincare_index: s.poincare_index(),
         }
     }
 }
@@ -447,6 +452,32 @@ pub fn project_point_to_view(
     project_to_view(pt, comp, view).filter(|uv| uv[0].is_finite() && uv[1].is_finite())
 }
 
+/// Serializable Poincaré–Hopf index sum diagnostic on `S²`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PoincareHopfDto {
+    pub applicable: bool,
+    pub finite_sum: i32,
+    pub infinite_sum: i32,
+    pub sphere_sum: i32,
+    pub expected: i32,
+    pub valid: bool,
+    pub note: String,
+}
+
+impl From<&PoincareHopfCheck> for PoincareHopfDto {
+    fn from(ph: &PoincareHopfCheck) -> Self {
+        Self {
+            applicable: ph.applicable,
+            finite_sum: ph.finite_sum,
+            infinite_sum: ph.infinite_sum,
+            sphere_sum: ph.sphere_sum,
+            expected: ph.expected,
+            valid: ph.valid,
+            note: ph.note.clone(),
+        }
+    }
+}
+
 /// Complete study result serialized as JSON.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StudyResult {
@@ -459,6 +490,8 @@ pub struct StudyResult {
     pub sing_inf: bool,
     pub p: usize,
     pub q: usize,
+    #[serde(default)]
+    pub poincare_hopf: Option<PoincareHopfDto>,
 }
 
 /// Complete re-projected scene snapshot across all study and overlay layers.
