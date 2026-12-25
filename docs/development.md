@@ -14,7 +14,8 @@ This guide is for developers and contributors building P4 from source or cutting
 | `crates/p4-curves/` | Adaptive quadtree + Marching Squares + Newton implicit curve tracer |
 | `crates/p4-ode/` | Typed compactification charts, RK7(8) integrator, orbits, separatrices, Brent/Floquet limit cycles, Filippov crossings |
 | `crates/p4-engine/` | WASM-safe JSON project model, legacy P4/P5 `.inp` importer, built-in examples, interactive `Session` |
-| `crates/p4-wasm/` | Thin `wasm-bindgen` bindings over `p4-engine` for Web Workers |
+| `crates/p4-export/` | Pure-Rust immutable scene-graph exporter (`SVG`, `PDF 1.4`, `TikZ`, HiDPI `PNG`) |
+| `crates/p4-wasm/` | Thin `wasm-bindgen` bindings over `p4-engine` and `p4-export` for Web Workers |
 | `crates/p4-tools/` | Native CLIs: `p4`, `lyapunov`, `lyapunov_mpf`, `separatrice` |
 | `web/` | Static Svelte 5 + TypeScript + Vite web app / offline PWA (HiDPI Canvas 2D, SVG/PNG export) |
 | `src-tauri/` | Thin Tauri v2 desktop wrapper around `web/dist` (excluded from root Cargo workspace) |
@@ -84,10 +85,11 @@ npm --prefix web test
 npm --prefix web run dev
 ```
 
-To build the static production bundle (output in `web/dist/`, including generated `sw.js` for offline PWA support):
+To build the static production bundle (output in `web/dist/`, including generated `sw.js` for offline PWA support) and run Playwright E2E tests:
 
 ```bash
 npm --prefix web run build
+npm --prefix web run test:e2e
 npm --prefix web run preview
 ```
 
