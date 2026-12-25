@@ -269,6 +269,21 @@ impl Singularity {
         }
     }
 
+    /// Poincaré–Hopf index of this isolated singularity.
+    pub fn poincare_index(&self) -> i32 {
+        match self {
+            Self::Saddle { .. } => -1,
+            Self::Node { .. } | Self::StrongFocus { .. } | Self::WeakFocus { .. } => 1,
+            Self::SemiElementary { stype1, .. } => match stype1 {
+                1..=4 => 0,
+                5 | 8 => 1,
+                6 | 7 => -1,
+                _ => 0,
+            },
+            Self::NonElementary { pb_index, .. } => *pb_index,
+        }
+    }
+
     /// Format a human-readable summary line in the spirit of legacy `.res` logs.
     pub fn format_log(&self) -> String {
         match self {

@@ -24,7 +24,8 @@ pub use blowup::{blow_up_singularity, classify_sectors_and_index, newton_polygon
 pub use error::AnalysisError;
 pub use infinity::{analyze_infinite_mpf, analyze_infinite_rbig, InfiniteAnalysis};
 pub use study::{
-    study_vector_field_mpf, study_vector_field_rbig, GcfInfo, StudyType, VfStudyResult,
+    study_vector_field_mpf, study_vector_field_rbig, GcfInfo, PoincareHopfCheck, StudyType,
+    VfStudyResult,
 };
 pub use types::{
     BlowupStep, BlowupTrajectory, CenterReason, ChartKind, SectorKind, SeparatrixBranch,

@@ -20,8 +20,8 @@ use crate::project::{
     IntegrationSettings, Project, StudyMode, VectorFieldSpec, ViewKind, ViewSettings,
 };
 use crate::scene::{
-    project_curve_traces, separatrix_to_dto, LimitCycleDto, OrbitDto, PolylineDto, SceneSnapshot,
-    SingularityDto, StudyResult,
+    project_curve_traces, separatrix_to_dto, LimitCycleDto, OrbitDto, PoincareHopfDto, PolylineDto,
+    SceneSnapshot, SingularityDto, StudyResult,
 };
 use crate::EngineError;
 
@@ -260,6 +260,7 @@ pub struct Session {
     inf_log: String,
     sing_inf: bool,
     used_numeric_constants: bool,
+    poincare_hopf: Option<PoincareHopfDto>,
 }
 
 impl Session {
@@ -293,6 +294,7 @@ impl Session {
             inf_log: String::new(),
             sing_inf: false,
             used_numeric_constants: false,
+            poincare_hopf: None,
         })
     }
 
@@ -416,6 +418,7 @@ impl Session {
         let mut inf_log = String::new();
         let mut used_num_any = false;
         let mut sing_inf_any = false;
+        let mut poincare_hopf: Option<PoincareHopfDto> = None;
 
         let trace_cfg = TraceConfig::with_bounds(
             self.project.view.x_min.min(-5.0),
@@ -495,6 +498,8 @@ impl Session {
             if n_vf > 1 {
                 fin_log.push_str(&format!("=== Region VF #{i} ===\n"));
                 inf_log.push_str(&format!("=== Region VF #{i} ===\n"));
+            } else if n_curves == 0 {
+                poincare_hopf = Some(PoincareHopfDto::from(&res.poincare_hopf));
             }
             fin_log.push_str(&res.fin_log);
             inf_log.push_str(&res.inf_log);
@@ -581,6 +586,18 @@ impl Session {
             }
         }
 
+        if n_vf > 1 || n_curves > 0 {
+            poincare_hopf = Some(PoincareHopfDto {
+                applicable: false,
+                finite_sum: 0,
+                infinite_sum: 0,
+                sphere_sum: 0,
+                expected: 2,
+                valid: false,
+                note: "Not applicable: piecewise polynomial system".to_owned(),
+            });
+        }
+
         self.compiled = Some(compiled);
         self.reduced_rbig = red_rbig_fields;
         self.shared_params = shared_params;
@@ -596,6 +613,7 @@ impl Session {
         self.inf_log = inf_log;
         self.sing_inf = sing_inf_any;
         self.used_numeric_constants = used_num_any;
+        self.poincare_hopf = poincare_hopf;
 
         on_progress(1.0, "Study complete.");
         self.build_study_result(comp, view)
@@ -634,6 +652,7 @@ impl Session {
             sing_inf: self.sing_inf,
             p: self.project.study.p,
             q: self.project.study.q,
+            poincare_hopf: self.poincare_hopf.clone(),
         })
     }
 

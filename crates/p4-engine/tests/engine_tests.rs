@@ -471,3 +471,31 @@ fn undo_curves_isoclines_continue_orbit_and_validate_integration() {
         .is_err());
     assert!(session.set_integration(base).is_ok());
 }
+
+#[test]
+fn poincare_hopf_dto_populated_for_smooth_and_na_for_piecewise() {
+    let examples = builtin_examples();
+    let saddle = examples
+        .iter()
+        .find(|p| p.name == "Linear Saddle")
+        .unwrap()
+        .clone();
+    let mut s = Session::new(saddle).unwrap();
+    let res = s.study(&mut |_, _| {}, &|| false).unwrap();
+    let ph = res.poincare_hopf.expect("poincare_hopf DTO expected");
+    assert!(ph.applicable);
+    assert!(ph.valid);
+    assert_eq!(ph.sphere_sum, 2);
+    assert_eq!(res.singularities[0].poincare_index, -1);
+
+    let pw = examples
+        .iter()
+        .find(|p| p.name == "Piecewise Filippov Circle")
+        .unwrap()
+        .clone();
+    let mut s_pw = Session::new(pw).unwrap();
+    let res_pw = s_pw.study(&mut |_, _| {}, &|| false).unwrap();
+    let ph_pw = res_pw.poincare_hopf.expect("poincare_hopf DTO expected");
+    assert!(!ph_pw.applicable);
+    assert!(ph_pw.note.contains("piecewise"));
+}

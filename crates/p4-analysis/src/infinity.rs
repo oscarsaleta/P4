@@ -104,20 +104,22 @@ fn classify_inf_point(
 
     if l1.abs() <= tol && l2.abs() <= tol {
         // Non-elementary infinite singularity (de_inf): keep only physical z2 > 0 trajectories
+        // for plotting, while preserving the full-neighborhood Poincaré–Bendixson index on S².
         let res = blow_up_singularity(vf_chart, x0, 0.0, config)?;
+        let pb_index_full = res.pb_index;
         let trajs_u: Vec<BlowupTrajectory> = res
             .trajectories
             .into_iter()
             .filter(|t| trajectory_z2_sign(t) > 0)
             .collect();
-        let (sectors_u, pb_index_u) = classify_sectors_and_index(&trajs_u);
+        let (sectors_u, _) = classify_sectors_and_index(&trajs_u);
         let s1 = Singularity::NonElementary {
             x0,
             y0: 0.0,
             epsilon: config.epsilon,
             trajectories: trajs_u,
             sectors: sectors_u,
-            pb_index: pb_index_u,
+            pb_index: pb_index_full,
             chart,
         };
         log.push_str(&format!("[{}] {}", chart.label(), s1.format_log()));
@@ -126,19 +128,20 @@ fn classify_inf_point(
             if let Some(vf_v) = vf_antipodal {
                 let ac = antipodal_chart(chart);
                 let res_v = blow_up_singularity(vf_v, -x0, 0.0, config)?;
+                let pb_index_v_full = res_v.pb_index;
                 let trajs_v: Vec<BlowupTrajectory> = res_v
                     .trajectories
                     .into_iter()
                     .filter(|t| trajectory_z2_sign(t) > 0)
                     .collect();
-                let (sectors_v, pb_index_v) = classify_sectors_and_index(&trajs_v);
+                let (sectors_v, _) = classify_sectors_and_index(&trajs_v);
                 let s2 = Singularity::NonElementary {
                     x0: -x0,
                     y0: 0.0,
                     epsilon: config.epsilon,
                     trajectories: trajs_v,
                     sectors: sectors_v,
-                    pb_index: pb_index_v,
+                    pb_index: pb_index_v_full,
                     chart: ac,
                 };
                 log.push_str(&format!("[{}] {}", ac.label(), s2.format_log()));

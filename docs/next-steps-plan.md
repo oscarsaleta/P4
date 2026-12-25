@@ -78,7 +78,7 @@ This document captures:
 - [ ] **Complete Filippov piecewise visualization**
   - Style crossing, sliding, and escaping segments of separating curves distinctly on the canvas and in exports.
   - Locate, classify, and render **pseudo-equilibria** and **fold/tangency points** ($\nabla h \cdot f^\pm = 0$) in the Singularities table and plot.
-- [ ] **Poincaré–Hopf index sum verification**
+- [x] **Poincaré–Hopf index sum verification**
   - Compute and display $\sum \operatorname{ind}(p)$ on the Poincaré sphere (expected sum $= 2$ for isolated singularities on $S^2$, accounting for antipodal pairing) as an automatic topological sanity check after every study.
 - [ ] **Exact Hamiltonian $H(x, y)$ & Bendixson–Dulac divergence check**
   - Compute and display the exact Hamiltonian $H(x, y)$ when a Hamiltonian center is identified.
