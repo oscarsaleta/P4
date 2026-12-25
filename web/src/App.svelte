@@ -14,6 +14,7 @@
   import ZoomWindow from './components/ZoomWindow.svelte';
   import { CancelledError, EngineClient } from './lib/engineClient';
   import { triggerDownload } from './lib/exportSvg';
+  import { decodeProjectFromHash, encodeProjectToHash } from './lib/urlState';
   import {
     THEME_STORAGE_KEY,
     adaptPaletteForTheme,
@@ -194,17 +195,65 @@
     }
   });
 
+  async function applyHashProject(hash: string): Promise<boolean> {
+    const decoded = await decodeProjectFromHash(hash);
+    if (!decoded) return false;
+    try {
+      const normalized = await engine.parseProject(JSON.stringify(decoded));
+      project = applyThemePaletteToProject(normalized);
+      return true;
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+      return false;
+    }
+  }
+
   onMount(async () => {
     try {
       const [ver, exs] = await Promise.all([engine.version(), engine.builtinExamples()]);
       wasmVersion = ver;
       examples = exs;
+      if (window.location.hash.startsWith('#p4=')) {
+        const loaded = await applyHashProject(window.location.hash);
+        if (loaded) {
+          statusMsg = 'Loaded shared project from URL';
+        }
+      }
       await runStudy();
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
       statusMsg = 'Initialization failed';
     }
   });
+
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    const onHashChange = () => {
+      if (window.location.hash.startsWith('#p4=')) {
+        void applyHashProject(window.location.hash).then((ok) => {
+          if (ok && !busy) {
+            void runStudy();
+          }
+        });
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  });
+
+  async function shareProjectUrl(): Promise<void> {
+    try {
+      const snapshot = $state.snapshot(project) as Project;
+      const hash = await encodeProjectToHash(snapshot);
+      window.history.replaceState(null, '', hash);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(window.location.href).catch(() => undefined);
+      }
+      statusMsg = 'Share link updated in URL and copied to clipboard';
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+    }
+  }
 
   onDestroy(() => {
     if (paramRefreshTimer !== null) {
@@ -954,6 +1003,7 @@
     onprojectnamechange={(name) => (project.name = name)}
     onloadexample={loadExample}
     onsavejson={saveJson}
+    onshare={shareProjectUrl}
     onimportfile={handleFileImport}
     onopenhelp={() => (helpOpen = true)}
     onopenabout={() => (aboutOpen = true)}

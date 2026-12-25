@@ -13,6 +13,7 @@
     onprojectnamechange: (name: string) => void;
     onloadexample: (idx: number) => void;
     onsavejson: () => void;
+    onshare: () => void;
     onimportfile: (file: File) => void;
     onopenhelp: () => void;
     onopenabout: () => void;
@@ -31,6 +32,7 @@
     onprojectnamechange,
     onloadexample,
     onsavejson,
+    onshare,
     onimportfile,
     onopenhelp,
     onopenabout,
@@ -42,7 +44,14 @@
   const showBuildTooltip = hasBuildInfo(BUILD_INFO);
   const commitTimestampLabel = formatCommitTimestamp(BUILD_INFO.commitTimestamp);
   let versionTooltipDismissed = $state(false);
+  let shareCopied = $state(false);
   let fileInputEl: HTMLInputElement | undefined = $state();
+
+  function handleShareClick(): void {
+    onshare();
+    shareCopied = true;
+    setTimeout(() => (shareCopied = false), 1800);
+  }
 
   function handleFileChange(e: Event): void {
     const input = e.currentTarget as HTMLInputElement;
@@ -120,6 +129,9 @@
       </select>
     {/if}
 
+    <button type="button" onclick={handleShareClick} title="Encode current project into a shareable #p4= URL and copy link">
+      {shareCopied ? 'Copied!' : 'Share'}
+    </button>
     <button type="button" onclick={onsavejson}>Save JSON</button>
     <button type="button" disabled={busy} onclick={() => fileInputEl?.click()}>Import</button>
     <input bind:this={fileInputEl} type="file" accept=".json,.inp" hidden onchange={handleFileChange} />
