@@ -38,7 +38,7 @@
   let canvasEl: HTMLCanvasElement | undefined = $state();
   let width = $state(0);
   let heightPx = $state(0);
-  let cam: Camera | null = $state(null);
+  let cam: Camera | null = $state.raw(null);
   let userMoved = false;
   let dragging = $state(false);
   let moved = $state(false);
@@ -83,7 +83,7 @@
       canvasEl.width = targetW;
       canvasEl.height = targetH;
     }
-    const ctx = canvasEl.getContext('2d');
+    const ctx = canvasEl.getContext('2d', { alpha: false });
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     renderScene(ctx, width, heightPx, cam, scene);

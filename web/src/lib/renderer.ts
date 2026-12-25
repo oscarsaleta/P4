@@ -199,17 +199,168 @@ export function singularityColor(s: SingularityDto, p: ColorPalette): string {
   }
 }
 
-function drawPolyline(
+const MIN_SEG_DIST_SQ = 0.75 * 0.75;
+
+function collectFlowArrowsForSubPath(
+  subPts: number[],
+  width: number,
+  height: number,
+  dirSign: number,
+  arrowTips: number[],
+): void {
+  const numPts = subPts.length / 2;
+  if (numPts < 2) return;
+  let totalLen = 0;
+  for (let i = 2; i < subPts.length; i += 2) {
+    totalLen += Math.hypot(subPts[i] - subPts[i - 2], subPts[i + 1] - subPts[i - 1]);
+  }
+  if (totalLen < 36) return;
+
+  const spacing = 120;
+  const targets: number[] = [];
+  if (totalLen < spacing) {
+    targets.push(totalLen * 0.5);
+  } else {
+    for (let d = spacing * 0.5; d < totalLen - 20; d += spacing) {
+      targets.push(d);
+    }
+  }
+
+  let tIdx = 0;
+  let accum = 0;
+  for (let i = 2; i < subPts.length && tIdx < targets.length; i += 2) {
+    const x0 = subPts[i - 2];
+    const y0 = subPts[i - 1];
+    const x1 = subPts[i];
+    const y1 = subPts[i + 1];
+    const segLen = Math.hypot(x1 - x0, y1 - y0);
+    if (segLen < 1e-6) continue;
+    while (tIdx < targets.length && accum + segLen >= targets[tIdx]) {
+      const f = (targets[tIdx] - accum) / segLen;
+      const ax = x0 + f * (x1 - x0);
+      const ay = y0 + f * (y1 - y0);
+      if (ax >= -10 && ax <= width + 10 && ay >= -10 && ay <= height + 10) {
+        const tx = ((x1 - x0) / segLen) * dirSign;
+        const ty = ((y1 - y0) / segLen) * dirSign;
+        arrowTips.push(ax, ay, tx, ty);
+      }
+      tIdx += 1;
+    }
+    accum += segLen;
+  }
+}
+
+function appendDecimatedPolyline(
   ctx: CanvasRenderingContext2D,
   line: PolylineDto,
+  width: number,
+  height: number,
+  halfW: number,
+  halfH: number,
+  camCx: number,
+  camCy: number,
+  camScale: number,
+  subPts: number[] | null,
+  arrowTips: number[] | null,
+): boolean {
+  const pts = line.points;
+  if (pts.length < 2) return false;
+  const collectArrows = subPts !== null && arrowTips !== null && pts.length >= 3;
+  const dirSign = (line.flow_dir ?? 1) < 0 ? -1 : 1;
+
+  let started = false;
+  let moved = false;
+  let hasPending = false;
+  let drewSegment = false;
+  let lastX = 0;
+  let lastY = 0;
+  let pendingX = 0;
+  let pendingY = 0;
+
+  const flushSubPath = () => {
+    if (!started) return;
+    if (hasPending) {
+      if (!moved) {
+        ctx.moveTo(lastX, lastY);
+        moved = true;
+      }
+      ctx.lineTo(pendingX, pendingY);
+      drewSegment = true;
+      if (collectArrows) subPts.push(pendingX, pendingY);
+    }
+    if (collectArrows) {
+      if (subPts.length >= 4) {
+        collectFlowArrowsForSubPath(subPts, width, height, dirSign, arrowTips);
+      }
+      subPts.length = 0;
+    }
+    started = false;
+    moved = false;
+    hasPending = false;
+  };
+
+  for (let i = 0; i < pts.length; i++) {
+    const pt = pts[i];
+    const u = pt[0];
+    const v = pt[1];
+    if (!Number.isFinite(u) || !Number.isFinite(v)) {
+      flushSubPath();
+      continue;
+    }
+    const x = halfW + (u - camCx) * camScale;
+    const y = halfH - (v - camCy) * camScale;
+    if (!started) {
+      lastX = x;
+      lastY = y;
+      started = true;
+      moved = false;
+      hasPending = false;
+      if (collectArrows) subPts.push(x, y);
+      continue;
+    }
+    const dx = x - lastX;
+    const dy = y - lastY;
+    if (dx * dx + dy * dy >= MIN_SEG_DIST_SQ) {
+      if (!moved) {
+        ctx.moveTo(lastX, lastY);
+        moved = true;
+      }
+      ctx.lineTo(x, y);
+      drewSegment = true;
+      lastX = x;
+      lastY = y;
+      hasPending = false;
+      if (collectArrows) subPts.push(x, y);
+    } else {
+      pendingX = x;
+      pendingY = y;
+      hasPending = true;
+    }
+  }
+  flushSubPath();
+  return drewSegment;
+}
+
+function drawBatchedPolylines(
+  ctx: CanvasRenderingContext2D,
+  lines: PolylineDto[],
   width: number,
   height: number,
   cam: Camera,
   color: string,
   lineWidth: number,
   dash?: number[],
+  showArrows = false,
 ): void {
-  if (line.points.length < 2) return;
+  if (lines.length === 0) return;
+  const halfW = width / 2;
+  const halfH = height / 2;
+  const camCx = cam.cx;
+  const camCy = cam.cy;
+  const camScale = cam.scale;
+  const subPts: number[] | null = showArrows ? [] : null;
+  const arrowTips: number[] | null = showArrows ? [] : null;
+
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = lineWidth;
@@ -217,21 +368,54 @@ function drawPolyline(
   ctx.lineCap = 'round';
   if (dash) ctx.setLineDash(dash);
   ctx.beginPath();
-  let started = false;
-  for (const [u, v] of line.points) {
-    if (!Number.isFinite(u) || !Number.isFinite(v)) {
-      started = false;
-      continue;
-    }
-    const [x, y] = worldToScreen(u, v, width, height, cam);
-    if (!started) {
-      ctx.moveTo(x, y);
-      started = true;
-    } else {
-      ctx.lineTo(x, y);
+  let drewAny = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (
+      appendDecimatedPolyline(
+        ctx,
+        lines[i],
+        width,
+        height,
+        halfW,
+        halfH,
+        camCx,
+        camCy,
+        camScale,
+        subPts,
+        arrowTips,
+      )
+    ) {
+      drewAny = true;
     }
   }
-  ctx.stroke();
+  if (drewAny) {
+    ctx.stroke();
+  }
+
+  if (arrowTips && arrowTips.length > 0) {
+    const size = 5.5;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < arrowTips.length; i += 4) {
+      const ax = arrowTips[i];
+      const ay = arrowTips[i + 1];
+      const tx = arrowTips[i + 2];
+      const ty = arrowTips[i + 3];
+      const px = -ty;
+      const py = tx;
+      ctx.moveTo(ax + size * tx, ay + size * ty);
+      ctx.lineTo(
+        ax - 0.8 * size * tx + 0.55 * size * px,
+        ay - 0.8 * size * ty + 0.55 * size * py,
+      );
+      ctx.lineTo(
+        ax - 0.8 * size * tx - 0.55 * size * px,
+        ay - 0.8 * size * ty - 0.55 * size * py,
+      );
+      ctx.closePath();
+    }
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -249,6 +433,11 @@ function drawDirectionField(
     Math.min(18, Math.min(width, height) / Math.max(12, Math.sqrt(arrows.length) * 2.1)),
   );
   const headLen = 3.5;
+  const halfW = width / 2;
+  const halfH = height / 2;
+  const camCx = cam.cx;
+  const camCy = cam.cy;
+  const camScale = cam.scale;
 
   // Batch all shafts into one stroke() call and all heads into one fill() call.
   const tips: number[] = [];
@@ -259,13 +448,15 @@ function drawDirectionField(
   ctx.lineWidth = 1.1;
   ctx.lineCap = 'round';
   ctx.beginPath();
-  for (const a of arrows) {
+  for (let i = 0; i < arrows.length; i++) {
+    const a = arrows[i];
     const [u, v] = a.pos;
     const [dx, dy] = a.dir;
     if (!Number.isFinite(u) || !Number.isFinite(v) || !Number.isFinite(dx) || !Number.isFinite(dy)) {
       continue;
     }
-    const [sx, sy] = worldToScreen(u, v, width, height, cam);
+    const sx = halfW + (u - camCx) * camScale;
+    const sy = halfH - (v - camCy) * camScale;
     if (sx < -20 || sx > width + 20 || sy < -20 || sy > height + 20) continue;
     // Note: screen y points downward while world v points upward
     const ndx = dx;
@@ -302,76 +493,6 @@ function drawDirectionField(
     }
     ctx.fill();
   }
-  ctx.restore();
-}
-
-function drawFlowArrows(
-  ctx: CanvasRenderingContext2D,
-  line: PolylineDto,
-  width: number,
-  height: number,
-  cam: Camera,
-  color: string,
-): void {
-  if (line.points.length < 3) return;
-  const dirSign = (line.flow_dir ?? 1) < 0 ? -1 : 1;
-  // Convert polyline to screen coords and measure cumulative arc length
-  const pts: [number, number][] = [];
-  for (const [u, v] of line.points) {
-    if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
-    pts.push(worldToScreen(u, v, width, height, cam));
-  }
-  if (pts.length < 3) return;
-  let totalLen = 0;
-  for (let i = 1; i < pts.length; i++) {
-    totalLen += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  }
-  if (totalLen < 36) return;
-
-  const spacing = 120;
-  const targets: number[] = [];
-  if (totalLen < spacing) {
-    targets.push(totalLen * 0.5);
-  } else {
-    for (let d = spacing * 0.5; d < totalLen - 20; d += spacing) {
-      targets.push(d);
-    }
-  }
-
-  ctx.save();
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  let tIdx = 0;
-  let accum = 0;
-  let drewAny = false;
-  const size = 5.5;
-  for (let i = 1; i < pts.length && tIdx < targets.length; i++) {
-    const x0 = pts[i - 1][0];
-    const y0 = pts[i - 1][1];
-    const x1 = pts[i][0];
-    const y1 = pts[i][1];
-    const segLen = Math.hypot(x1 - x0, y1 - y0);
-    if (segLen < 1e-6) continue;
-    while (tIdx < targets.length && accum + segLen >= targets[tIdx]) {
-      const f = (targets[tIdx] - accum) / segLen;
-      const ax = x0 + f * (x1 - x0);
-      const ay = y0 + f * (y1 - y0);
-      if (ax >= -10 && ax <= width + 10 && ay >= -10 && ay <= height + 10) {
-        const tx = ((x1 - x0) / segLen) * dirSign;
-        const ty = ((y1 - y0) / segLen) * dirSign;
-        const px = -ty;
-        const py = tx;
-        ctx.moveTo(ax + size * tx, ay + size * ty);
-        ctx.lineTo(ax - 0.8 * size * tx + 0.55 * size * px, ay - 0.8 * size * ty + 0.55 * size * py);
-        ctx.lineTo(ax - 0.8 * size * tx - 0.55 * size * px, ay - 0.8 * size * ty - 0.55 * size * py);
-        ctx.closePath();
-        drewAny = true;
-      }
-      tIdx += 1;
-    }
-    accum += segLen;
-  }
-  if (drewAny) ctx.fill();
   ctx.restore();
 }
 
@@ -532,63 +653,132 @@ export function renderScene(
   }
 
   if (study) {
-    for (const c of study.gcf_curves) {
-      drawPolyline(ctx, c, width, height, cam, palette.gcf, 1.5, [6, 4]);
-    }
-    for (const c of study.separating_curves) {
-      if (c.filippov_mode === 'sliding') {
-        drawPolyline(
-          ctx,
-          c,
-          width,
-          height,
-          cam,
-          palette.filippov_sliding ?? '#d97706',
-          3.0,
-        );
-      } else if (c.filippov_mode === 'escaping') {
-        drawPolyline(
-          ctx,
-          c,
-          width,
-          height,
-          cam,
-          palette.filippov_escaping ?? '#be185d',
-          2.6,
-          [2, 4],
-        );
-      } else {
-        drawPolyline(ctx, c, width, height, cam, palette.separating_curve, 1.8, [6, 4]);
+    drawBatchedPolylines(ctx, study.gcf_curves, width, height, cam, palette.gcf, 1.5, [6, 4]);
+    if (study.separating_curves.length > 0) {
+      const regular: PolylineDto[] = [];
+      const escaping: PolylineDto[] = [];
+      const sliding: PolylineDto[] = [];
+      for (const c of study.separating_curves) {
+        if (c.filippov_mode === 'sliding') {
+          sliding.push(c);
+        } else if (c.filippov_mode === 'escaping') {
+          escaping.push(c);
+        } else {
+          regular.push(c);
+        }
       }
+      drawBatchedPolylines(ctx, regular, width, height, cam, palette.separating_curve, 1.8, [6, 4]);
+      drawBatchedPolylines(
+        ctx,
+        escaping,
+        width,
+        height,
+        cam,
+        palette.filippov_escaping ?? '#be185d',
+        2.6,
+        [2, 4],
+      );
+      drawBatchedPolylines(
+        ctx,
+        sliding,
+        width,
+        height,
+        cam,
+        palette.filippov_sliding ?? '#d97706',
+        3.0,
+      );
     }
   }
 
-  for (const c of scene.arbitraryCurves) {
-    drawPolyline(ctx, c, width, height, cam, palette.arbitrary_curve, 1.5);
-  }
-  for (const c of scene.isoclines) {
-    drawPolyline(ctx, c, width, height, cam, palette.isocline, 1.2, [3, 3]);
-  }
+  drawBatchedPolylines(ctx, scene.arbitraryCurves, width, height, cam, palette.arbitrary_curve, 1.5);
+  drawBatchedPolylines(ctx, scene.isoclines, width, height, cam, palette.isocline, 1.2, [3, 3]);
+
   const showArrows = scene.showFlowArrows !== false;
-  for (const orb of scene.orbits) {
-    for (const seg of orb.segments) {
-      drawPolyline(ctx, seg, width, height, cam, palette.orbit, 1.5);
-      if (showArrows) drawFlowArrows(ctx, seg, width, height, cam, palette.orbit);
+  if (scene.orbits.length > 0) {
+    const orbitSegs: PolylineDto[] = [];
+    for (const orb of scene.orbits) {
+      for (const seg of orb.segments) {
+        orbitSegs.push(seg);
+      }
     }
+    drawBatchedPolylines(
+      ctx,
+      orbitSegs,
+      width,
+      height,
+      cam,
+      palette.orbit,
+      1.5,
+      undefined,
+      showArrows,
+    );
   }
-  for (const sep of scene.separatrices) {
-    for (const seg of sep.segments) {
-      const col = seg.stable === false ? palette.sep_unstable : palette.sep_stable;
-      drawPolyline(ctx, seg, width, height, cam, col, 1.8);
-      if (showArrows) drawFlowArrows(ctx, seg, width, height, cam, col);
+  if (scene.separatrices.length > 0) {
+    const sepStable: PolylineDto[] = [];
+    const sepUnstable: PolylineDto[] = [];
+    for (const sep of scene.separatrices) {
+      for (const seg of sep.segments) {
+        if (seg.stable === false) {
+          sepUnstable.push(seg);
+        } else {
+          sepStable.push(seg);
+        }
+      }
     }
+    drawBatchedPolylines(
+      ctx,
+      sepStable,
+      width,
+      height,
+      cam,
+      palette.sep_stable,
+      1.8,
+      undefined,
+      showArrows,
+    );
+    drawBatchedPolylines(
+      ctx,
+      sepUnstable,
+      width,
+      height,
+      cam,
+      palette.sep_unstable,
+      1.8,
+      undefined,
+      showArrows,
+    );
   }
-  for (const lc of scene.limitCycles) {
-    const col = lc.stability === 'unstable' ? palette.limit_cycle_unstable : palette.limit_cycle_stable;
-    for (const seg of lc.orbit.segments) {
-      drawPolyline(ctx, seg, width, height, cam, col, 2.4);
-      if (showArrows) drawFlowArrows(ctx, seg, width, height, cam, col);
+  if (scene.limitCycles.length > 0) {
+    const lcStable: PolylineDto[] = [];
+    const lcUnstable: PolylineDto[] = [];
+    for (const lc of scene.limitCycles) {
+      const bucket = lc.stability === 'unstable' ? lcUnstable : lcStable;
+      for (const seg of lc.orbit.segments) {
+        bucket.push(seg);
+      }
     }
+    drawBatchedPolylines(
+      ctx,
+      lcStable,
+      width,
+      height,
+      cam,
+      palette.limit_cycle_stable,
+      2.4,
+      undefined,
+      showArrows,
+    );
+    drawBatchedPolylines(
+      ctx,
+      lcUnstable,
+      width,
+      height,
+      cam,
+      palette.limit_cycle_unstable,
+      2.4,
+      undefined,
+      showArrows,
+    );
   }
 
   if (scene.lcDraftPoint) {
