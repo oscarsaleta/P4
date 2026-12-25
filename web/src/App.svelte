@@ -2,6 +2,7 @@
   import { onDestroy, onMount, untrack } from 'svelte';
   import HelpAboutDialogs from './components/HelpAboutDialogs.svelte';
   import Legend from './components/Legend.svelte';
+  import ParameterSliders from './components/ParameterSliders.svelte';
   import PlotCanvas from './components/PlotCanvas.svelte';
   import ReturnMapPlot from './components/ReturnMapPlot.svelte';
   import ZoomWindow from './components/ZoomWindow.svelte';
@@ -83,6 +84,13 @@
   let dirFieldDensity = $state(16);
   let showFlowArrows = $state(true);
   let directionField = $state<DirectionArrowDto[]>([]);
+  let orbitSeeds = $state<{ x: number; y: number; mode: 'fwd' | 'bwd' | 'both' }[]>([]);
+  let autoPortraitActive = $state(false);
+  let autoSepsActive = $state(false);
+  let refreshLimitCyclesOnScrub = $state(false);
+  let paramRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let paramRefreshRunning = $state(false);
+  let paramRefreshPending = false;
 
   let busy = $state(false);
   let progress = $state<number | null>(null);
@@ -200,11 +208,18 @@
   });
 
   onDestroy(() => {
+    if (paramRefreshTimer !== null) {
+      clearTimeout(paramRefreshTimer);
+      paramRefreshTimer = null;
+    }
     engine.dispose();
   });
 
   function clearOverlays(): void {
     orbits = [];
+    orbitSeeds = [];
+    autoPortraitActive = false;
+    autoSepsActive = false;
     separatrices = [];
     connections = [];
     arbitraryCurves = [];
@@ -331,6 +346,7 @@
         added.push(await engine.integrateOrbit(x, y, -1, view));
       }
       orbits = [...orbits, ...added];
+      orbitSeeds = [...orbitSeeds, { x, y, mode }];
       overlayKey += 1;
       statusMsg = `Added orbit at (${x.toFixed(3)}, ${y.toFixed(3)})`;
     } catch (err) {
@@ -387,6 +403,7 @@
       const view = $state.snapshot(project.view) as ViewSettings;
       const seps = await engine.plotAllSeparatrices(view);
       separatrices = seps;
+      autoSepsActive = true;
       const snap = await engine.projectFullScene(view);
       connections = snap.connections ?? [];
       overlayKey += 1;
@@ -422,6 +439,9 @@
       separatrices = res.separatrices;
       orbits = res.orbits;
       connections = res.connections;
+      autoPortraitActive = true;
+      autoSepsActive = true;
+      orbitSeeds = [];
       overlayKey += 1;
       statusMsg =
         connections.length > 0
@@ -658,6 +678,88 @@
       orbitY = Number(ry.toFixed(4));
       await integrateAt(rx, ry, 'both');
     }
+  }
+
+  async function refreshAfterParamChange(): Promise<void> {
+    if (paramRefreshRunning) {
+      paramRefreshPending = true;
+      return;
+    }
+    paramRefreshRunning = true;
+    errorMsg = null;
+    try {
+      const snapshot = $state.snapshot(project) as Project;
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const res = await engine.study(snapshot);
+      studyResult = res;
+      studyKey += 1;
+      if (autoPortraitActive) {
+        const ap = await engine.autoPortrait(undefined, view);
+        separatrices = ap.separatrices;
+        orbits = ap.orbits;
+        connections = ap.connections;
+      } else {
+        if (autoSepsActive) {
+          separatrices = await engine.plotAllSeparatrices(view);
+          const snap = await engine.projectFullScene(view);
+          connections = snap.connections ?? [];
+        } else {
+          separatrices = [];
+          connections = [];
+        }
+        const reOrbits: OrbitDto[] = [];
+        for (const seed of orbitSeeds.slice(-16)) {
+          if (seed.mode === 'fwd' || seed.mode === 'both') {
+            reOrbits.push(await engine.integrateOrbit(seed.x, seed.y, 1, view));
+          }
+          if (seed.mode === 'bwd' || seed.mode === 'both') {
+            reOrbits.push(await engine.integrateOrbit(seed.x, seed.y, -1, view));
+          }
+        }
+        orbits = reOrbits;
+      }
+      if (showDirectionField) {
+        directionField = await engine.computeDirectionField(dirFieldDensity, view);
+      } else {
+        directionField = [];
+      }
+      if (refreshLimitCyclesOnScrub && lastLcSearch) {
+        const lcRes = await engine.inspectLimitCycles(
+          lastLcSearch.p0,
+          lastLcSearch.p1,
+          Math.max(4, Math.round(lcGrid)),
+          lastLcSearch.section_space,
+          view,
+        );
+        lastLcSearch = lcRes;
+        limitCycles = lcRes.cycles;
+      } else {
+        limitCycles = [];
+      }
+      overlayKey += 1;
+      statusMsg = `Updated — ${res.singularities.length} singularities`;
+    } catch (err) {
+      if (!(err instanceof CancelledError)) {
+        errorMsg = err instanceof Error ? err.message : String(err);
+      }
+    } finally {
+      paramRefreshRunning = false;
+      if (paramRefreshPending) {
+        paramRefreshPending = false;
+        void refreshAfterParamChange();
+      }
+    }
+  }
+
+  function onParamSliderChange(vfIndex: number, paramIndex: number, nextValue: string): void {
+    const vf = project.vector_fields[vfIndex];
+    if (!vf || !vf.params[paramIndex]) return;
+    vf.params[paramIndex].value = nextValue;
+    if (paramRefreshTimer !== null) clearTimeout(paramRefreshTimer);
+    paramRefreshTimer = setTimeout(() => {
+      paramRefreshTimer = null;
+      void refreshAfterParamChange();
+    }, 80);
   }
 
   function addVectorField(): void {
@@ -1047,6 +1149,13 @@
             </fieldset>
           {/each}
           <button type="button" onclick={addVectorField}>+ Add Vector Field Piece</button>
+          <ParameterSliders
+            vectorFields={project.vector_fields}
+            refreshLimitCycles={refreshLimitCyclesOnScrub}
+            isbusy={busy || paramRefreshRunning}
+            onchangeparam={onParamSliderChange}
+            onrefreshlcchange={(v) => (refreshLimitCyclesOnScrub = v)}
+          />
 
         {:else if sidebarTab === 'piecewise'}
           <section class="card">
@@ -1135,8 +1244,8 @@
               <button type="button" class="small" disabled={!studyResult || busy || !!integrationError} onclick={() => integrateAt(orbitX, orbitY, 'bwd')}>Backward</button>
               <button type="button" class="small" disabled={!studyResult || busy || !!integrationError} onclick={() => integrateAt(orbitX, orbitY, 'both')}>Both</button>
               <button type="button" class="small" disabled={!studyResult || busy || orbits.length === 0 || !!integrationError} onclick={continueOrbit}>Continue</button>
-              <button type="button" class="small" disabled={busy || orbits.length === 0} onclick={async () => { await engine.undoOrbit(); orbits = orbits.slice(0, -1); overlayKey += 1; }}>Undo</button>
-              <button type="button" class="small danger" disabled={busy || orbits.length === 0} onclick={async () => { await engine.clearOrbits(); orbits = []; overlayKey += 1; }}>Clear</button>
+              <button type="button" class="small" disabled={busy || orbits.length === 0} onclick={async () => { await engine.undoOrbit(); orbits = orbits.slice(0, -1); orbitSeeds = orbitSeeds.slice(0, -1); overlayKey += 1; }}>Undo</button>
+              <button type="button" class="small danger" disabled={busy || orbits.length === 0} onclick={async () => { await engine.clearOrbits(); orbits = []; orbitSeeds = []; autoPortraitActive = false; overlayKey += 1; }}>Clear</button>
             </div>
           </section>
 
@@ -1145,7 +1254,7 @@
             <div class="btn-row">
               <button type="button" class="small primary" disabled={!studyResult || busy || !!integrationError} onclick={runAutoPortrait}>Auto Portrait</button>
               <button type="button" class="small" disabled={!studyResult || busy || !!integrationError} onclick={plotAllSeps}>Plot All Separatrices</button>
-              <button type="button" class="small danger" disabled={busy || separatrices.length === 0} onclick={async () => { await engine.clearSeparatrices(); separatrices = []; connections = []; overlayKey += 1; }}>Clear</button>
+              <button type="button" class="small danger" disabled={busy || separatrices.length === 0} onclick={async () => { await engine.clearSeparatrices(); separatrices = []; connections = []; autoSepsActive = false; autoPortraitActive = false; overlayKey += 1; }}>Clear</button>
             </div>
             {#if connections.length > 0}
               <ul class="lc-list">

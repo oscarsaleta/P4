@@ -62,7 +62,7 @@ This document captures:
 
 ### Track A — Interactive Exploration & Visualization
 
-- [ ] **Interactive parameter sliders & bifurcation explorer**
+- [x] **Interactive parameter sliders & bifurcation explorer**
   - Add per-parameter min/max/step sliders (plus play/pause animation) with debounced re-study and overlay refresh for exploring Hopf, saddle-node, homoclinic, and Bautin bifurcations in real time.
 - [x] **Direction field (quiver) & trajectory flow arrows**
   - Add an optional normalized direction field overlay on the Poincaré disc, PL annulus, and planar views, plus directional arrowheads along orbits, separatrices, and limit cycles to improve immediate readability in interactive use and exported figures.

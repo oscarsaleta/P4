@@ -62,7 +62,13 @@ Canonical schema defined in [`crates/p4-engine/src/project.rs`](../crates/p4-eng
 - `study.mode`: `"all"` | `"finite_only"` | `"infinite_only"` | `"one_point"`.
 - `view.kind`: `"disc"` | `"plane"` | `"u1"` | `"u2"` | `"v1"` | `"v2"`.
 - `vf_regions` / `curve_regions`: `{ "index": usize, "signs": Vec<-1 | 1> }` where `signs.len() == separating_curves.len()`.
-- Scene output DTOs (`StudyResult`, `SingularityDto`, `OrbitDto`, `PolylineDto`, `CrossingDto`, `LimitCycleDto`) are defined in [`crates/p4-engine/src/scene.rs`](../crates/p4-engine/src/scene.rs).
+- Scene output DTOs (`StudyResult`, `SingularityDto`, `PoincareHopfDto`, `BendixsonDulacDto`, `OrbitDto`, `PolylineDto`, `CrossingDto`, `LimitCycleDto`, `LimitCycleSearchDto`, `ReturnMapSampleDto`, `DirectionArrowDto`, `SaddleConnectionDto`, `AutoPortraitDto`) are defined in [`crates/p4-engine/src/scene.rs`](../crates/p4-engine/src/scene.rs).
+  - `StudyResult` includes optional default-backed diagnostics: `poincare_hopf`, `hamiltonian`, and `bendixson_dulac`.
+  - `SingularityDto` includes `poincare_index` and supports `kind: "pseudo_equilibrium" | "fold_point"` for piecewise Filippov boundaries.
+  - `PolylineDto` includes optional `filippov_mode` (`"crossing" | "sliding" | "escaping" | "tangent"`) and `flow_dir` (`1 | -1`, default `1`).
+  - `LimitCycleDto` includes `seed_view` and physical `period`.
+  - `SceneSnapshot` includes `connections: Vec<SaddleConnectionDto>`.
+  - `ColorPalette` includes default-backed Filippov styling keys: `filippov_sliding`, `filippov_escaping`, `pseudo_equilibrium`, and `fold_point`.
 
 ---
 
