@@ -46,7 +46,7 @@ test('exercises keyboard shortcuts, tools, hover-linking, and zoom window', asyn
 
   // Auto Portrait via shortcut A
   await page.keyboard.press('a');
-  await expect(page.locator('.status-row')).toContainText(/Auto Portrait/, { timeout: 20_000 });
+  await expect(page.locator('.status-row')).toContainText(/Auto Portrait:/, { timeout: 20_000 });
 
   // Direction field toggle via shortcut F
   await page.keyboard.press('f');
@@ -136,11 +136,58 @@ test('exports valid SVG, PDF, TikZ, and PNG files via p4-export WASM', async ({ 
   await page.goto('/');
   await waitForStudyComplete(page);
 
-  const checkDownload = async (buttonName: string, check: (buf: Buffer) => void) => {
+  const exportTrigger = page.getByRole('button', { name: 'Export', exact: true });
+  const exportMenu = page.getByRole('menu', { name: 'Export' });
+  await expect(exportTrigger).toHaveAttribute('aria-expanded', 'false');
+
+  // Open menu and toggle legend / PNG scale without closing menu
+  await exportTrigger.click();
+  await expect(exportTrigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(exportMenu).toBeVisible();
+
+  const legendToggle = page.getByRole('menuitemcheckbox', { name: 'Include legend' });
+  await expect(legendToggle).toHaveAttribute('aria-checked', 'true');
+  await legendToggle.click();
+  await expect(legendToggle).toHaveAttribute('aria-checked', 'false');
+  await expect(exportMenu).toBeVisible();
+  await legendToggle.click();
+  await expect(legendToggle).toHaveAttribute('aria-checked', 'true');
+
+  const scale3x = page.getByRole('menuitemradio', { name: '3× Print' });
+  const scale2x = page.getByRole('menuitemradio', { name: '2× Retina' });
+  await scale3x.click();
+  await expect(scale3x).toHaveAttribute('aria-checked', 'true');
+  await expect(exportMenu).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: /Export PNG/ })).toContainText('3×');
+  await scale2x.click();
+  await expect(scale2x).toHaveAttribute('aria-checked', 'true');
+
+  // Close menu with Escape and confirm focus restoration + Orbit + preserved
+  await page.keyboard.press('Escape');
+  await expect(exportMenu).toBeHidden();
+  await expect(exportTrigger).toHaveAttribute('aria-expanded', 'false');
+
+  await page.keyboard.press('2');
+  const orbitPlus = page.getByRole('button', { name: 'Orbit +', exact: true });
+  await expect(orbitPlus).toHaveAttribute('aria-pressed', 'true');
+
+  await exportTrigger.click();
+  await expect(exportMenu).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: /Export SVG/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(exportMenu).toBeHidden();
+  await expect(exportTrigger).toBeFocused();
+  await expect(orbitPlus).toHaveAttribute('aria-pressed', 'true');
+
+  const checkDownload = async (itemName: RegExp | string, check: (buf: Buffer) => void) => {
+    await exportTrigger.click();
+    await expect(exportMenu).toBeVisible();
     const [dl] = await Promise.all([
       page.waitForEvent('download'),
-      page.getByRole('button', { name: buttonName, exact: true }).click(),
+      page.getByRole('menuitem', { name: itemName, exact: true }).click(),
     ]);
+    await expect(exportMenu).toBeHidden();
     const path = await dl.path();
     expect(path).not.toBeNull();
     const buf = await readFile(path!);
@@ -152,15 +199,77 @@ test('exports valid SVG, PDF, TikZ, and PNG files via p4-export WASM', async ({ 
     const text = buf.toString('utf8');
     expect(text).toContain('<svg ');
   });
-  await checkDownload('PDF', (buf) => {
+  await checkDownload('Export PDF', (buf) => {
     expect(buf.subarray(0, 9).toString('latin1')).toBe('%PDF-1.4\n');
   });
-  await checkDownload('TikZ', (buf) => {
+  await checkDownload('Export TikZ', (buf) => {
     expect(buf.toString('utf8')).toContain('\\begin{tikzpicture}');
   });
   await checkDownload('Export PNG', (buf) => {
     expect(buf.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   });
+});
+
+test('keeps plot toolbar single-row on desktop and fits export menu on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await waitForStudyComplete(page);
+
+  const panBtn = page.getByRole('button', { name: 'Pan', exact: true });
+  const autoPortraitBtn = page.getByRole('button', { name: 'Auto Portrait', exact: true });
+  const exportTrigger = page.getByRole('button', { name: 'Export', exact: true });
+  const exportMenu = page.getByRole('menu', { name: 'Export' });
+
+  const panBox = await panBtn.boundingBox();
+  const exportBox = await exportTrigger.boundingBox();
+  expect(panBox).not.toBeNull();
+  expect(exportBox).not.toBeNull();
+  expect(Math.abs(exportBox!.y - panBox!.y)).toBeLessThanOrEqual(8);
+  expect(exportBox!.x + exportBox!.width).toBeLessThanOrEqual(1280);
+
+  await exportTrigger.click();
+  await expect(exportMenu).toBeVisible();
+  const desktopMenuBox = await exportMenu.boundingBox();
+  expect(desktopMenuBox).not.toBeNull();
+  expect(desktopMenuBox!.x).toBeGreaterThanOrEqual(0);
+  expect(desktopMenuBox!.x + desktopMenuBox!.width).toBeLessThanOrEqual(1280);
+  expect(desktopMenuBox!.y).toBeGreaterThanOrEqual(exportBox!.y + exportBox!.height - 2);
+  expect(desktopMenuBox!.y + desktopMenuBox!.height).toBeLessThanOrEqual(800);
+
+  // Light-dismiss via outside click
+  const canvasBox = await page.locator('canvas[aria-label="Phase portrait canvas"]').boundingBox();
+  await page.mouse.click(canvasBox!.x + 20, canvasBox!.y + 20);
+  await expect(exportMenu).toBeHidden();
+
+  // Mobile viewport check
+  await page.setViewportSize({ width: 375, height: 667 });
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(scrollWidth).toBeLessThanOrEqual(375);
+
+  for (const btn of [panBtn, autoPortraitBtn, exportTrigger]) {
+    const b = await btn.boundingBox();
+    expect(b).not.toBeNull();
+    expect(b!.x).toBeGreaterThanOrEqual(0);
+    expect(b!.x + b!.width).toBeLessThanOrEqual(375);
+  }
+
+  await exportTrigger.click();
+  await expect(exportMenu).toBeVisible();
+  const mobileMenuBox = await exportMenu.boundingBox();
+  expect(mobileMenuBox).not.toBeNull();
+  expect(mobileMenuBox!.x).toBeGreaterThanOrEqual(0);
+  expect(mobileMenuBox!.x + mobileMenuBox!.width).toBeLessThanOrEqual(375);
+  expect(mobileMenuBox!.y).toBeGreaterThanOrEqual(0);
+  expect(mobileMenuBox!.y + mobileMenuBox!.height).toBeLessThanOrEqual(667);
+
+  await page.getByRole('menuitemcheckbox', { name: 'Include legend' }).click();
+  await page.getByRole('menuitemradio', { name: '1× Standard' }).click();
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('menuitem', { name: 'Export SVG', exact: true }).click(),
+  ]);
+  expect(await dl.path()).not.toBeNull();
+  await expect(exportMenu).toBeHidden();
 });
 
 test('caches app shell and WASM via service worker for offline study', async ({ page, context }) => {
