@@ -101,6 +101,11 @@ study file out="":
 convert inp out:
     cargo run -p p4-tools --bin p4 -- convert "{{ inp }}" -o "{{ out }}"
 
+[group('run')]
+[doc('Render a JSON project or legacy .inp file to SVG, PDF, TikZ, or PNG')]
+render file out *args:
+    cargo run -p p4-tools --bin p4 -- render "{{ file }}" -o "{{ out }}" {{ args }}
+
 # ---------------------------------------------------------------------------
 # Building
 # ---------------------------------------------------------------------------
