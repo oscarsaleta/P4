@@ -443,11 +443,12 @@ test('typesets transformed chart expressions in KaTeX and sustains 60Hz Canvas 2
   // Enable dense Auto Portrait + direction field and benchmark 60 pan frames
   const autoBtn = page.getByRole('button', { name: /Auto Portrait/i });
   await autoBtn.click();
-  const fieldToggle = page.getByRole('checkbox', { name: /Direction field/i });
+  await expect(page.locator('.status-bar')).toContainText(/Auto Portrait:/, { timeout: 20_000 });
+  const fieldToggle = page.getByRole('checkbox', { name: /^(Field|Direction field)/i }).first();
   if ((await fieldToggle.count()) > 0 && !(await fieldToggle.isChecked())) {
     await fieldToggle.check();
   }
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(200);
 
   const canvas = page.locator('canvas[aria-label="Phase portrait canvas"]');
   const box = await canvas.boundingBox();

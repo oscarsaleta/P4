@@ -36,7 +36,7 @@
     onupdateview,
   }: Props = $props();
 
-  let localScene = $state<SceneSnapshot | null>(null);
+  let localScene = $state.raw<SceneSnapshot | null>(null);
   let err = $state<string | null>(null);
   let reqSeq = 0;
 

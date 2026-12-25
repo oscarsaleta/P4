@@ -289,4 +289,146 @@ describe('renderer geometry', () => {
     // Batched quiver heads (1) + batched flow arrows for the orbit (1) = 2 fills
     expect(fill).toHaveBeenCalledTimes(2);
   });
+
+  it('batches multiple orbits and separatrices into one stroke and fill per style group', () => {
+    const view = defaultProject().view;
+    const cam = defaultCamera(400, 400, view);
+    const stroke = vi.fn();
+    const fill = vi.fn();
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      arc: vi.fn(),
+      stroke,
+      fill,
+      closePath: vi.fn(),
+      setLineDash: vi.fn(),
+      fillText: vi.fn(),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineJoin: 'round',
+      lineCap: 'round',
+      globalAlpha: 1,
+      font: '',
+    } as unknown as CanvasRenderingContext2D;
+
+    const makeSeg = (y: number, stable: boolean | null) => ({
+      points: Array.from({ length: 10 }, (_, i) => [-0.8 + i * 0.15, y] as [number, number]),
+      stable,
+      label: null,
+      flow_dir: 1,
+    });
+
+    const orbits = Array.from({ length: 5 }, (_, i) => ({
+      segments: [makeSeg(-0.5 + i * 0.1, null), makeSeg(0.1 + i * 0.1, null)],
+      crossings: [],
+      stop_reason: 'max_points',
+    }));
+    const separatrices = [
+      {
+        segments: [makeSeg(-0.4, true), makeSeg(-0.2, true), makeSeg(0.2, false), makeSeg(0.4, false)],
+        crossings: [],
+        stop_reason: 'max_points',
+      },
+    ];
+
+    renderScene(ctx, 400, 400, cam, {
+      study: null,
+      orbits,
+      separatrices,
+      arbitraryCurves: [],
+      isoclines: [],
+      limitCycles: [],
+      showFlowArrows: true,
+      view,
+      palette: defaultPalette(),
+    });
+
+    // Axes (1) + disc border (1) + orbits (1) + stable seps (1) + unstable seps (1) = 5 strokes
+    expect(stroke).toHaveBeenCalledTimes(5);
+    // Orbits arrows (1) + stable seps arrows (1) + unstable seps arrows (1) = 3 fills
+    expect(fill).toHaveBeenCalledTimes(3);
+  });
+
+  it('decimates sub-pixel intermediate vertices while preserving sub-path endpoints across NaN breaks', () => {
+    const view = defaultProject().view;
+    const cam = defaultCamera(400, 400, view);
+    const moveTo = vi.fn();
+    const lineTo = vi.fn();
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo,
+      lineTo,
+      arc: vi.fn(),
+      stroke: vi.fn(),
+      fill: vi.fn(),
+      closePath: vi.fn(),
+      setLineDash: vi.fn(),
+      fillText: vi.fn(),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineJoin: 'round',
+      lineCap: 'round',
+      globalAlpha: 1,
+      font: '',
+    } as unknown as CanvasRenderingContext2D;
+
+    // scale = 172 px/unit, so 0.001 units = 0.172 px (< 0.75 px threshold)
+    const densePts: [number, number][] = [
+      [0, 0],
+      [0.001, 0],
+      [0.002, 0],
+      [0.003, 0],
+      [Number.NaN, Number.NaN],
+      [0.5, 0],
+      [0.501, 0],
+      [0.502, 0],
+      [0.6, 0],
+      [0.601, 0],
+    ];
+
+    renderScene(ctx, 400, 400, cam, {
+      study: null,
+      orbits: [],
+      separatrices: [],
+      arbitraryCurves: [{ points: densePts, stable: null, label: null }],
+      isoclines: [],
+      limitCycles: [],
+      showFlowArrows: false,
+      view,
+      palette: defaultPalette(),
+    });
+
+    const curveStart = worldToScreen(0, 0, 400, 400, cam);
+    const curveEnd = worldToScreen(0.003, 0, 400, 400, cam);
+    const seg2Start = worldToScreen(0.5, 0, 400, 400, cam);
+    const seg2Mid = worldToScreen(0.6, 0, 400, 400, cam);
+    const seg2End = worldToScreen(0.601, 0, 400, 400, cam);
+
+    // Filter out the 2 axis moveTo/lineTo calls from drawFrame
+    const curveMoves = moveTo.mock.calls.slice(2);
+    const curveLines = lineTo.mock.calls.slice(2);
+
+    expect(curveMoves).toHaveLength(2);
+    expect(curveLines).toHaveLength(3);
+    expect(curveMoves[0][0]).toBeCloseTo(curveStart[0], 6);
+    expect(curveMoves[0][1]).toBeCloseTo(curveStart[1], 6);
+    expect(curveLines[0][0]).toBeCloseTo(curveEnd[0], 6);
+    expect(curveLines[0][1]).toBeCloseTo(curveEnd[1], 6);
+    expect(curveMoves[1][0]).toBeCloseTo(seg2Start[0], 6);
+    expect(curveMoves[1][1]).toBeCloseTo(seg2Start[1], 6);
+    expect(curveLines[1][0]).toBeCloseTo(seg2Mid[0], 6);
+    expect(curveLines[1][1]).toBeCloseTo(seg2Mid[1], 6);
+    expect(curveLines[2][0]).toBeCloseTo(seg2End[0], 6);
+    expect(curveLines[2][1]).toBeCloseTo(seg2End[1], 6);
+  });
 });
