@@ -44,6 +44,30 @@ pub fn builtin_examples() -> Result<String, JsValue> {
     shim::builtin_examples_json().map_err(to_js_err)
 }
 
+/// Export an immutable scene graph JSON snapshot to SVG.
+#[wasm_bindgen]
+pub fn export_svg(scene_json: &str, options_json: Option<String>) -> Result<String, JsValue> {
+    shim::export_svg_json(scene_json, options_json.as_deref()).map_err(to_js_err)
+}
+
+/// Export an immutable scene graph JSON snapshot to vector PDF 1.4 bytes.
+#[wasm_bindgen]
+pub fn export_pdf(scene_json: &str, options_json: Option<String>) -> Result<Vec<u8>, JsValue> {
+    shim::export_pdf_json(scene_json, options_json.as_deref()).map_err(to_js_err)
+}
+
+/// Export an immutable scene graph JSON snapshot to standalone TikZ/LaTeX.
+#[wasm_bindgen]
+pub fn export_tikz(scene_json: &str, options_json: Option<String>) -> Result<String, JsValue> {
+    shim::export_tikz_json(scene_json, options_json.as_deref()).map_err(to_js_err)
+}
+
+/// Export an immutable scene graph JSON snapshot to HiDPI PNG bytes.
+#[wasm_bindgen]
+pub fn export_png(scene_json: &str, options_json: Option<String>) -> Result<Vec<u8>, JsValue> {
+    shim::export_png_json(scene_json, options_json.as_deref()).map_err(to_js_err)
+}
+
 /// Stateful interactive study session exposed to JavaScript / Web Workers.
 #[wasm_bindgen]
 pub struct Session {

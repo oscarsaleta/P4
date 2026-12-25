@@ -242,6 +242,38 @@ export interface SceneSnapshot {
   connections?: SaddleConnectionDto[];
 }
 
+export interface ExportCameraDto {
+  cx: number;
+  cy: number;
+  scale: number;
+}
+
+export interface ExportSceneDto {
+  study: StudyResult | null;
+  orbits: OrbitDto[];
+  separatrices: OrbitDto[];
+  arbitrary_curves: PolylineDto[];
+  isoclines: PolylineDto[];
+  limit_cycles: LimitCycleDto[];
+  direction_field: DirectionArrowDto[];
+  connections: SaddleConnectionDto[];
+  view: ViewSettings;
+  palette: ColorPalette;
+}
+
+export interface ExportOptionsDto {
+  width: number;
+  height: number;
+  include_legend?: boolean;
+  include_axes?: boolean;
+  include_frame?: boolean;
+  show_flow_arrows?: boolean;
+  line_scale?: number;
+  png_scale?: number;
+  camera?: ExportCameraDto | null;
+  title?: string | null;
+}
+
 export function defaultPalette(): ColorPalette {
   return {
     background: '#ffffff',
@@ -378,7 +410,11 @@ export type WorkerRequest =
   | { id: number; op: 'undo_isocline' }
   | { id: number; op: 'clear_isoclines' }
   | { id: number; op: 'undo_limit_cycle' }
-  | { id: number; op: 'clear_limit_cycles' };
+  | { id: number; op: 'clear_limit_cycles' }
+  | { id: number; op: 'export_svg'; scene: ExportSceneDto; options: ExportOptionsDto }
+  | { id: number; op: 'export_pdf'; scene: ExportSceneDto; options: ExportOptionsDto }
+  | { id: number; op: 'export_tikz'; scene: ExportSceneDto; options: ExportOptionsDto }
+  | { id: number; op: 'export_png'; scene: ExportSceneDto; options: ExportOptionsDto };
 
 export type WorkerResponse =
   | { type: 'progress'; id: number; fraction: number; message: string }

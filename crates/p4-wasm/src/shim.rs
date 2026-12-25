@@ -229,3 +229,36 @@ pub fn project_full_scene_json(session: &Session, view_json: &str) -> Result<Str
         .map_err(|e| e.to_string())?;
     serde_json::to_string(&snap).map_err(|e| e.to_string())
 }
+
+fn parse_export_inputs(
+    scene_json: &str,
+    options_json: Option<&str>,
+) -> Result<(p4_export::ExportScene, p4_export::ExportOptions), String> {
+    let scene: p4_export::ExportScene =
+        serde_json::from_str(scene_json).map_err(|e| e.to_string())?;
+    let options: p4_export::ExportOptions = match options_json {
+        Some(s) if !s.trim().is_empty() => serde_json::from_str(s).map_err(|e| e.to_string())?,
+        _ => p4_export::ExportOptions::default(),
+    };
+    Ok((scene, options))
+}
+
+pub fn export_svg_json(scene_json: &str, options_json: Option<&str>) -> Result<String, String> {
+    let (scene, options) = parse_export_inputs(scene_json, options_json)?;
+    p4_export::render_svg(&scene, &options).map_err(|e| e.to_string())
+}
+
+pub fn export_pdf_json(scene_json: &str, options_json: Option<&str>) -> Result<Vec<u8>, String> {
+    let (scene, options) = parse_export_inputs(scene_json, options_json)?;
+    p4_export::render_pdf(&scene, &options).map_err(|e| e.to_string())
+}
+
+pub fn export_tikz_json(scene_json: &str, options_json: Option<&str>) -> Result<String, String> {
+    let (scene, options) = parse_export_inputs(scene_json, options_json)?;
+    p4_export::render_tikz(&scene, &options).map_err(|e| e.to_string())
+}
+
+pub fn export_png_json(scene_json: &str, options_json: Option<&str>) -> Result<Vec<u8>, String> {
+    let (scene, options) = parse_export_inputs(scene_json, options_json)?;
+    p4_export::render_png(&scene, &options).map_err(|e| e.to_string())
+}

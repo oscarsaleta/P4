@@ -7,6 +7,7 @@ members = [
     "crates/p4-curves",
     "crates/p4-ode",
     "crates/p4-engine",
+    "crates/p4-export",
     "crates/p4-wasm",
     "crates/p4-tools",
 ]
@@ -40,3 +41,4 @@ p4-analysis = { path = "crates/p4-analysis" }
 p4-curves = { path = "crates/p4-curves" }
 p4-ode = { path = "crates/p4-ode" }
 p4-engine = { path = "crates/p4-engine" }
+p4-export = { path = "crates/p4-export" }

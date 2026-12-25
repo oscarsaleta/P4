@@ -1,6 +1,10 @@
 import init, {
   Session,
   builtin_examples,
+  export_pdf,
+  export_png,
+  export_svg,
+  export_tikz,
   import_inp,
   parse_project,
   version,
@@ -233,6 +237,26 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       case 'clear_limit_cycles': {
         session?.clear_limit_cycles();
         reply({ type: 'result', id: req.id, data: null });
+        break;
+      }
+      case 'export_svg': {
+        const svg = export_svg(JSON.stringify(req.scene), JSON.stringify(req.options));
+        reply({ type: 'result', id: req.id, data: svg });
+        break;
+      }
+      case 'export_pdf': {
+        const bytes = export_pdf(JSON.stringify(req.scene), JSON.stringify(req.options));
+        reply({ type: 'result', id: req.id, data: bytes });
+        break;
+      }
+      case 'export_tikz': {
+        const tex = export_tikz(JSON.stringify(req.scene), JSON.stringify(req.options));
+        reply({ type: 'result', id: req.id, data: tex });
+        break;
+      }
+      case 'export_png': {
+        const bytes = export_png(JSON.stringify(req.scene), JSON.stringify(req.options));
+        reply({ type: 'result', id: req.id, data: bytes });
         break;
       }
     }
