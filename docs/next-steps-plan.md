@@ -24,7 +24,7 @@ This document captures:
   - *Target:* Upgrade to DOP853 or Vern8 with FSAL and continuous dense-output polynomials so orbits are smoother, switching-manifold events can be localized directly on the interpolant, and stiff/long trajectories require fewer RHS evaluations.
   - *Verification:* Compare accuracy, energy conservation (harmonic oscillator, Lotka–Volterra), and RHS evaluation counts against RK7(8) across the canonical ODE suite in [`engineering-standards.md`](engineering-standards.md).
 
-- [ ] **Full Filippov sliding-mode integration**
+- [x] **Full Filippov sliding-mode integration**
   - *Current state:* [`crates/p4-ode/src/piecewise.rs`](../crates/p4-ode/src/piecewise.rs) performs exact Brent crossing detection and classifies `Crossing`, `Sliding`, `Escaping`, and `Tangent` points via Lie derivatives, but [`crates/p4-ode/src/orbits.rs`](../crates/p4-ode/src/orbits.rs) currently terminates integration on sliding/escaping hits (`StopReason::HitSliding` / `StopReason::HitEscaping`).
   - *Target:* Integrate along attracting sliding (and backward along escaping) segments using the Filippov convex-combination vector field:
     $$f_S = \frac{(L_{f^+} h)\, f^- - (L_{f^-} h)\, f^+}{L_{f^+} h - L_{f^-} h}$$

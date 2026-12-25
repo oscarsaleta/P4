@@ -33,7 +33,16 @@ pub enum StopReason {
     HitInfinity,
     HitSliding,
     HitEscaping,
+    HitPseudoEquilibrium,
     NonFinite,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SlidingState {
+    curve_index: usize,
+    vf_pos: usize,
+    vf_neg: usize,
+    mode: FilippovMode,
 }
 
 /// Integrated trajectory with metadata and any detected piecewise crossing events.
@@ -742,6 +751,42 @@ pub fn integrate_orbit(
     let mut hh = params.step_size.abs().clamp(params.h_min, params.h_max) * dir_sign;
     let mut pending_jump = false;
     let mut stepper = Dop853Stepper::new();
+    let mut sliding_state: Option<SlidingState> = None;
+
+    // If seeded directly on a sliding (forward) or escaping (backward) segment, start in sliding mode.
+    if !sys.piecewise.separating_curves.is_empty() {
+        if let Some(r2_seed) = sphere_to_r2(cur_pt, sys.comp) {
+            for (c_idx, curve) in sys.piecewise.separating_curves.iter().enumerate() {
+                let v = curve.eval(&r2_seed[0], &r2_seed[1]);
+                if v.is_finite() && v.abs() <= 1e-9 {
+                    let (vf_pos, vf_neg) = sys.piecewise.adjacent_regions_on_curve(c_idx, r2_seed);
+                    if let Some(ev) = sys.piecewise.eval_filippov_sliding(
+                        c_idx,
+                        r2_seed,
+                        vf_pos,
+                        vf_neg,
+                        params.use_original_vf,
+                        1e-12,
+                    ) {
+                        if (ev.mode == FilippovMode::Sliding && dir_i8 > 0)
+                            || (ev.mode == FilippovMode::Escaping && dir_i8 < 0)
+                        {
+                            sliding_state = Some(SlidingState {
+                                curve_index: c_idx,
+                                vf_pos,
+                                vf_neg,
+                                mode: ev.mode,
+                            });
+                            in_cylinder = false;
+                            cur_chart = ChartKind::R2;
+                            y = sys.piecewise.project_onto_curve(c_idx, r2_seed, 1e-12);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     points.push(OrbitPoint {
         point: cur_pt,
@@ -751,6 +796,348 @@ pub fn integrate_orbit(
     });
 
     for _ in 0..params.max_points {
+        if let Some(sl) = sliding_state {
+            let Some(cur_eval) = sys.piecewise.eval_filippov_sliding(
+                sl.curve_index,
+                y,
+                sl.vf_pos,
+                sl.vf_neg,
+                params.use_original_vf,
+                1e-12,
+            ) else {
+                stop_reason = StopReason::NonFinite;
+                break;
+            };
+            let fp0 = sys
+                .piecewise
+                .eval_r2(y[0], y[1], sl.vf_pos, params.use_original_vf);
+            let fn0 = sys
+                .piecewise
+                .eval_r2(y[0], y[1], sl.vf_neg, params.use_original_vf);
+            let pseudo_tol = 1e-8 * (fp0[0].hypot(fp0[1]) + fn0[0].hypot(fn0[1]) + 1.0);
+            let cur_speed = cur_eval.velocity[0].hypot(cur_eval.velocity[1]);
+            if !cur_speed.is_finite() {
+                stop_reason = StopReason::NonFinite;
+                break;
+            }
+            if cur_speed <= pseudo_tol {
+                stop_reason = StopReason::HitPseudoEquilibrium;
+                break;
+            }
+
+            let prev_r2 = y;
+            let mut next_r2 = y;
+            let mut slide_deriv = |st: [f64; 2]| {
+                let p = sys.piecewise.project_onto_curve(sl.curve_index, st, 1e-12);
+                sys.piecewise
+                    .eval_filippov_sliding(
+                        sl.curve_index,
+                        p,
+                        sl.vf_pos,
+                        sl.vf_neg,
+                        params.use_original_vf,
+                        1e-12,
+                    )
+                    .map(|e| e.velocity)
+                    .unwrap_or([f64::NAN, f64::NAN])
+            };
+            let Ok(step_info) = stepper.step(
+                &mut slide_deriv,
+                &mut next_r2,
+                &mut hh,
+                params.h_min,
+                params.h_max,
+                params.tolerance,
+            ) else {
+                stop_reason = StopReason::NonFinite;
+                break;
+            };
+            next_r2 = sys
+                .piecewise
+                .project_onto_curve(sl.curve_index, next_r2, 1e-12);
+            if !next_r2[0].is_finite() || !next_r2[1].is_finite() {
+                stop_reason = StopReason::NonFinite;
+                break;
+            }
+            if next_r2[0].hypot(next_r2[1]) > 1e6 {
+                let sp = r2_to_sphere(next_r2[0], next_r2[1], sys.comp);
+                points.push(OrbitPoint {
+                    point: sp,
+                    chart: ChartKind::R2,
+                    connected: !pending_jump,
+                    dir: dir_i8,
+                });
+                stop_reason = StopReason::HitInfinity;
+                break;
+            }
+
+            // Check if a secondary separating curve j != sl.curve_index was crossed.
+            let mut sec_hit: Option<(f64, usize, [f64; 2])> = None;
+            for (c_idx, curve) in sys.piecewise.separating_curves.iter().enumerate() {
+                if c_idx == sl.curve_index {
+                    continue;
+                }
+                let v0 = curve.eval(&prev_r2[0], &prev_r2[1]);
+                let v1 = curve.eval(&next_r2[0], &next_r2[1]);
+                if v0.is_finite() && v1.is_finite() && v0 * v1 < 0.0 {
+                    let dense = stepper.dense_output(&mut slide_deriv, &step_info);
+                    let g = |s: f64| {
+                        let p =
+                            sys.piecewise
+                                .project_onto_curve(sl.curve_index, dense.eval(s), 1e-12);
+                        curve.eval(&p[0], &p[1])
+                    };
+                    if let Ok(alpha) = brent_root(&g, 0.0, 1.0, 1e-12, 64) {
+                        let pt = sys.piecewise.project_onto_curve(
+                            sl.curve_index,
+                            dense.eval(alpha),
+                            1e-12,
+                        );
+                        if sec_hit.map_or(true, |(ba, _, _)| alpha < ba) {
+                            sec_hit = Some((alpha, c_idx, pt));
+                        }
+                    }
+                }
+            }
+            if let Some((alpha, sec_idx, pt)) = sec_hit {
+                let sp = r2_to_sphere(pt[0], pt[1], sys.comp);
+                points.push(OrbitPoint {
+                    point: sp,
+                    chart: ChartKind::R2,
+                    connected: !pending_jump,
+                    dir: dir_i8,
+                });
+                let (new_pos, new_neg) =
+                    sys.piecewise.adjacent_regions_on_curve(sl.curve_index, pt);
+                crossings.push(CrossingEvent {
+                    curve_index: sec_idx,
+                    point: pt,
+                    from_region: sl.vf_pos,
+                    to_region: new_pos,
+                    mode: FilippovMode::Crossing,
+                    alpha,
+                });
+                y = pt;
+                if let Some(ev) = sys.piecewise.eval_filippov_sliding(
+                    sl.curve_index,
+                    pt,
+                    new_pos,
+                    new_neg,
+                    params.use_original_vf,
+                    1e-12,
+                ) {
+                    if (ev.mode == FilippovMode::Sliding && dir_i8 > 0)
+                        || (ev.mode == FilippovMode::Escaping && dir_i8 < 0)
+                    {
+                        sliding_state = Some(SlidingState {
+                            curve_index: sl.curve_index,
+                            vf_pos: new_pos,
+                            vf_neg: new_neg,
+                            mode: ev.mode,
+                        });
+                        stepper.reset();
+                        continue;
+                    }
+                }
+                let target_region = new_pos;
+                let curve = &sys.piecewise.separating_curves[sl.curve_index];
+                let gx = curve.partial_x().eval(&pt[0], &pt[1]);
+                let gy = curve.partial_y().eval(&pt[0], &pt[1]);
+                let gnorm = gx.hypot(gy).max(1e-12);
+                y = [pt[0] + 1e-6 * gx / gnorm, pt[1] + 1e-6 * gy / gnorm];
+                cur_pt = r2_to_sphere(y[0], y[1], sys.comp);
+                cur_chart = match cur_pt {
+                    SpherePoint::Poincare(xyz) => select_poincare_chart(xyz),
+                    _ => ChartKind::R2,
+                };
+                if cur_chart != ChartKind::R2 {
+                    if let SpherePoint::Poincare(xyz) = cur_pt {
+                        if let Some(cy) = psphere_to_chart(xyz, cur_chart) {
+                            y = cy;
+                        }
+                    }
+                }
+                vf_idx = target_region;
+                sliding_state = None;
+                stepper.reset();
+                continue;
+            }
+
+            let next_eval_opt = sys.piecewise.eval_filippov_sliding(
+                sl.curve_index,
+                next_r2,
+                sl.vf_pos,
+                sl.vf_neg,
+                params.use_original_vf,
+                1e-12,
+            );
+            let Some(next_eval) = next_eval_opt else {
+                stop_reason = StopReason::NonFinite;
+                break;
+            };
+
+            // Check fold / tangency departure (L_{f+} h = 0 or L_{f-} h = 0).
+            let fold_exit = match sl.mode {
+                FilippovMode::Sliding => {
+                    if next_eval.l_pos >= -1e-10 {
+                        Some((true, sl.vf_pos, 1.0_f64))
+                    } else if next_eval.l_neg <= 1e-10 {
+                        Some((false, sl.vf_neg, -1.0_f64))
+                    } else {
+                        None
+                    }
+                }
+                FilippovMode::Escaping => {
+                    if next_eval.l_pos <= 1e-10 {
+                        Some((true, sl.vf_pos, 1.0_f64))
+                    } else if next_eval.l_neg >= -1e-10 {
+                        Some((false, sl.vf_neg, -1.0_f64))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+
+            if let Some((is_pos_side, target_vf, side_sign)) = fold_exit {
+                let dense = stepper.dense_output(&mut slide_deriv, &step_info);
+                let l_at = |s: f64| -> f64 {
+                    let p = sys
+                        .piecewise
+                        .project_onto_curve(sl.curve_index, dense.eval(s), 1e-12);
+                    sys.piecewise
+                        .eval_filippov_sliding(
+                            sl.curve_index,
+                            p,
+                            sl.vf_pos,
+                            sl.vf_neg,
+                            params.use_original_vf,
+                            1e-12,
+                        )
+                        .map(|e| if is_pos_side { e.l_pos } else { e.l_neg })
+                        .unwrap_or(f64::NAN)
+                };
+                let (alpha, fold_pt) = if l_at(0.0) * l_at(1.0) <= 0.0 {
+                    let a = brent_root(&l_at, 0.0, 1.0, 1e-12, 64).unwrap_or(1.0);
+                    let pt = sys
+                        .piecewise
+                        .project_onto_curve(sl.curve_index, dense.eval(a), 1e-12);
+                    (a, pt)
+                } else {
+                    (1.0, next_r2)
+                };
+                let fold_sp = r2_to_sphere(fold_pt[0], fold_pt[1], sys.comp);
+                points.push(OrbitPoint {
+                    point: fold_sp,
+                    chart: ChartKind::R2,
+                    connected: !pending_jump,
+                    dir: dir_i8,
+                });
+                crossings.push(CrossingEvent {
+                    curve_index: sl.curve_index,
+                    point: fold_pt,
+                    from_region: if is_pos_side { sl.vf_neg } else { sl.vf_pos },
+                    to_region: target_vf,
+                    mode: FilippovMode::Tangent,
+                    alpha,
+                });
+
+                // Nudge slightly into the departing open region and follow the vector field tangent.
+                let curve = &sys.piecewise.separating_curves[sl.curve_index];
+                let gx = curve.partial_x().eval(&fold_pt[0], &fold_pt[1]);
+                let gy = curve.partial_y().eval(&fold_pt[0], &fold_pt[1]);
+                let gnorm = gx.hypot(gy).max(1e-12);
+                let f_dep = sys.piecewise.eval_r2(
+                    fold_pt[0],
+                    fold_pt[1],
+                    target_vf,
+                    params.use_original_vf,
+                );
+                let fnorm = f_dep[0].hypot(f_dep[1]).max(1e-12);
+                let eps = 1e-5_f64;
+                let dep_r2 = [
+                    fold_pt[0] + eps * (side_sign * gx / gnorm + dir_sign * f_dep[0] / fnorm),
+                    fold_pt[1] + eps * (side_sign * gy / gnorm + dir_sign * f_dep[1] / fnorm),
+                ];
+                let dep_sp = r2_to_sphere(dep_r2[0], dep_r2[1], sys.comp);
+                match sys.comp {
+                    Compactification::Poincare { .. } => {
+                        if let SpherePoint::Poincare(xyz) = dep_sp {
+                            cur_chart = select_poincare_chart(xyz);
+                            y = psphere_to_chart(xyz, cur_chart).unwrap_or(dep_r2);
+                        }
+                    }
+                    Compactification::PoincareLyapunov { .. } => {
+                        if let SpherePoint::PlCylinder { r, theta } = dep_sp {
+                            in_cylinder = true;
+                            cur_chart = ChartKind::R2;
+                            y = [r, theta];
+                        } else {
+                            in_cylinder = false;
+                            cur_chart = ChartKind::R2;
+                            y = dep_r2;
+                        }
+                    }
+                }
+                vf_idx = target_vf;
+                sliding_state = None;
+                pending_jump = false;
+                stepper.reset();
+                continue;
+            }
+
+            // Check pseudo-equilibrium along step (velocity reversed or dropped to zero).
+            let dot = cur_eval.velocity[0] * next_eval.velocity[0]
+                + cur_eval.velocity[1] * next_eval.velocity[1];
+            let next_speed = next_eval.velocity[0].hypot(next_eval.velocity[1]);
+            if dot <= 0.0 || next_speed <= pseudo_tol {
+                let pe_pt = if dot <= 0.0 {
+                    let dense = stepper.dense_output(&mut slide_deriv, &step_info);
+                    let ref_v = cur_eval.velocity;
+                    let g = |s: f64| -> f64 {
+                        let p =
+                            sys.piecewise
+                                .project_onto_curve(sl.curve_index, dense.eval(s), 1e-12);
+                        sys.piecewise
+                            .eval_filippov_sliding(
+                                sl.curve_index,
+                                p,
+                                sl.vf_pos,
+                                sl.vf_neg,
+                                params.use_original_vf,
+                                1e-12,
+                            )
+                            .map(|e| e.velocity[0] * ref_v[0] + e.velocity[1] * ref_v[1])
+                            .unwrap_or(f64::NAN)
+                    };
+                    let alpha = brent_root(&g, 0.0, 1.0, 1e-12, 64).unwrap_or(1.0);
+                    sys.piecewise
+                        .project_onto_curve(sl.curve_index, dense.eval(alpha), 1e-12)
+                } else {
+                    next_r2
+                };
+                points.push(OrbitPoint {
+                    point: r2_to_sphere(pe_pt[0], pe_pt[1], sys.comp),
+                    chart: ChartKind::R2,
+                    connected: !pending_jump,
+                    dir: dir_i8,
+                });
+                stop_reason = StopReason::HitPseudoEquilibrium;
+                break;
+            }
+
+            y = next_r2;
+            cur_pt = r2_to_sphere(y[0], y[1], sys.comp);
+            points.push(OrbitPoint {
+                point: cur_pt,
+                chart: ChartKind::R2,
+                connected: !pending_jump,
+                dir: dir_i8,
+            });
+            pending_jump = false;
+            continue;
+        }
+
         let prev_y = y;
         let mut next_y = y;
         let step_res = if in_cylinder {
@@ -838,6 +1225,54 @@ pub fn integrate_orbit(
                 });
                 crossings.push(ev);
                 match ev.mode {
+                    FilippovMode::Sliding if dir_i8 > 0 => {
+                        if let Some(r2_pt) = sphere_to_r2(cross_pt, sys.comp) {
+                            let proj =
+                                sys.piecewise
+                                    .project_onto_curve(ev.curve_index, r2_pt, 1e-12);
+                            let (vf_pos, vf_neg) = sys
+                                .piecewise
+                                .adjacent_regions_on_curve(ev.curve_index, proj);
+                            sliding_state = Some(SlidingState {
+                                curve_index: ev.curve_index,
+                                vf_pos,
+                                vf_neg,
+                                mode: FilippovMode::Sliding,
+                            });
+                            in_cylinder = false;
+                            cur_chart = ChartKind::R2;
+                            y = proj;
+                            pending_jump = false;
+                            stepper.reset();
+                            continue;
+                        }
+                        stop_reason = StopReason::HitSliding;
+                        break;
+                    }
+                    FilippovMode::Escaping if dir_i8 < 0 => {
+                        if let Some(r2_pt) = sphere_to_r2(cross_pt, sys.comp) {
+                            let proj =
+                                sys.piecewise
+                                    .project_onto_curve(ev.curve_index, r2_pt, 1e-12);
+                            let (vf_pos, vf_neg) = sys
+                                .piecewise
+                                .adjacent_regions_on_curve(ev.curve_index, proj);
+                            sliding_state = Some(SlidingState {
+                                curve_index: ev.curve_index,
+                                vf_pos,
+                                vf_neg,
+                                mode: FilippovMode::Escaping,
+                            });
+                            in_cylinder = false;
+                            cur_chart = ChartKind::R2;
+                            y = proj;
+                            pending_jump = false;
+                            stepper.reset();
+                            continue;
+                        }
+                        stop_reason = StopReason::HitEscaping;
+                        break;
+                    }
                     FilippovMode::Sliding => {
                         stop_reason = StopReason::HitSliding;
                         break;

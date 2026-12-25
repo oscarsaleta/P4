@@ -230,9 +230,173 @@ fn piecewise_crossing_and_filippov_sliding_detection() {
     let sys = CompiledSystem::compile(pw_slide, comp).unwrap();
     let orbit =
         integrate_orbit(&sys, r2_to_sphere(0.5, 0.0, comp), 1, &IntParams::default()).unwrap();
-    assert_eq!(orbit.stop_reason, StopReason::HitSliding);
+    // f_out = (x, y) and f_in = (-x, -y) are collinear opposites, so f_S ≡ 0 at (1, 0)
+    assert_eq!(orbit.stop_reason, StopReason::HitPseudoEquilibrium);
     assert_eq!(orbit.crossings.len(), 1);
+    assert_eq!(orbit.crossings[0].mode, FilippovMode::Sliding);
     assert!((orbit.crossings[0].point[0] - 1.0).abs() < 1e-7);
+}
+
+#[test]
+fn filippov_sliding_circle_example_rotates_on_manifold() {
+    // Built-in Filippov circle:
+    //   inside (h < 0): f- = (x - y, x + y)  -> outward spiral
+    //   outside (h > 0): f+ = (-x - y, x - y) -> inward spiral
+    //   on h = x^2 + y^2 - 1 = 0: f_S = (-y, x) (unit counterclockwise rotation!)
+    let f_in = vf("x - y", "x + y");
+    let f_out = vf("-x - y", "x - y");
+    let circle = parse_poly2_exact("x^2 + y^2 - 1").unwrap().to_f64();
+    let pw = PiecewiseSystem {
+        vector_fields: vec![f_in.clone(), f_out.clone()],
+        reduced_fields: vec![f_in, f_out],
+        gcf_factors: vec![Poly2::from_scalar(1.0), Poly2::from_scalar(1.0)],
+        separating_curves: vec![circle],
+        vf_regions: vec![(0, vec![-1]), (1, vec![1])],
+    };
+    let comp = Compactification::default();
+    let sys = CompiledSystem::compile(pw, comp).unwrap();
+    let params = IntParams {
+        max_points: 200,
+        h_max: 0.05,
+        tolerance: 1e-9,
+        ..IntParams::default()
+    };
+    let orbit = integrate_orbit(&sys, r2_to_sphere(0.5, 0.0, comp), 1, &params).unwrap();
+    assert_eq!(orbit.crossings.len(), 1);
+    assert_eq!(orbit.crossings[0].mode, FilippovMode::Sliding);
+
+    // Every point after entering sliding must stay tightly on x^2 + y^2 = 1 and rotate CCW
+    let hit_idx = orbit
+        .points
+        .iter()
+        .position(|p| {
+            p4_ode::sphere_to_r2(p.point, comp)
+                .is_some_and(|[x, y]| (x.hypot(y) - 1.0).abs() < 1e-5)
+        })
+        .expect("orbit must reach unit circle");
+    let [hx, hy] = p4_ode::sphere_to_r2(orbit.points[hit_idx].point, comp).unwrap();
+    let start_angle = hy.atan2(hx);
+    let mut total_dtheta = 0.0_f64;
+    let mut prev_angle = start_angle;
+    for pt in &orbit.points[hit_idx..] {
+        let [x, y] = p4_ode::sphere_to_r2(pt.point, comp).unwrap();
+        let r = x.hypot(y);
+        assert!(
+            (r - 1.0).abs() < 1e-6,
+            "sliding orbit drifted off circle: r = {r}"
+        );
+        let a = y.atan2(x);
+        let mut da = a - prev_angle;
+        if da < -std::f64::consts::PI {
+            da += std::f64::consts::TAU;
+        }
+        total_dtheta += da;
+        prev_angle = a;
+    }
+    assert!(
+        total_dtheta > 0.5,
+        "expected CCW sliding rotation > 0.5 rad, got {total_dtheta}"
+    );
+}
+
+#[test]
+fn filippov_sliding_pseudo_equilibrium_and_fold_departure() {
+    let comp = Compactification::default();
+    let params = IntParams {
+        max_points: 400,
+        h_max: 0.05,
+        tolerance: 1e-9,
+        ..IntParams::default()
+    };
+
+    // 1. Built-in Filippov Sliding-Mode: f+ = (1 - x, x^2 - 1), f- = (-1 - x, 1), h = y
+    //    Sliding segment on |x| < 1 has stable pseudo-equilibrium at (0, 0).
+    let fp1 = vf("1 - x", "x^2 - 1");
+    let fm1 = vf("-1 - x", "1");
+    let line_y = parse_poly2_exact("y").unwrap().to_f64();
+    let pw_pe = PiecewiseSystem {
+        vector_fields: vec![fp1.clone(), fm1.clone()],
+        reduced_fields: vec![fp1, fm1],
+        gcf_factors: vec![Poly2::from_scalar(1.0), Poly2::from_scalar(1.0)],
+        separating_curves: vec![line_y.clone()],
+        vf_regions: vec![(0, vec![1]), (1, vec![-1])],
+    };
+    let sys_pe = CompiledSystem::compile(pw_pe, comp).unwrap();
+    let orb_pe = integrate_orbit(&sys_pe, r2_to_sphere(0.4, 0.3, comp), 1, &params).unwrap();
+    assert_eq!(orb_pe.stop_reason, StopReason::HitPseudoEquilibrium);
+    let end_pe = p4_ode::sphere_to_r2(orb_pe.points.last().unwrap().point, comp).unwrap();
+    assert!(
+        end_pe[0].abs() < 1e-4 && end_pe[1].abs() < 1e-7,
+        "expected pseudo-equilibrium near (0, 0), got {end_pe:?}"
+    );
+
+    // 2. Fold departure (forward sliding): f+ = (1, x - 1), f- = (1, 1), h = y
+    //    Sliding for x < 1 moves right to visible fold (1, 0), then departs cleanly into y > 0.
+    let fp2 = vf("1", "x - 1");
+    let fm2 = vf("1", "1");
+    let pw_fold = PiecewiseSystem {
+        vector_fields: vec![fp2.clone(), fm2.clone()],
+        reduced_fields: vec![fp2, fm2],
+        gcf_factors: vec![Poly2::from_scalar(1.0), Poly2::from_scalar(1.0)],
+        separating_curves: vec![line_y.clone()],
+        vf_regions: vec![(0, vec![1]), (1, vec![-1])],
+    };
+    let sys_fold = CompiledSystem::compile(pw_fold, comp).unwrap();
+    let orb_fold = integrate_orbit(&sys_fold, r2_to_sphere(0.0, 0.2, comp), 1, &params).unwrap();
+    assert!(
+        orb_fold
+            .crossings
+            .iter()
+            .any(|c| c.mode == FilippovMode::Sliding),
+        "expected sliding entry"
+    );
+    assert!(
+        orb_fold
+            .crossings
+            .iter()
+            .any(|c| c.mode == FilippovMode::Tangent),
+        "expected fold/tangency departure"
+    );
+    assert!(
+        orb_fold.points.iter().any(|pt| {
+            p4_ode::sphere_to_r2(pt.point, comp).is_some_and(|[x, y]| x > 1.3 && y > 0.1)
+        }),
+        "expected orbit to depart fold (1, 0) cleanly into y > 0"
+    );
+
+    // 3. Escaping backward integration: f+ = (-1, 1 - x), f- = (-1, -1), h = y, dir = -1
+    //    Time-reversed copy of the fold system: slides backward along escaping segment to (1, 0), exits into y > 0.
+    let fp3 = vf("-1", "1 - x");
+    let fm3 = vf("-1", "-1");
+    let pw_esc = PiecewiseSystem {
+        vector_fields: vec![fp3.clone(), fm3.clone()],
+        reduced_fields: vec![fp3, fm3],
+        gcf_factors: vec![Poly2::from_scalar(1.0), Poly2::from_scalar(1.0)],
+        separating_curves: vec![line_y],
+        vf_regions: vec![(0, vec![1]), (1, vec![-1])],
+    };
+    let sys_esc = CompiledSystem::compile(pw_esc, comp).unwrap();
+    let orb_esc = integrate_orbit(&sys_esc, r2_to_sphere(0.0, 0.2, comp), -1, &params).unwrap();
+    assert!(
+        orb_esc
+            .crossings
+            .iter()
+            .any(|c| c.mode == FilippovMode::Escaping),
+        "expected escaping entry"
+    );
+    assert!(
+        orb_esc
+            .crossings
+            .iter()
+            .any(|c| c.mode == FilippovMode::Tangent),
+        "expected fold departure from escaping segment"
+    );
+    assert!(
+        orb_esc.points.iter().any(|pt| {
+            p4_ode::sphere_to_r2(pt.point, comp).is_some_and(|[x, y]| x > 1.3 && y > 0.1)
+        }),
+        "expected backward escaping orbit to depart fold (1, 0) cleanly into y > 0"
+    );
 }
 
 #[test]

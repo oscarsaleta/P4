@@ -498,12 +498,21 @@ At every regular point of $\Sigma_k$ ($\nabla h_k \neq 0$), `classify_lie_deriva
 
 During integration, `PiecewiseSystem::detect_crossing` localizes the earliest sign change $h_k(p_0 + \alpha(p_1 - p_0)) = 0$ on $\alpha \in [0, 1]$ using bounded Brent root-finding (64 iterations). For visualization, `classify_separating_curve_polylines` splits traced separating curves into contiguous segments tagged by regime, sharing transition vertices so differently styled segments join seamlessly.
 
-### 11.2 Filippov Convex-Combination Vector Field
+### 11.2 Filippov Convex-Combination Vector Field & Sliding-Mode Integration
 On sliding and escaping regions ($\Sigma^s \cup \Sigma^e$), the unique convex combination $f_S = (1 - \lambda) f^- + \lambda f^+$ tangent to $\Sigma_k$ ($\nabla h_k \cdot f_S = 0$) is given by **Filippov's convention** [Filippov 1988]:
 
 ```math
-f_S(x, y) = \frac{(L_{f^+} h_k)\,f^-(x, y) - (L_{f^-} h_k)\,f^+(x, y)}{L_{f^+} h_k - L_{f^-} h_k}.
+f_S(x, y) = \frac{(L_{f^+} h_k)\,f^-(x, y) - (L_{f^-} h_k)\,f^+(x, y)}{L_{f^+} h_k - L_{f^-} h_k}, \qquad \lambda(x, y) = \frac{-L_{f^-} h_k}{L_{f^+} h_k - L_{f^-} h_k} \in [0, 1].
 ```
+
+`integrate_orbit` (`crates/p4-ode/src/orbits.rs`) integrates trajectories directly along $\Sigma_k$ using `PiecewiseSystem::eval_filippov_sliding` (`crates/p4-ode/src/piecewise.rs`):
+- **Entry rules:** When a forward trajectory (`dir = +1`) reaches $\Sigma^s$, or a backward trajectory (`dir = -1`) reaches $\Sigma^e$ (or is seeded directly on the manifold with $|h_k(p_0)| \le 10^{-9}$), integration transitions into sliding mode and resets the DOP853 FSAL cache. Reaching $\Sigma^s$ backward or $\Sigma^e$ forward halts with `StopReason::HitSliding` or `StopReason::HitEscaping` respectively.
+- **Projected manifold integration:** Each DOP853 step evaluates $f_S$ at points projected onto $\Sigma_k$ via bounded exact-gradient Newton iterations (up to 8 iterations, guarding $\lVert\nabla h_k\rVert^2 < 10^{-24}$):
+  $$p \leftarrow p - \frac{h_k(p)}{\lVert\nabla h_k(p)\rVert^2}\,\nabla h_k(p),$$
+  and re-projects the accepted endpoint onto $\Sigma_k$ to eliminate numerical drift off curved switching manifolds.
+- **Fold / tangency departure:** If $L_{f^+} h_k$ or $L_{f^-} h_k$ changes sign across a sliding step (violating $L_{f^+} h_k < 0 < L_{f^-} h_k$ on $\Sigma^s$ or $L_{f^-} h_k < 0 < L_{f^+} h_k$ on $\Sigma^e$), the exact fold point ($L_{f^\pm} h_k(u(\theta)) = 0$) is localized on the 7th-order DOP853 dense-output polynomial via bounded Brent root-finding, a `FilippovMode::Tangent` event is recorded, and integration exits smoothly into the departing open region $\Omega^\pm$ along the side normal plus flow tangent.
+- **Pseudo-equilibrium termination:** Integration halts with `StopReason::HitPseudoEquilibrium` when $\lVert f_S\rVert \le 10^{-8}(\lVert f^+\rVert + \lVert f^-\rVert + 1)$ or when $f_S(p_{\text{prev}}) \cdot f_S(p_{\text{next}}) \le 0$ (localizing the sign reversal via dense-output Brent root-finding).
+- **Secondary switching curves:** Intersections with another separating curve $h_j$ ($j \neq k$) along a sliding segment are localized on the dense output, updating the adjacent region pair `(vf_pos, vf_neg)` and either continuing in sliding mode or departing cleanly into the adjacent open region.
 
 ### 11.3 Fold / Tangency Points & Visibility (`filippov.rs`)
 Fold points satisfy the bivariate polynomial system
@@ -537,7 +546,7 @@ Its 1D tangential stability eigenvalue $\lambda_S = \frac{d}{ds}(f_S \cdot \math
 - **On $\Sigma^s$ (sliding):** $\lambda_S < 0 \implies$ stable sliding pseudo-node; $\lambda_S \ge 0 \implies$ sliding pseudo-saddle.
 - **On $\Sigma^e$ (escaping):** $\lambda_S > 0 \implies$ unstable escaping pseudo-node; $\lambda_S \le 0 \implies$ escaping pseudo-saddle.
 
-*Current integration limitation:* At present, orbit integration halts upon encountering $\Sigma^s$ or $\Sigma^e$ (`StopReason::HitSliding` / `StopReason::HitEscaping`). Full sliding-mode trajectory integration along $f_S$ with exit at visible folds and termination at pseudo-equilibria is tracked in [`docs/next-steps-plan.md`](next-steps-plan.md).
+*Integration behavior:* Trajectories integrate forward along attracting sliding segments ($\Sigma^s$) and backward along repelling escaping segments ($\Sigma^e$) using the projected convex-combination field $f_S$ (§11.2), exiting cleanly at fold/tangency points (`FilippovMode::Tangent`) and terminating at pseudo-equilibria (`StopReason::HitPseudoEquilibrium`).
 
 ---
 

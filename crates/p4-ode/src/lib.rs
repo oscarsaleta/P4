@@ -27,7 +27,9 @@ pub use limit_cycles::{
     LimitCycleSearchResult, ReturnMapSample, SectionSpace,
 };
 pub use orbits::{integrate_orbit, CompiledSystem, Orbit, OrbitPoint, StopReason};
-pub use piecewise::{classify_lie_derivatives, CrossingEvent, FilippovMode, PiecewiseSystem};
+pub use piecewise::{
+    classify_lie_derivatives, CrossingEvent, FilippovMode, FilippovSlideEval, PiecewiseSystem,
+};
 pub use portrait::{
     compute_auto_portrait, detect_saddle_connections, AutoPortraitConfig, AutoPortraitResult,
     ConnectionKind, SaddleConnection,

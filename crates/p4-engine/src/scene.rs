@@ -303,6 +303,7 @@ impl OrbitDto {
             StopReason::HitInfinity => "hit_infinity",
             StopReason::HitSliding => "hit_sliding",
             StopReason::HitEscaping => "hit_escaping",
+            StopReason::HitPseudoEquilibrium => "hit_pseudo_equilibrium",
             StopReason::NonFinite => "non_finite",
         }
         .to_owned();
