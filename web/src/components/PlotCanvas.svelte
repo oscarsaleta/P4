@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     defaultCamera,
+    findHoveredSingularity,
     renderScene,
     screenToWorld,
     viewToR2,
@@ -11,13 +12,22 @@
   interface Props {
     scene: SceneData;
     onclickpoint?: (pt: { u: number; v: number; r2: [number, number] | null }) => void;
+    onhoversingularity?: (index: number | null) => void;
     cursorLabel?: string;
     height?: string;
     label?: string;
   }
 
-  let { scene, onclickpoint, cursorLabel = 'crosshair', height = '100%', label = 'Phase portrait canvas' }: Props =
-    $props();
+  let {
+    scene,
+    onclickpoint,
+    onhoversingularity,
+    cursorLabel = 'crosshair',
+    height = '100%',
+    label = 'Phase portrait canvas',
+  }: Props = $props();
+
+  let lastHoveredSing: number | null = null;
 
   let containerEl: HTMLDivElement | undefined = $state();
   let canvasEl: HTMLCanvasElement | undefined = $state();
@@ -102,6 +112,16 @@
     const py = e.clientY - rect.top;
     hoverCoords = screenToWorld(px, py, width, heightPx, cam);
 
+    if (onhoversingularity && !dragging) {
+      const next = scene.study
+        ? findHoveredSingularity(px, py, width, heightPx, cam, scene.study.singularities)
+        : null;
+      if (next !== lastHoveredSing) {
+        lastHoveredSing = next;
+        onhoversingularity(next);
+      }
+    }
+
     if (!dragging) return;
     const dx = e.clientX - lastPos[0];
     const dy = e.clientY - lastPos[1];
@@ -164,6 +184,13 @@
     onpointermove={onPointerMove}
     onpointerup={onPointerUp}
     onpointercancel={onPointerUp}
+    onpointerleave={() => {
+      hoverCoords = null;
+      if (onhoversingularity && lastHoveredSing !== null) {
+        lastHoveredSing = null;
+        onhoversingularity(null);
+      }
+    }}
     onwheel={onWheel}
   ></canvas>
 

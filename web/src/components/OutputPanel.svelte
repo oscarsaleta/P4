@@ -7,12 +7,16 @@
     studyResult: StudyResult | null;
     connections: SaddleConnectionDto[];
     outputTab: 'singularities' | 'fin' | 'inf';
+    highlightedSingularityIndex?: number | null;
+    onhoversingularity?: (index: number | null) => void;
   }
 
   let {
     studyResult,
     connections,
     outputTab = $bindable(),
+    highlightedSingularityIndex = null,
+    onhoversingularity,
   }: Props = $props();
 
   let rawLogs = $state(false);
@@ -114,7 +118,14 @@
           </thead>
           <tbody>
             {#each studyResult.singularities as s}
-              <tr>
+              <tr
+                class={{ highlighted: highlightedSingularityIndex === s.index }}
+                tabindex="0"
+                onpointerenter={() => onhoversingularity?.(s.index)}
+                onpointerleave={() => onhoversingularity?.(null)}
+                onfocus={() => onhoversingularity?.(s.index)}
+                onblur={() => onhoversingularity?.(null)}
+              >
                 <td>{s.index}</td>
                 <td class="mono">{s.chart}</td>
                 <td class="mono">({s.x0.toFixed(4)}, {s.y0.toFixed(4)})</td>
@@ -250,6 +261,15 @@
   .detail {
     max-inline-size: 28rem;
     color: var(--muted);
+  }
+
+  tbody tr {
+    transition: background-color 90ms ease;
+  }
+
+  tbody tr.highlighted,
+  tbody tr:hover {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
 
   .log {

@@ -14,6 +14,7 @@
   import ZoomWindow from './components/ZoomWindow.svelte';
   import { CancelledError, EngineClient } from './lib/engineClient';
   import { triggerDownload } from './lib/exportSvg';
+  import { resolveShortcut } from './lib/shortcuts';
   import { decodeProjectFromHash, encodeProjectToHash } from './lib/urlState';
   import {
     THEME_STORAGE_KEY,
@@ -122,6 +123,8 @@
   let pngScale = $state(2);
   let helpOpen = $state(false);
   let aboutOpen = $state(false);
+  let hoveredSingularityIndex = $state<number | null>(null);
+  let undoHistory: ('orbit' | 'curve' | 'isocline' | 'limit_cycle')[] = [];
 
   // Secondary zoom windows
   let nextZoomId = 1;
@@ -278,6 +281,8 @@
     lastLcSearch = null;
     lcDraftPoint = null;
     lcPendingR2 = null;
+    hoveredSingularityIndex = null;
+    undoHistory = [];
     overlayKey += 1;
   }
 
@@ -395,6 +400,9 @@
       }
       orbits = [...orbits, ...added];
       orbitSeeds = [...orbitSeeds, { x, y, mode }];
+      for (let i = 0; i < added.length; i += 1) {
+        undoHistory.push('orbit');
+      }
       overlayKey += 1;
       statusMsg = `Added orbit at (${x.toFixed(3)}, ${y.toFixed(3)})`;
     } catch (err) {
@@ -519,6 +527,7 @@
       const lines = await engine.computeArbitraryCurve(curveExpr, [-b, b, -b, b], view);
       arbitraryCurves = [...arbitraryCurves, ...lines];
       arbitraryCurveCount += 1;
+      undoHistory.push('curve');
       overlayKey += 1;
       statusMsg = `Plotted curve ${curveExpr} = 0`;
     } catch (err) {
@@ -572,6 +581,7 @@
       const lines = await engine.computeIsoclines(isoVfIndex, slope, [-b, b, -b, b], view);
       isoclines = [...isoclines, ...lines];
       isoclineCount += 1;
+      undoHistory.push('isocline');
       overlayKey += 1;
       statusMsg = slope === null ? 'Plotted vertical nullcline P = 0' : `Plotted isocline slope ${slope}`;
     } catch (err) {
@@ -635,6 +645,9 @@
       );
       lastLcSearch = result;
       limitCycles = [...limitCycles, ...result.cycles];
+      for (let i = 0; i < result.cycles.length; i += 1) {
+        undoHistory.push('limit_cycle');
+      }
       overlayKey += 1;
       statusMsg =
         result.cycles.length > 0
@@ -976,6 +989,102 @@
     }
   }
 
+  async function undoOrbit(): Promise<void> {
+    if (busy || orbits.length === 0) return;
+    await engine.undoOrbit();
+    orbits = orbits.slice(0, -1);
+    orbitSeeds = orbitSeeds.slice(0, -1);
+    const idx = undoHistory.lastIndexOf('orbit');
+    if (idx !== -1) undoHistory.splice(idx, 1);
+    overlayKey += 1;
+  }
+
+  async function undoLimitCycle(): Promise<void> {
+    if (busy || limitCycles.length === 0) return;
+    await engine.undoLimitCycle();
+    limitCycles = limitCycles.slice(0, -1);
+    const idx = undoHistory.lastIndexOf('limit_cycle');
+    if (idx !== -1) undoHistory.splice(idx, 1);
+    overlayKey += 1;
+  }
+
+  async function undoLastOverlay(): Promise<void> {
+    if (busy || undoHistory.length === 0) return;
+    const last = undoHistory[undoHistory.length - 1];
+    if (last === 'orbit') {
+      await undoOrbit();
+    } else if (last === 'curve') {
+      undoHistory.pop();
+      await undoArbitraryCurve();
+    } else if (last === 'isocline') {
+      undoHistory.pop();
+      await undoIsocline();
+    } else if (last === 'limit_cycle') {
+      await undoLimitCycle();
+    }
+  }
+
+  $effect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const action = resolveShortcut({
+        key: e.key,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        target: e.target as { tagName?: string; isContentEditable?: boolean } | null,
+      });
+      if (!action) return;
+      switch (action) {
+        case 'reset_view':
+          mainPlot?.resetView();
+          break;
+        case 'undo':
+          e.preventDefault();
+          void undoLastOverlay();
+          break;
+        case 'auto_portrait':
+          if (studyResult && !busy && !integrationError) void runAutoPortrait();
+          break;
+        case 'toggle_field':
+          showDirectionField = !showDirectionField;
+          void refreshDirectionField();
+          break;
+        case 'help':
+          helpOpen = true;
+          break;
+        case 'escape':
+          helpOpen = false;
+          aboutOpen = false;
+          toolMode = 'pan';
+          lcDraftPoint = null;
+          lcPendingR2 = null;
+          break;
+        case 'tool:pan':
+          toolMode = 'pan';
+          break;
+        case 'tool:orbit_fwd':
+          toolMode = 'orbit_fwd';
+          break;
+        case 'tool:orbit_bwd':
+          toolMode = 'orbit_bwd';
+          break;
+        case 'tool:orbit_both':
+          toolMode = 'orbit_both';
+          break;
+        case 'tool:pick_sep':
+          toolMode = 'pick_sep';
+          break;
+        case 'tool:pick_lc':
+          toolMode = 'pick_lc';
+          break;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const scene = $derived({
     study: studyResult,
     orbits,
@@ -989,6 +1098,7 @@
     directionField: showDirectionField ? directionField : [],
     showFlowArrows,
     connections,
+    highlightedSingularityIndex: hoveredSingularityIndex,
   });
 </script>
 
@@ -1074,20 +1184,20 @@
             bind:lcSectionMode
             onintegrate={integrateAt}
             oncontinueorbit={continueOrbit}
-            onundoorbit={async () => { await engine.undoOrbit(); orbits = orbits.slice(0, -1); orbitSeeds = orbitSeeds.slice(0, -1); overlayKey += 1; }}
-            onclearorbits={async () => { await engine.clearOrbits(); orbits = []; orbitSeeds = []; autoPortraitActive = false; overlayKey += 1; }}
+            onundoorbit={undoOrbit}
+            onclearorbits={async () => { await engine.clearOrbits(); orbits = []; orbitSeeds = []; autoPortraitActive = false; undoHistory = undoHistory.filter((k) => k !== 'orbit'); overlayKey += 1; }}
             onautoportrait={runAutoPortrait}
             onplotallseps={plotAllSeps}
             onclearseps={async () => { await engine.clearSeparatrices(); separatrices = []; connections = []; autoSepsActive = false; autoPortraitActive = false; overlayKey += 1; }}
             onplotcurve={plotCurve}
             onundocurve={undoArbitraryCurve}
-            onclearcurves={async () => { await engine.clearArbitraryCurves(); arbitraryCurves = []; arbitraryCurveCount = 0; overlayKey += 1; }}
+            onclearcurves={async () => { await engine.clearArbitraryCurves(); arbitraryCurves = []; arbitraryCurveCount = 0; undoHistory = undoHistory.filter((k) => k !== 'curve'); overlayKey += 1; }}
             onplotisocline={plotIsocline}
             onundoisocline={undoIsocline}
-            onclearisoclines={async () => { await engine.clearIsoclines(); isoclines = []; isoclineCount = 0; overlayKey += 1; }}
+            onclearisoclines={async () => { await engine.clearIsoclines(); isoclines = []; isoclineCount = 0; undoHistory = undoHistory.filter((k) => k !== 'isocline'); overlayKey += 1; }}
             onsearchlc={searchLimitCycles}
-            onundolc={async () => { await engine.undoLimitCycle(); limitCycles = limitCycles.slice(0, -1); overlayKey += 1; }}
-            onclearlc={async () => { await engine.clearLimitCycles(); limitCycles = []; overlayKey += 1; }}
+            onundolc={undoLimitCycle}
+            onclearlc={async () => { await engine.clearLimitCycles(); limitCycles = []; undoHistory = undoHistory.filter((k) => k !== 'limit_cycle'); overlayKey += 1; }}
             onsyncintegration={syncIntegration}
           />
         {:else if sidebarTab === 'view'}
@@ -1150,6 +1260,7 @@
           {scene}
           cursorLabel={toolMode === 'pan' ? 'grab' : 'crosshair'}
           onclickpoint={onCanvasClick}
+          onhoversingularity={(idx) => (hoveredSingularityIndex = idx)}
         />
       </div>
 
@@ -1164,6 +1275,8 @@
               {studyKey}
               {overlayKey}
               {showFlowArrows}
+              highlightedSingularityIndex={hoveredSingularityIndex}
+              onhoversingularity={(idx) => (hoveredSingularityIndex = idx)}
               onclose={(id) => (zoomWindows = zoomWindows.filter((z) => z.id !== id))}
               onupdateview={(id, view) => (zoomWindows = zoomWindows.map((z) => (z.id === id ? { ...z, view } : z)))}
             />
@@ -1176,7 +1289,13 @@
         isPiecewise={project.vector_fields.length > 1 && project.separating_curves.length > 0}
       />
 
-      <OutputPanel {studyResult} {connections} bind:outputTab />
+      <OutputPanel
+        {studyResult}
+        {connections}
+        bind:outputTab
+        highlightedSingularityIndex={hoveredSingularityIndex}
+        onhoversingularity={(idx) => (hoveredSingularityIndex = idx)}
+      />
     </section>
   </main>
 </div>

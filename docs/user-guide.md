@@ -55,7 +55,9 @@ Select a click mode above the canvas or use the **Tools** tab:
 - **Limit Cycles**: click two endpoints on the canvas (or enter `[x0, y0]–[x1, y1]`) defining a transverse Poincaré section in either Cartesian `R²` or the active compactified view (including Poincaré discs and outer Poincaré–Lyapunov annuli). P4 reports both the Floquet multiplier `μ` and physical period `T`, and plots an interactive return-map sparkline of $g(s) = P(s) - s$.
 - **Filippov Piecewise Visualization**: separating curves automatically style **crossing** (dashed), **sliding** (thick solid amber), and **escaping** (dotted magenta) segments distinctly, with pseudo-equilibria and fold/tangency points listed in the Singularities table.
 - **Zoom Views**: click **+ Zoom View** to open secondary synchronized viewports (`Plane`, `Disc`, `U1`, `U2`, `V1`, `V2`).
-- **Pan & Zoom**: drag to pan, scroll wheel to zoom, and click **Reset view** to recenter.
+- **Pan & Zoom**: drag to pan, scroll wheel to zoom, and click **Reset view** (or press `R`) to recenter.
+- **Singularity Hover-Linking**: hover a row in the **Singularities** table to highlight its marker across the main canvas and all Zoom Views, or hover a marker on the canvas to highlight its table row.
+- **Keyboard Shortcuts**: `1`–`6` switch canvas tools, `R` resets view, `Cmd/Ctrl+Z` undoes the last plotted overlay, `A` runs Auto Portrait, `F` toggles the direction field, `?` opens Help, and `Esc` returns to Pan mode.
 
 ## 5. Saving, Sharing, Importing & Exporting
 

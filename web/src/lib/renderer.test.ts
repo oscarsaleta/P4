@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   defaultCamera,
+  findHoveredSingularity,
   renderScene,
   screenToWorld,
   singularityColor,
@@ -150,5 +151,90 @@ describe('renderer geometry', () => {
     expect(ctx.fillRect).toHaveBeenCalledTimes(2); // background + saddle square
     expect(ctx.arc).toHaveBeenCalledTimes(1); // Poincaré circle
     expect(ctx.fill).toHaveBeenCalledTimes(1); // direction-field arrowhead
+  });
+
+  it('finds hovered singularity within hit radius and renders highlight halo', () => {
+    const view = defaultProject().view;
+    const cam = defaultCamera(400, 400, view);
+    const sings: SingularityDto[] = [
+      {
+        index: 0,
+        kind: 'saddle',
+        label: 'origin',
+        chart: 'R2',
+        x0: 0,
+        y0: 0,
+        view_pos: [0, 0],
+        stability: null,
+        weakness_order: null,
+        center_reason: null,
+        pb_index: null,
+        stype1: null,
+        is_infinite: false,
+      },
+      {
+        index: 1,
+        kind: 'node',
+        label: 'right',
+        chart: 'R2',
+        x0: 1,
+        y0: 0,
+        view_pos: [0.8, 0],
+        stability: 'stable',
+        weakness_order: null,
+        center_reason: null,
+        pb_index: null,
+        stype1: null,
+        is_infinite: false,
+      },
+    ];
+    const [sx, sy] = worldToScreen(0, 0, 400, 400, cam);
+    expect(findHoveredSingularity(sx + 4, sy - 3, 400, 400, cam, sings)).toBe(0);
+    expect(findHoveredSingularity(sx + 50, sy + 50, 400, 400, cam, sings)).toBeNull();
+
+    const arc = vi.fn();
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      arc,
+      stroke: vi.fn(),
+      fill: vi.fn(),
+      closePath: vi.fn(),
+      setLineDash: vi.fn(),
+      fillText: vi.fn(),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineJoin: 'round',
+      lineCap: 'round',
+      globalAlpha: 1,
+      font: '',
+    } as unknown as CanvasRenderingContext2D;
+    renderScene(ctx, 400, 400, cam, {
+      study: {
+        singularities: sings,
+        gcf_curves: [],
+        separating_curves: [],
+        fin_log: '',
+        inf_log: '',
+        used_numeric_constants: false,
+        sing_inf: false,
+        p: 1,
+        q: 1,
+      },
+      orbits: [],
+      separatrices: [],
+      arbitraryCurves: [],
+      isoclines: [],
+      limitCycles: [],
+      view,
+      palette: defaultPalette(),
+      highlightedSingularityIndex: 0,
+    });
+    expect(arc).toHaveBeenCalledTimes(3); // disc + 2 highlight halo rings
   });
 });

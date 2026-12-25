@@ -29,6 +29,36 @@ export interface SceneData {
   directionField?: DirectionArrowDto[];
   showFlowArrows?: boolean;
   connections?: SaddleConnectionDto[];
+  highlightedSingularityIndex?: number | null;
+}
+
+/**
+ * Find the index of the singularity nearest to screen coordinates `(px, py)`
+ * within `hitRadiusPx`, or `null` if none is close enough.
+ */
+export function findHoveredSingularity(
+  px: number,
+  py: number,
+  width: number,
+  height: number,
+  cam: Camera,
+  singularities: SingularityDto[],
+  hitRadiusPx = 14,
+): number | null {
+  let bestIdx: number | null = null;
+  let bestDist = hitRadiusPx;
+  for (const s of singularities) {
+    if (!s.view_pos) continue;
+    const [u, v] = s.view_pos;
+    if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
+    const [sx, sy] = worldToScreen(u, v, width, height, cam);
+    const d = Math.hypot(px - sx, py - sy);
+    if (d <= bestDist) {
+      bestDist = d;
+      bestIdx = s.index;
+    }
+  }
+  return bestIdx;
 }
 
 export function defaultCamera(width: number, height: number, view: ViewSettings): Camera {
@@ -570,6 +600,29 @@ export function renderScene(
   if (study) {
     for (const s of study.singularities) {
       drawSingularity(ctx, s, width, height, cam, palette);
+    }
+    if (scene.highlightedSingularityIndex != null) {
+      const target = study.singularities.find(
+        (s) => s.index === scene.highlightedSingularityIndex,
+      );
+      if (target?.view_pos && Number.isFinite(target.view_pos[0]) && Number.isFinite(target.view_pos[1])) {
+        const [sx, sy] = worldToScreen(target.view_pos[0], target.view_pos[1], width, height, cam);
+        const color = singularityColor(target, palette);
+        ctx.save();
+        ctx.strokeStyle = palette.foreground;
+        ctx.globalAlpha = 0.35;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 12, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 11, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
