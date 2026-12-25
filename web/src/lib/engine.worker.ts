@@ -115,14 +115,24 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       case 'find_limit_cycles': {
         if (!session) throw new Error('Run a study first.');
         const viewJson = req.view ? JSON.stringify(req.view) : undefined;
-        const json = session.find_limit_cycles(
-          req.p0[0],
-          req.p0[1],
-          req.p1[0],
-          req.p1[1],
-          req.gridSamples,
-          viewJson,
-        );
+        const json = req.sectionSpace
+          ? session.find_limit_cycles_in_space(
+              req.p0[0],
+              req.p0[1],
+              req.p1[0],
+              req.p1[1],
+              req.sectionSpace,
+              req.gridSamples,
+              viewJson,
+            )
+          : session.find_limit_cycles(
+              req.p0[0],
+              req.p0[1],
+              req.p1[0],
+              req.p1[1],
+              req.gridSamples,
+              viewJson,
+            );
         reply({ type: 'result', id: req.id, data: JSON.parse(json) });
         break;
       }

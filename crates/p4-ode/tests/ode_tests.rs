@@ -142,6 +142,7 @@ fn van_der_pol_stable_and_repelling_limit_cycles() {
         grid_samples: 24,
         max_steps_per_return: 4000,
         tol: 1e-6,
+        ..LimitCycleConfig::default()
     };
 
     // Forward Van der Pol: mu = 0.2 -> stable limit cycle with amplitude ~ 2.0
@@ -455,6 +456,7 @@ fn saddle_node_branches_cusp_escape_and_no_false_focus_limit_cycle() {
             grid_samples: 24,
             max_steps_per_return: 2000,
             tol: 1e-6,
+            ..LimitCycleConfig::default()
         },
         &IntParams::default(),
     )
@@ -473,4 +475,84 @@ fn psphere_to_r2_handles_equator_and_non_finite() {
     assert_eq!(psphere_to_r2([1.0, 0.0, 1e-16]), None);
     assert_eq!(psphere_to_r2([1.0, 0.0, f64::NAN]), None);
     assert_eq!(psphere_to_r2([1.0, 0.0, f64::INFINITY]), None);
+}
+
+#[test]
+fn compactified_po_and_pl_limit_cycles() {
+    use p4_ode::SectionSpace;
+
+    // 1. Large circle limit cycle (R = 10) on Poincaré Disc crossing infinity charts
+    // x' = -y + x*(1 - (x^2 + y^2)/100), y' = x + y*(1 - (x^2 + y^2)/100)
+    let po_comp = Compactification::Poincare { projection: -1.0 };
+    let big_lc = vf(
+        "-y + 0.01*x*(100 - x^2 - y^2)",
+        "x + 0.01*y*(100 - x^2 - y^2)",
+    );
+    let sys_po = CompiledSystem::compile(
+        PiecewiseSystem::single(big_lc.clone(), big_lc, Poly2::from_scalar(1.0)),
+        po_comp,
+    )
+    .unwrap();
+    // On stereographic projection = -1, R = 10 maps to u = 10 / (1 + sqrt(101)) ≈ 0.905
+    let cycles_po = find_limit_cycles(
+        &sys_po,
+        &LimitCycleConfig {
+            p0: [0.7, 0.0],
+            p1: [0.96, 0.0],
+            section_space: SectionSpace::Disc,
+            grid_samples: 24,
+            max_steps_per_return: 4000,
+            tol: 1e-6,
+        },
+        &IntParams {
+            h_max: 0.05,
+            tolerance: 1e-9,
+            max_points: 1000,
+            ..IntParams::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        !cycles_po.is_empty(),
+        "expected R=10 limit cycle found across Poincaré Disc"
+    );
+    let r_po = cycles_po[0].seed_r2[0].hypot(cycles_po[0].seed_r2[1]);
+    assert!((r_po - 10.0).abs() < 0.05, "expected R≈10.0, got {r_po}");
+    assert_eq!(cycles_po[0].stability, CycleStability::Stable);
+
+    // 2. Circle limit cycle (R = 3) in Poincaré–Lyapunov (1, 2) outer annulus (PlCylinder)
+    let pl_comp = Compactification::PoincareLyapunov { p: 1, q: 2 };
+    let pl_lc = vf("-y + 0.1*x*(9 - x^2 - y^2)", "x + 0.1*y*(9 - x^2 - y^2)");
+    let sys_pl = CompiledSystem::compile(
+        PiecewiseSystem::single(pl_lc.clone(), pl_lc, Poly2::from_scalar(1.0)),
+        pl_comp,
+    )
+    .unwrap();
+    // In PL (1, 2), at y=0, x=3 => r = 1/3 => annulus u = 1 - 0.75*(1/3) = 0.75.
+    // Note: quasi-homogeneous rescaling multiplies time by r^c = r^4 ≈ 1/81,
+    // so one revolution takes τ ~ 2π * 81 ≈ 500; use h_max = 0.5 for fast integration.
+    let cycles_pl = find_limit_cycles(
+        &sys_pl,
+        &LimitCycleConfig {
+            p0: [0.55, 0.0],
+            p1: [0.85, 0.0],
+            section_space: SectionSpace::Disc,
+            grid_samples: 20,
+            max_steps_per_return: 8000,
+            tol: 1e-6,
+        },
+        &IntParams {
+            h_max: 0.5,
+            tolerance: 1e-9,
+            max_points: 2000,
+            ..IntParams::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        !cycles_pl.is_empty(),
+        "expected R=3 limit cycle found across PL (1, 2) outer annulus"
+    );
+    let r_pl = cycles_pl[0].seed_r2[0].hypot(cycles_pl[0].seed_r2[1]);
+    assert!((r_pl - 3.0).abs() < 0.05, "expected R≈3.0, got {r_pl}");
 }

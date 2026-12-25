@@ -223,6 +223,30 @@ impl Session {
         .map_err(to_js_err)
     }
 
+    /// Search for limit cycles across a transverse segment defined in `section_space`
+    /// (`"r2"`, `"disc"`, `"u1"`, `"u2"`, `"v1"`, or `"v2"`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn find_limit_cycles_in_space(
+        &mut self,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        section_space: &str,
+        grid_samples: usize,
+        view_json: Option<String>,
+    ) -> Result<String, JsValue> {
+        shim::find_limit_cycles_in_space_json(
+            &mut self.inner,
+            [x0, y0],
+            [x1, y1],
+            section_space,
+            grid_samples,
+            view_json.as_deref(),
+        )
+        .map_err(to_js_err)
+    }
+
     /// Return the index of the nearest studied singularity to view coordinates `(u, v)`.
     pub fn find_nearest_singularity(
         &self,

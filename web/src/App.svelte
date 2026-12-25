@@ -94,6 +94,7 @@
   let lcX1 = $state(3.5);
   let lcY1 = $state(0);
   let lcGrid = $state(24);
+  let lcSectionMode = $state<'r2' | 'view'>('r2');
   let lcDraftPoint = $state<[number, number] | null>(null);
   let lcPendingR2 = $state<[number, number] | null>(null);
 
@@ -483,6 +484,11 @@
     }
   }
 
+  function activeSectionSpace(): string {
+    if (lcSectionMode === 'r2' || project.view.kind === 'plane') return 'r2';
+    return project.view.kind;
+  }
+
   async function searchLimitCycles(): Promise<void> {
     if (!studyResult || busy) return;
     errorMsg = null;
@@ -495,11 +501,13 @@
         return;
       }
       const view = $state.snapshot(project.view) as ViewSettings;
+      const space = activeSectionSpace();
       const found = await engine.findLimitCycles(
         [lcX0, lcY0],
         [lcX1, lcY1],
         Math.max(4, Math.round(lcGrid)),
         view,
+        space,
       );
       limitCycles = [...limitCycles, ...found];
       overlayKey += 1;
@@ -553,6 +561,28 @@
       }
       return;
     }
+    if (toolMode === 'pick_lc') {
+      const useViewCoords = lcSectionMode === 'view' && project.view.kind !== 'plane';
+      if (!useViewCoords && !pt.r2) {
+        statusMsg = 'Click inside the Poincaré disc boundary';
+        return;
+      }
+      const [sx, sy] = useViewCoords ? [pt.u, pt.v] : pt.r2!;
+      if (!lcPendingR2) {
+        lcPendingR2 = [sx, sy];
+        lcDraftPoint = [pt.u, pt.v];
+        lcX0 = Number(sx.toFixed(3));
+        lcY0 = Number(sy.toFixed(3));
+        statusMsg = 'Limit cycle segment start set — click end point';
+      } else {
+        lcX1 = Number(sx.toFixed(3));
+        lcY1 = Number(sy.toFixed(3));
+        lcPendingR2 = null;
+        lcDraftPoint = null;
+        await searchLimitCycles();
+      }
+      return;
+    }
     if (!pt.r2) {
       statusMsg = 'Click inside the Poincaré disc boundary';
       return;
@@ -570,20 +600,6 @@
       orbitX = Number(rx.toFixed(4));
       orbitY = Number(ry.toFixed(4));
       await integrateAt(rx, ry, 'both');
-    } else if (toolMode === 'pick_lc') {
-      if (!lcPendingR2) {
-        lcPendingR2 = [rx, ry];
-        lcDraftPoint = [pt.u, pt.v];
-        lcX0 = Number(rx.toFixed(3));
-        lcY0 = Number(ry.toFixed(3));
-        statusMsg = 'Limit cycle segment start set — click end point';
-      } else {
-        lcX1 = Number(rx.toFixed(3));
-        lcY1 = Number(ry.toFixed(3));
-        lcPendingR2 = null;
-        lcDraftPoint = null;
-        await searchLimitCycles();
-      }
     }
   }
 
@@ -1076,6 +1092,13 @@
           <section class="card">
             <strong>Limit Cycles ({limitCycles.length})</strong>
             <div class="grid-2">
+              <label class="span-2">
+                Section coords
+                <select bind:value={lcSectionMode}>
+                  <option value="r2">Cartesian R² (x, y)</option>
+                  <option value="view">Current view ({project.view.kind.toUpperCase()})</option>
+                </select>
+              </label>
               <label>x0<input type="number" step="0.1" bind:value={lcX0} /></label>
               <label>y0<input type="number" step="0.1" bind:value={lcY0} /></label>
               <label>x1<input type="number" step="0.1" bind:value={lcX1} /></label>

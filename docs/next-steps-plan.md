@@ -83,7 +83,7 @@ This document captures:
 - [x] **Exact Hamiltonian $H(x, y)$ & Bendixson–Dulac divergence check**
   - Compute and display the exact Hamiltonian $H(x, y)$ when a Hamiltonian center is identified.
   - Evaluate $\operatorname{div}(P, Q) = \partial_x P + \partial_y Q$ sign checks (constant sign on simply connected regions) to certify non-existence of limit cycles.
-- [ ] **Limit cycle search across compactified PO/PL charts**
+- [x] **Limit cycle search across compactified PO/PL charts**
   - Extend [`crates/p4-ode/src/limit_cycles.rs`](../crates/p4-ode/src/limit_cycles.rs) so transverse Poincaré sections can cross the outer annulus/charts rather than operating strictly in finite $\mathbb{R}^2$.
 
 ### Track C — Publication Export & CLI Workflows

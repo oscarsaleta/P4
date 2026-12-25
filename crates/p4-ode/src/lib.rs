@@ -15,11 +15,13 @@ pub use charts::{
     annulus_to_plsphere, chart_to_psphere, chart_to_sphere, plsphere_to_annulus, plsphere_to_r2,
     project_to_view, psphere_to_chart, psphere_to_r2, psphere_to_ucircle, r2_to_plsphere,
     r2_to_psphere, r2_to_sphere, select_poincare_chart, sphere_to_r2, ucircle_to_psphere,
-    Compactification, SpherePoint, ViewMode,
+    view_to_sphere, Compactification, SpherePoint, ViewMode,
 };
 pub use error::OdeError;
 pub use integrator::{brent_root, rk78_step, IntParams};
-pub use limit_cycles::{find_limit_cycles, CycleStability, LimitCycle, LimitCycleConfig};
+pub use limit_cycles::{
+    find_limit_cycles, CycleStability, LimitCycle, LimitCycleConfig, SectionSpace,
+};
 pub use orbits::{integrate_orbit, CompiledSystem, Orbit, OrbitPoint, StopReason};
 pub use piecewise::{classify_lie_derivatives, CrossingEvent, FilippovMode, PiecewiseSystem};
 pub use separatrices::{

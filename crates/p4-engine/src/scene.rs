@@ -281,6 +281,8 @@ impl OrbitDto {
 pub struct LimitCycleDto {
     pub section_param: f64,
     pub seed_r2: [f64; 2],
+    #[serde(default)]
+    pub seed_view: Option<[f64; 2]>,
     pub floquet_multiplier: f64,
     pub stability: String,
     pub orbit: OrbitDto,
@@ -293,9 +295,12 @@ impl LimitCycleDto {
             CycleStability::Unstable => "unstable",
             CycleStability::Neutral => "neutral",
         };
+        let seed_view = project_to_view(lc.seed_sphere, comp, view)
+            .filter(|uv| uv[0].is_finite() && uv[1].is_finite());
         Self {
             section_param: lc.section_param,
             seed_r2: lc.seed_r2,
+            seed_view,
             floquet_multiplier: lc.floquet_multiplier,
             stability: stability.to_owned(),
             orbit: OrbitDto::from_orbit(

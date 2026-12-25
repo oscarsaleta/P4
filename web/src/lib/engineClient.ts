@@ -149,8 +149,9 @@ export class EngineClient {
     p1: [number, number],
     gridSamples: number,
     view?: ViewSettings,
+    sectionSpace?: string,
   ): Promise<LimitCycleDto[]> {
-    return this.call({ op: 'find_limit_cycles', p0, p1, gridSamples, view });
+    return this.call({ op: 'find_limit_cycles', p0, p1, gridSamples, sectionSpace, view });
   }
 
   findNearestSingularity(u: number, v: number, view?: ViewSettings): Promise<number | null> {
