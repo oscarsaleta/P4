@@ -297,3 +297,113 @@ test('caches app shell and WASM via service worker for offline study', async ({ 
     await context.setOffline(false);
   }
 });
+
+test('hides desktop update check in regular web app', async ({ page }) => {
+  await page.goto('/');
+  await waitForStudyComplete(page);
+
+  await page.getByRole('button', { name: 'About', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'About P4' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check for Updates' })).toHaveCount(0);
+  await expect(page.locator('.topbar .brand .update-badge')).toHaveCount(0);
+});
+
+test('detects desktop update, launches platform download, skips, and re-checks from About', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const opened: string[] = [];
+    (window as unknown as Record<string, unknown>).__P4_OPENED_URLS__ = opened;
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
+      invoke: async (cmd: string, args?: Record<string, unknown>) => {
+        if (cmd === 'get_desktop_info') {
+          return { version: '9.1.0', os: 'macos', arch: 'aarch64', is_appimage: false };
+        }
+        if (cmd === 'open_external_url') {
+          opened.push(String(args?.url ?? ''));
+          return null;
+        }
+        return null;
+      },
+    };
+  });
+
+  await page.route('https://api.github.com/repos/oscarsaleta/P4/releases/latest', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        tag_name: 'v9.2.0',
+        html_url: 'https://github.com/oscarsaleta/P4/releases/tag/v9.2.0',
+        body: 'Highlights:\n- Added desktop update checker',
+        published_at: '2026-12-25T12:00:00Z',
+        draft: false,
+        prerelease: false,
+        assets: [
+          {
+            name: 'P4_9.2.0_universal.dmg',
+            browser_download_url:
+              'https://github.com/oscarsaleta/P4/releases/download/v9.2.0/P4_9.2.0_universal.dmg',
+            size: 18_500_000,
+          },
+          {
+            name: 'P4_9.2.0_x64-setup.exe',
+            browser_download_url:
+              'https://github.com/oscarsaleta/P4/releases/download/v9.2.0/P4_9.2.0_x64-setup.exe',
+            size: 12_300_000,
+          },
+          {
+            name: 'P4_9.2.0_x64_en-US.msi',
+            browser_download_url:
+              'https://github.com/oscarsaleta/P4/releases/download/v9.2.0/P4_9.2.0_x64_en-US.msi',
+            size: 13_400_000,
+          },
+          {
+            name: 'P4_9.2.0_amd64.AppImage',
+            browser_download_url:
+              'https://github.com/oscarsaleta/P4/releases/download/v9.2.0/P4_9.2.0_amd64.AppImage',
+            size: 82_000_000,
+          },
+          {
+            name: 'P4_9.2.0_amd64.deb',
+            browser_download_url:
+              'https://github.com/oscarsaleta/P4/releases/download/v9.2.0/P4_9.2.0_amd64.deb',
+            size: 15_100_000,
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.goto('/');
+  await waitForStudyComplete(page);
+
+  const badge = page.locator('.topbar .brand .update-badge');
+  await expect(badge).toContainText('Update v9.2.0', { timeout: 10_000 });
+  await expect(page.locator('.topbar .actions > button').last()).toHaveClass(/theme-toggle/);
+
+  await badge.click();
+  const dialog = page.getByRole('dialog', { name: 'P4 Update Available' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('v9.1.0');
+  await expect(dialog).toContainText('v9.2.0');
+
+  await dialog.getByRole('button', { name: /Download macOS installer \(\.dmg\)/ }).click();
+  const opened = await page.evaluate(
+    () => (window as unknown as { __P4_OPENED_URLS__: string[] }).__P4_OPENED_URLS__,
+  );
+  expect(opened).toEqual([
+    'https://github.com/oscarsaleta/P4/releases/download/v9.2.0/P4_9.2.0_universal.dmg',
+  ]);
+
+  await dialog.getByRole('button', { name: 'Skip v9.2.0' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(badge).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'About', exact: true }).click();
+  const aboutDialog = page.getByRole('dialog', { name: 'About P4' });
+  await expect(aboutDialog).toBeVisible();
+  await aboutDialog.getByRole('button', { name: 'Check for Updates' }).click();
+  await expect(dialog).toBeVisible();
+  await expect(badge).toContainText('Update v9.2.0');
+});

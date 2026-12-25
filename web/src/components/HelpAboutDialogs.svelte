@@ -1,15 +1,36 @@
 <script lang="ts">
   import { BUILD_INFO, formatBuildTooltip } from '../lib/buildInfo';
+  import { REPO_URL, type UpdateCheckResult } from '../lib/updater';
 
   interface Props {
     wasmVersion: string;
     helpOpen: boolean;
     aboutOpen: boolean;
+    isDesktop?: boolean;
+    updateCheckState?: 'idle' | 'checking' | 'up_to_date' | 'update_available' | 'error';
+    updateResult?: UpdateCheckResult | null;
+    updateError?: string | null;
+    oncheckupdates?: () => void;
+    onopenupdate?: () => void;
+    onopenexternal?: (url: string) => void;
     onclosehelp: () => void;
     oncloseabout: () => void;
   }
 
-  let { wasmVersion, helpOpen, aboutOpen, onclosehelp, oncloseabout }: Props = $props();
+  let {
+    wasmVersion,
+    helpOpen,
+    aboutOpen,
+    isDesktop = false,
+    updateCheckState = 'idle',
+    updateResult = null,
+    updateError = null,
+    oncheckupdates,
+    onopenupdate,
+    onopenexternal,
+    onclosehelp,
+    oncloseabout,
+  }: Props = $props();
 
   const buildTooltip = formatBuildTooltip(BUILD_INFO);
 
@@ -123,8 +144,46 @@
       Authors: J.C. Artés, P. De Maesschalck, F. Dumortier, C. Herssens, J. Llibre, O. Saleta,
       J. Torregrosa (1996–2026). Licensed under <strong>LGPL-3.0-or-later</strong>.
     </p>
+    {#if isDesktop && oncheckupdates}
+      <div class="card updates-card">
+        <div class="updates-row">
+          <strong>Updates</strong>
+          <button
+            type="button"
+            class="small"
+            disabled={updateCheckState === 'checking'}
+            onclick={oncheckupdates}
+          >
+            {updateCheckState === 'checking' ? 'Checking…' : 'Check for Updates'}
+          </button>
+        </div>
+        {#if updateCheckState === 'up_to_date' && updateResult}
+          <p class="note">You're up to date (v{updateResult.currentVersion}).</p>
+        {:else if updateCheckState === 'update_available' && updateResult}
+          <div class="updates-row">
+            <span class="note">v{updateResult.latestVersion} available</span>
+            {#if onopenupdate}
+              <button type="button" class="small primary" onclick={onopenupdate}>View Update</button>
+            {/if}
+          </div>
+        {:else if updateCheckState === 'error' && updateError}
+          <div class="error-box" role="alert">{updateError}</div>
+        {/if}
+      </div>
+    {/if}
     <p class="note">
-      Source: <a href="https://github.com/oscarsaleta/P4" target="_blank" rel="noreferrer">github.com/oscarsaleta/P4</a>
+      Source:
+      <a
+        href={REPO_URL}
+        target="_blank"
+        rel="noreferrer"
+        onclick={(e) => {
+          if (isDesktop && onopenexternal) {
+            e.preventDefault();
+            onopenexternal(REPO_URL);
+          }
+        }}
+      >github.com/oscarsaleta/P4</a>
     </p>
   </div>
 </dialog>
@@ -172,5 +231,17 @@
   .note {
     font-size: 0.8rem;
     color: var(--muted);
+  }
+
+  .updates-card {
+    gap: 0.45rem;
+  }
+
+  .updates-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
   }
 </style>
