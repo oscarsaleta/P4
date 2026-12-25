@@ -10,9 +10,10 @@ use p4_curves::{
     isocline_poly, trace_poly_bundle_f64, trace_poly_bundle_rbig, CurveTraces, TraceConfig,
 };
 use p4_ode::{
-    find_limit_cycles, inspect_limit_cycles, integrate_orbit, plot_all_separatrices,
-    plot_singularity_separatrices, r2_to_sphere, Compactification, CompiledSystem, IntParams,
-    LimitCycle, LimitCycleConfig, Orbit, PiecewiseSystem, SectionSpace, SeparatrixTrace, ViewMode,
+    compute_auto_portrait, detect_saddle_connections, find_limit_cycles, inspect_limit_cycles,
+    integrate_orbit, plot_all_separatrices, plot_singularity_separatrices, r2_to_sphere,
+    AutoPortraitConfig, Compactification, CompiledSystem, IntParams, LimitCycle, LimitCycleConfig,
+    Orbit, PiecewiseSystem, SaddleConnection, SectionSpace, SeparatrixTrace, ViewMode,
 };
 use p4_poly::parser::{parse_param_value, parse_poly2_expr, ParamValue, ParsedPoly};
 use p4_poly::{Poly2, RBig, Vf2};
@@ -21,9 +22,10 @@ use crate::project::{
     IntegrationSettings, Project, StudyMode, VectorFieldSpec, ViewKind, ViewSettings,
 };
 use crate::scene::{
-    classify_separating_curve_polylines, project_curve_traces, separatrix_to_dto,
+    classify_separating_curve_polylines, project_curve_traces, separatrix_to_dto, AutoPortraitDto,
     BendixsonDulacDto, DirectionArrowDto, LimitCycleDto, LimitCycleSearchDto, OrbitDto,
-    PoincareHopfDto, PolylineDto, ReturnMapSampleDto, SceneSnapshot, SingularityDto, StudyResult,
+    PoincareHopfDto, PolylineDto, ReturnMapSampleDto, SaddleConnectionDto, SceneSnapshot,
+    SingularityDto, StudyResult,
 };
 use crate::EngineError;
 
@@ -256,6 +258,7 @@ pub struct Session {
     sep_traces: Vec<CurveTraces>,
     orbits: Vec<Orbit>,
     separatrices: Vec<SeparatrixTrace>,
+    connections: Vec<SaddleConnection>,
     limit_cycles: Vec<LimitCycle>,
     arbitrary_curves: Vec<CurveTraces>,
     isoclines: Vec<CurveTraces>,
@@ -293,6 +296,7 @@ impl Session {
             sep_traces: Vec::new(),
             orbits: Vec::new(),
             separatrices: Vec::new(),
+            connections: Vec::new(),
             limit_cycles: Vec::new(),
             arbitrary_curves: Vec::new(),
             isoclines: Vec::new(),
@@ -371,6 +375,7 @@ impl Session {
 
     pub fn clear_separatrices(&mut self) {
         self.separatrices.clear();
+        self.connections.clear();
     }
 
     pub fn undo_arbitrary_curve(&mut self) {
@@ -643,6 +648,7 @@ impl Session {
         self.sep_traces = sep_traces;
         self.orbits.clear();
         self.separatrices.clear();
+        self.connections.clear();
         self.limit_cycles.clear();
         self.arbitrary_curves.clear();
         self.isoclines.clear();
@@ -792,12 +798,59 @@ impl Session {
             .map(|(s, _, _, _)| s.clone())
             .collect();
         let traces = plot_all_separatrices(sys, &raw_sings, &params)?;
+        let conns = detect_saddle_connections(&traces, comp, 0.035);
         let dtos = traces
             .iter()
             .map(|t| separatrix_to_dto(t, comp, vm))
             .collect();
         self.separatrices = traces;
+        self.connections = conns;
         Ok(dtos)
+    }
+
+    /// Generate a balanced phase portrait with all separatrices, detected saddle
+    /// connections, and evenly-spaced Jobard–Lefer global orbits.
+    pub fn auto_portrait(
+        &mut self,
+        density: Option<f64>,
+        view: Option<ViewSettings>,
+    ) -> Result<AutoPortraitDto, EngineError> {
+        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
+        let params = to_int_params(&self.project);
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        let raw_sings: Vec<Singularity> = self
+            .singularities
+            .iter()
+            .filter(|(_, _, _, is_virt)| !*is_virt)
+            .map(|(s, _, _, _)| s.clone())
+            .collect();
+        let ap_cfg = AutoPortraitConfig::for_view(vm, density);
+        let res = compute_auto_portrait(sys, &raw_sings, vm, &params, &ap_cfg)?;
+        let orbits = res
+            .orbits
+            .iter()
+            .map(|o| OrbitDto::from_orbit(o, comp, vm, None, None))
+            .collect();
+        let separatrices = res
+            .separatrices
+            .iter()
+            .map(|t| separatrix_to_dto(t, comp, vm))
+            .collect();
+        let connections = res
+            .connections
+            .iter()
+            .map(|c| SaddleConnectionDto::from_connection(c, comp, vm))
+            .collect();
+        self.orbits = res.orbits;
+        self.separatrices = res.separatrices;
+        self.connections = res.connections;
+        Ok(AutoPortraitDto {
+            orbits,
+            separatrices,
+            connections,
+        })
     }
 
     /// Integrate separatrices for a single singularity by index.
@@ -1177,6 +1230,11 @@ impl Session {
             .iter()
             .flat_map(|t| project_curve_traces(t, comp, vm))
             .collect();
+        let connections = self
+            .connections
+            .iter()
+            .map(|c| SaddleConnectionDto::from_connection(c, comp, vm))
+            .collect();
         Ok(SceneSnapshot {
             study,
             orbits,
@@ -1184,6 +1242,7 @@ impl Session {
             limit_cycles,
             arbitrary_curves,
             isoclines,
+            connections,
         })
     }
 }

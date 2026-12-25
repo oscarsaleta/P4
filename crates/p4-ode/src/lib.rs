@@ -9,6 +9,7 @@ pub mod integrator;
 pub mod limit_cycles;
 pub mod orbits;
 pub mod piecewise;
+pub mod portrait;
 pub mod separatrices;
 
 pub use charts::{
@@ -25,6 +26,10 @@ pub use limit_cycles::{
 };
 pub use orbits::{integrate_orbit, CompiledSystem, Orbit, OrbitPoint, StopReason};
 pub use piecewise::{classify_lie_derivatives, CrossingEvent, FilippovMode, PiecewiseSystem};
+pub use portrait::{
+    compute_auto_portrait, detect_saddle_connections, AutoPortraitConfig, AutoPortraitResult,
+    ConnectionKind, SaddleConnection,
+};
 pub use separatrices::{
     continue_separatrix, find_exit_parameter, plot_all_separatrices, plot_singularity_separatrices,
     SeparatrixTrace,

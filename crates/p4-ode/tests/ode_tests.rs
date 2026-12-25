@@ -600,3 +600,93 @@ fn compactified_po_and_pl_limit_cycles() {
         "expected sign change in return displacement g(s) = P(s) - s"
     );
 }
+
+#[test]
+fn auto_portrait_and_saddle_connection_detection() {
+    use p4_ode::{
+        compute_auto_portrait, detect_saddle_connections, AutoPortraitConfig, ConnectionKind,
+    };
+
+    let comp = Compactification::default();
+    let cfg = StudyConfig::default();
+    let params = IntParams {
+        max_points: 1200,
+        h_max: 0.05,
+        tolerance: 1e-8,
+        ..IntParams::default()
+    };
+
+    // 1. Duffing homoclinic loop: x' = y, y' = x - x^2 -> homoclinic loop at (0, 0)
+    let dp = parse_poly2_exact("y").unwrap();
+    let dq = parse_poly2_exact("x - x^2").unwrap();
+    let dst = study_vector_field_rbig(&dp, &dq, None, &StudyType::FiniteOnly, &cfg).unwrap();
+    let df = Vf2 {
+        p: dp.to_f64(),
+        q: dq.to_f64(),
+    };
+    let sys_d = CompiledSystem::compile(
+        PiecewiseSystem::single(df.clone(), df, Poly2::from_scalar(1.0)),
+        comp,
+    )
+    .unwrap();
+    let seps_d = plot_all_separatrices(&sys_d, &dst.finite_singularities, &params).unwrap();
+    let conns_d = detect_saddle_connections(&seps_d, comp, 0.04);
+    assert!(
+        conns_d.iter().any(|c| c.kind == ConnectionKind::Homoclinic),
+        "expected candidate homoclinic loop for x'=y, y'=x-x^2, got {conns_d:?}"
+    );
+
+    // 2. Heteroclinic connections: x' = y, y' = x^3 - x -> saddles at (-1, 0) and (1, 0)
+    let hp = parse_poly2_exact("y").unwrap();
+    let hq = parse_poly2_exact("x^3 - x").unwrap();
+    let hst = study_vector_field_rbig(&hp, &hq, None, &StudyType::FiniteOnly, &cfg).unwrap();
+    let hf = Vf2 {
+        p: hp.to_f64(),
+        q: hq.to_f64(),
+    };
+    let sys_h = CompiledSystem::compile(
+        PiecewiseSystem::single(hf.clone(), hf, Poly2::from_scalar(1.0)),
+        comp,
+    )
+    .unwrap();
+    let seps_h = plot_all_separatrices(&sys_h, &hst.finite_singularities, &params).unwrap();
+    let conns_h = detect_saddle_connections(&seps_h, comp, 0.04);
+    assert!(
+        conns_h
+            .iter()
+            .any(|c| c.kind == ConnectionKind::Heteroclinic),
+        "expected candidate heteroclinic connection for x'=y, y'=x^3-x, got {conns_h:?}"
+    );
+
+    // 3. Linear saddle: zero false-positive connections and balanced Auto Portrait
+    let lp = parse_poly2_exact("x").unwrap();
+    let lq = parse_poly2_exact("-y").unwrap();
+    let lst = study_vector_field_rbig(&lp, &lq, None, &StudyType::FiniteOnly, &cfg).unwrap();
+    let lf = Vf2 {
+        p: lp.to_f64(),
+        q: lq.to_f64(),
+    };
+    let sys_l = CompiledSystem::compile(
+        PiecewiseSystem::single(lf.clone(), lf, Poly2::from_scalar(1.0)),
+        comp,
+    )
+    .unwrap();
+    let ap_cfg = AutoPortraitConfig::for_view(ViewMode::Disc, Some(0.12));
+    let ap = compute_auto_portrait(
+        &sys_l,
+        &lst.finite_singularities,
+        ViewMode::Disc,
+        &params,
+        &ap_cfg,
+    )
+    .unwrap();
+    assert!(
+        ap.connections.is_empty(),
+        "linear saddle must have zero saddle connections"
+    );
+    assert!(
+        !ap.orbits.is_empty(),
+        "auto portrait should seed global orbits"
+    );
+    assert!(ap.orbits.len() <= ap_cfg.max_orbits);
+}

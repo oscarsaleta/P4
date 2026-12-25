@@ -4,6 +4,7 @@ import type {
   LimitCycleDto,
   OrbitDto,
   PolylineDto,
+  SaddleConnectionDto,
   SingularityDto,
   StudyResult,
   ViewSettings,
@@ -27,6 +28,7 @@ export interface SceneData {
   lcDraftPoint?: [number, number] | null;
   directionField?: DirectionArrowDto[];
   showFlowArrows?: boolean;
+  connections?: SaddleConnectionDto[];
 }
 
 export function defaultCamera(width: number, height: number, view: ViewSettings): Camera {
@@ -545,6 +547,23 @@ export function renderScene(
     ctx.beginPath();
     ctx.arc(sx, sy, 5, 0, Math.PI * 2);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  if (scene.connections && scene.connections.length > 0) {
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.lineWidth = 2;
+    for (const c of scene.connections) {
+      if (!c.view_pos) continue;
+      const [u, v] = c.view_pos;
+      if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
+      const [sx, sy] = worldToScreen(u, v, width, height, cam);
+      ctx.strokeStyle = c.kind === 'homoclinic' ? '#9333ea' : '#0284c7';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 10, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

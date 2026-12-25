@@ -81,6 +81,13 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         reply({ type: 'result', id: req.id, data: JSON.parse(json) });
         break;
       }
+      case 'auto_portrait': {
+        if (!session) throw new Error('Run a study first.');
+        const viewJson = req.view ? JSON.stringify(req.view) : undefined;
+        const json = session.auto_portrait(req.density, viewJson);
+        reply({ type: 'result', id: req.id, data: JSON.parse(json) });
+        break;
+      }
       case 'plot_singularity_separatrices': {
         if (!session) throw new Error('Run a study first.');
         const viewJson = req.view ? JSON.stringify(req.view) : undefined;

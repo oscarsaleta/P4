@@ -18,6 +18,8 @@ pub struct SeparatrixTrace {
     pub chart: ChartKind,
     /// `true` if stable (integrated backward), `false` if unstable (integrated forward).
     pub stable: bool,
+    /// Optional index of the owning singularity in the study result.
+    pub sing_index: Option<usize>,
     pub orbit: Orbit,
 }
 
@@ -138,6 +140,7 @@ pub fn plot_singularity_separatrices(
                         origin: [*x0, *y0],
                         chart: *chart,
                         stable,
+                        sing_index: None,
                         orbit,
                     });
                 }
@@ -223,6 +226,7 @@ pub fn plot_singularity_separatrices(
                         origin: [*x0, *y0],
                         chart: *chart,
                         stable,
+                        sing_index: None,
                         orbit,
                     });
                 }
@@ -315,6 +319,7 @@ pub fn plot_singularity_separatrices(
                     origin: [*x0, *y0],
                     chart: *chart,
                     stable,
+                    sing_index: None,
                     orbit,
                 });
             }
@@ -331,8 +336,12 @@ pub fn plot_all_separatrices(
     params: &IntParams,
 ) -> Result<Vec<SeparatrixTrace>, OdeError> {
     let mut out = Vec::new();
-    for s in sings {
-        out.extend(plot_singularity_separatrices(sys, s, params)?);
+    for (idx, s) in sings.iter().enumerate() {
+        let mut traces = plot_singularity_separatrices(sys, s, params)?;
+        for t in &mut traces {
+            t.sing_index = Some(idx);
+        }
+        out.extend(traces);
     }
     Ok(out)
 }

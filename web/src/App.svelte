@@ -31,6 +31,7 @@
     type OrbitDto,
     type PolylineDto,
     type Project,
+    type SaddleConnectionDto,
     type StudyMode,
     type StudyResult,
     type ViewKind,
@@ -71,6 +72,7 @@
   let overlayKey = $state(0);
   let orbits = $state<OrbitDto[]>([]);
   let separatrices = $state<OrbitDto[]>([]);
+  let connections = $state<SaddleConnectionDto[]>([]);
   let arbitraryCurves = $state<PolylineDto[]>([]);
   let arbitraryCurveCount = $state(0);
   let isoclines = $state<PolylineDto[]>([]);
@@ -204,6 +206,7 @@
   function clearOverlays(): void {
     orbits = [];
     separatrices = [];
+    connections = [];
     arbitraryCurves = [];
     arbitraryCurveCount = 0;
     isoclines = [];
@@ -384,8 +387,46 @@
       const view = $state.snapshot(project.view) as ViewSettings;
       const seps = await engine.plotAllSeparatrices(view);
       separatrices = seps;
+      const snap = await engine.projectFullScene(view);
+      connections = snap.connections ?? [];
       overlayKey += 1;
-      statusMsg = `Plotted ${seps.length} separatrix branches`;
+      statusMsg =
+        connections.length > 0
+          ? `Plotted ${seps.length} separatrix branches — ${connections.length} connection(s) detected`
+          : `Plotted ${seps.length} separatrix branches`;
+    } catch (err) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function runAutoPortrait(): Promise<void> {
+    if (!studyResult || busy) return;
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    statusMsg = 'Generating Auto Portrait...';
+    try {
+      if (!(await syncIntegration())) {
+        statusMsg = 'Invalid integration parameters';
+        return;
+      }
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const res = await engine.autoPortrait(undefined, view);
+      separatrices = res.separatrices;
+      orbits = res.orbits;
+      connections = res.connections;
+      overlayKey += 1;
+      statusMsg =
+        connections.length > 0
+          ? `Auto Portrait: ${res.orbits.length} orbits, ${res.separatrices.length} sep. branches, ${connections.length} connection(s)`
+          : `Auto Portrait: ${res.orbits.length} orbits, ${res.separatrices.length} sep. branches`;
     } catch (err) {
       if (err instanceof CancelledError) {
         statusMsg = 'Cancelled';
@@ -720,6 +761,7 @@
       limitCycles = snap.limit_cycles;
       arbitraryCurves = snap.arbitrary_curves;
       isoclines = snap.isoclines;
+      connections = snap.connections ?? [];
       if (showDirectionField) {
         directionField = await engine.computeDirectionField(dirFieldDensity, v);
       } else {
@@ -796,6 +838,7 @@
     lcDraftPoint,
     directionField: showDirectionField ? directionField : [],
     showFlowArrows,
+    connections,
   });
 
   const modeOptions: { value: StudyMode; label: string }[] = [
@@ -1100,9 +1143,19 @@
           <section class="card">
             <strong>Separatrices ({separatrices.length})</strong>
             <div class="btn-row">
-              <button type="button" class="small primary" disabled={!studyResult || busy || !!integrationError} onclick={plotAllSeps}>Plot All Separatrices</button>
-              <button type="button" class="small danger" disabled={busy || separatrices.length === 0} onclick={async () => { await engine.clearSeparatrices(); separatrices = []; overlayKey += 1; }}>Clear</button>
+              <button type="button" class="small primary" disabled={!studyResult || busy || !!integrationError} onclick={runAutoPortrait}>Auto Portrait</button>
+              <button type="button" class="small" disabled={!studyResult || busy || !!integrationError} onclick={plotAllSeps}>Plot All Separatrices</button>
+              <button type="button" class="small danger" disabled={busy || separatrices.length === 0} onclick={async () => { await engine.clearSeparatrices(); separatrices = []; connections = []; overlayKey += 1; }}>Clear</button>
             </div>
+            {#if connections.length > 0}
+              <ul class="lc-list">
+                {#each connections as c}
+                  <li class="mono">
+                    {c.kind}: #{c.from_sing}{c.kind === 'heteroclinic' ? ` → #${c.to_sing}` : ''} (d={c.min_distance.toFixed(4)})
+                  </li>
+                {/each}
+              </ul>
+            {/if}
           </section>
 
           <section class="card">
@@ -1281,6 +1334,7 @@
             <input type="checkbox" bind:checked={showFlowArrows} />
             Arrows
           </label>
+          <button type="button" class="small primary" disabled={!studyResult || busy || !!integrationError} onclick={runAutoPortrait}>Auto Portrait</button>
           <button type="button" class="small" onclick={addZoomWindow}>+ Zoom View</button>
           <label class="inline-check">
             <input type="checkbox" bind:checked={svgLegend} />
@@ -1337,7 +1391,7 @@
           <button type="button" role="tab" aria-selected={outputTab === 'inf'} class={{ active: outputTab === 'inf' }} onclick={() => (outputTab = 'inf')}>Infinite Log</button>
         </div>
 
-        {#if studyResult?.poincare_hopf || studyResult?.hamiltonian || studyResult?.bendixson_dulac}
+        {#if studyResult?.poincare_hopf || studyResult?.hamiltonian || studyResult?.bendixson_dulac || connections.length > 0}
           <div class="diag-strip" aria-label="Study diagnostics">
             {#if studyResult?.poincare_hopf}
               <span
@@ -1382,6 +1436,16 @@
                 {/if}
               </span>
             {/if}
+            {#each connections as conn}
+              <span
+                class="diag-badge diag-info mono"
+                title="Candidate saddle connection (min distance {conn.min_distance.toFixed(4)}, tangent alignment {conn.alignment.toFixed(3)})"
+              >
+                {conn.kind === 'homoclinic'
+                  ? `Homoclinic #${conn.from_sing}`
+                  : `Heteroclinic #${conn.from_sing}→#${conn.to_sing}`}
+              </span>
+            {/each}
           </div>
         {/if}
 

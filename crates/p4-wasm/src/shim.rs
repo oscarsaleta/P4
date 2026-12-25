@@ -95,6 +95,18 @@ pub fn plot_all_separatrices_json(
     serde_json::to_string(&dtos).map_err(|e| e.to_string())
 }
 
+pub fn auto_portrait_json(
+    session: &mut Session,
+    density: Option<f64>,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dto = session
+        .auto_portrait(density, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dto).map_err(|e| e.to_string())
+}
+
 pub fn plot_singularity_separatrices_json(
     session: &mut Session,
     sing_index: usize,

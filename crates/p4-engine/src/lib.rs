@@ -19,8 +19,8 @@ pub use project::{
     StudyMode, StudySettings, VectorFieldSpec, ViewKind, ViewSettings, PROJECT_FORMAT_VERSION,
 };
 pub use scene::{
-    BendixsonDulacDto, CrossingDto, DirectionArrowDto, LimitCycleDto, LimitCycleSearchDto,
-    OrbitDto, PoincareHopfDto, PolylineDto, ReturnMapSampleDto, SceneSnapshot, SingularityDto,
-    StudyResult,
+    AutoPortraitDto, BendixsonDulacDto, CrossingDto, DirectionArrowDto, LimitCycleDto,
+    LimitCycleSearchDto, OrbitDto, PoincareHopfDto, PolylineDto, ReturnMapSampleDto,
+    SaddleConnectionDto, SceneSnapshot, SingularityDto, StudyResult,
 };
 pub use session::Session;
