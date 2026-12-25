@@ -56,6 +56,7 @@ Select a click mode above the canvas or use the **Tools** tab:
 - **Filippov Piecewise Visualization**: separating curves automatically style **crossing** (dashed), **sliding** (thick solid amber), and **escaping** (dotted magenta) segments distinctly, with pseudo-equilibria and fold/tangency points listed in the Singularities table.
 - **Zoom Views**: click **+ Zoom View** to open secondary synchronized viewports (`Plane`, `Disc`, `U1`, `U2`, `V1`, `V2`).
 - **Pan & Zoom**: drag to pan, scroll wheel to zoom, and click **Reset view** (or press `R`) to recenter.
+- **Expanding panels**: double-click the **Singularities**, **Finite Log**, or **Infinite Log** tab—or click the diagonal-arrow button to the right of **Raw**—to expand the output panel vertically and hide the plot. Click the matching button beside **Reset view** at the bottom right of the plot to expand the plot area and hide the output panel. Expanded buttons switch to inward arrows to restore the default layout, and pressing `Esc` also restores both panels.
 - **Singularity Hover-Linking**: hover a row in the **Singularities** table to highlight its marker across the main canvas and all Zoom Views, or hover a marker on the canvas to highlight its table row.
 - **Keyboard Shortcuts**: `1`–`6` switch canvas tools, `R` resets view, `Cmd/Ctrl+Z` undoes the last plotted overlay, `A` runs Auto Portrait, `F` toggles the direction field, `?` opens Help, and `Esc` returns to Pan mode.
 
