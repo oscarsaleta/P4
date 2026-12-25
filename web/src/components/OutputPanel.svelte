@@ -1,4 +1,6 @@
 <script lang="ts">
+  import MathFormula from './MathFormula.svelte';
+  import { exprToLatex, parseStudyLogLines } from '../lib/mathLatex';
   import type { SaddleConnectionDto, StudyResult } from '../lib/types';
 
   interface Props {
@@ -12,6 +14,10 @@
     connections,
     outputTab = $bindable(),
   }: Props = $props();
+
+  let rawLogs = $state(false);
+  const finLogLines = $derived(parseStudyLogLines(studyResult?.fin_log ?? ''));
+  const infLogLines = $derived(parseStudyLogLines(studyResult?.inf_log ?? ''));
 </script>
 
 <section class="output-panel">
@@ -21,6 +27,16 @@
     </button>
     <button type="button" role="tab" aria-selected={outputTab === 'fin'} class={{ active: outputTab === 'fin' }} onclick={() => (outputTab = 'fin')}>Finite Log</button>
     <button type="button" role="tab" aria-selected={outputTab === 'inf'} class={{ active: outputTab === 'inf' }} onclick={() => (outputTab = 'inf')}>Infinite Log</button>
+    {#if outputTab === 'fin' || outputTab === 'inf'}
+      <button
+        type="button"
+        class="log-toggle small"
+        onclick={() => (rawLogs = !rawLogs)}
+        title="Toggle between KaTeX-formatted and raw plain-text logs"
+      >
+        {rawLogs ? 'Formatted' : 'Raw'}
+      </button>
+    {/if}
   </div>
 
   {#if studyResult?.poincare_hopf || studyResult?.hamiltonian || studyResult?.bendixson_dulac || connections.length > 0}
@@ -36,8 +52,11 @@
           title={studyResult.poincare_hopf.note}
         >
           {#if studyResult.poincare_hopf.applicable}
-            {studyResult.poincare_hopf.valid ? '✓' : '⚠'} Poincaré–Hopf: Σ ind = {studyResult
-              .poincare_hopf.sphere_sum} (expected {studyResult.poincare_hopf.expected})
+            {studyResult.poincare_hopf.valid ? '✓' : '⚠'} Poincaré–Hopf:
+            <MathFormula
+              latex={`\\sum \\mathrm{ind} = ${studyResult.poincare_hopf.sphere_sum}`}
+            />
+            (expected {studyResult.poincare_hopf.expected})
           {:else}
             Poincaré–Hopf: N/A — {studyResult.poincare_hopf.note.replace(
               /^Not applicable:\s*/i,
@@ -47,8 +66,8 @@
         </span>
       {/if}
       {#if studyResult?.hamiltonian}
-        <span class="diag-badge diag-info mono" title="Exact Hamiltonian H(x, y) with ẋ = ∂H/∂y, ẏ = −∂H/∂x">
-          H(x, y) = {studyResult.hamiltonian}
+        <span class="diag-badge diag-info" title="Exact Hamiltonian H(x, y) with ẋ = ∂H/∂y, ẏ = −∂H/∂x">
+          <MathFormula latex={`H(x,y) = ${exprToLatex(studyResult.hamiltonian)}`} />
         </span>
       {/if}
       {#if studyResult?.bendixson_dulac}
@@ -61,9 +80,15 @@
           title={studyResult.bendixson_dulac.summary}
         >
           {#if studyResult.bendixson_dulac.no_limit_cycles}
-            ✓ No limit cycles (div = {studyResult.bendixson_dulac.divergence_expr})
+            ✓ No limit cycles (
+            <MathFormula
+              latex={`\\operatorname{div} = ${exprToLatex(studyResult.bendixson_dulac.divergence_expr)}`}
+            />
+            )
           {:else}
-            div = {studyResult.bendixson_dulac.divergence_expr}
+            <MathFormula
+              latex={`\\operatorname{div} = ${exprToLatex(studyResult.bendixson_dulac.divergence_expr)}`}
+            />
           {/if}
         </span>
       {/if}
@@ -105,9 +130,39 @@
         <p class="hint">No singularities reported yet. Click <strong>Run Study</strong>.</p>
       {/if}
     {:else if outputTab === 'fin'}
-      <pre class="log">{studyResult?.fin_log || 'No finite study log.'}</pre>
-    {:else}
+      {#if rawLogs || finLogLines.length === 0}
+        <pre class="log">{studyResult?.fin_log || 'No finite study log.'}</pre>
+      {:else}
+        <div class="formatted-log">
+          {#each finLogLines as segments}
+            <div class="log-line">
+              {#each segments as seg}
+                {#if seg.kind === 'math'}
+                  <MathFormula latex={seg.latex} />
+                {:else}
+                  <span>{seg.value}</span>
+                {/if}
+              {/each}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    {:else if rawLogs || infLogLines.length === 0}
       <pre class="log">{studyResult?.inf_log || 'No infinite study log.'}</pre>
+    {:else}
+      <div class="formatted-log">
+        {#each infLogLines as segments}
+          <div class="log-line">
+            {#each segments as seg}
+              {#if seg.kind === 'math'}
+                <MathFormula latex={seg.latex} />
+              {:else}
+                <span>{seg.value}</span>
+              {/if}
+            {/each}
+          </div>
+        {/each}
+      </div>
     {/if}
   </div>
 </section>
@@ -202,5 +257,24 @@
     font-size: 0.76rem;
     white-space: pre-wrap;
     color: var(--text);
+  }
+
+  .formatted-log {
+    display: flex;
+    flex-direction: column;
+    gap: 0.14rem;
+    font-size: 0.8rem;
+    color: var(--text);
+  }
+
+  .log-line {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .log-toggle {
+    margin-inline-start: auto;
+    margin-block-end: 0.2rem;
+    align-self: center;
   }
 </style>

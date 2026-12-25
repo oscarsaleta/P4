@@ -92,7 +92,7 @@ This document captures:
   - Implement immutable scene-graph export in Rust so browser, desktop, and CLI produce identical publication-grade figures (with optional legend, axes/frame, and custom line weights).
 - [x] **Expanded `p4` CLI (`render` & batch `study`)**
   - Add `p4 render <file.json|.inp> -o <out.svg|pdf|tex|png>` and batch directory/manifest study commands to [`crates/p4-tools/src/bin/p4.rs`](../crates/p4-tools/src/bin/p4.rs) for scripting and regression pipelines.
-- [ ] **KaTeX math rendering in web & desktop UI**
+- [x] **KaTeX math rendering in web & desktop UI**
   - Render equations, chart transforms, Lyapunov constants, and study logs cleanly with KaTeX in both light and dark themes.
 
 ### Track D — Shareability, UX & Codebase Hygiene

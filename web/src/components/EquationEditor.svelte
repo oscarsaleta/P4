@@ -1,5 +1,7 @@
 <script lang="ts">
+  import MathFormula from './MathFormula.svelte';
   import ParameterSliders from './ParameterSliders.svelte';
+  import { exprToLatex } from '../lib/mathLatex';
   import type { VectorFieldSpec } from '../lib/types';
 
   interface Props {
@@ -38,6 +40,13 @@
     <label>dx/dt = <input type="text" class="mono" bind:value={vf.xdot} /></label>
     <label>dy/dt = <input type="text" class="mono" bind:value={vf.ydot} /></label>
     <label>GCF (0 = auto) <input type="text" class="mono" bind:value={vf.gcf} /></label>
+    <div class="eq-preview" aria-label="Rendered vector field equations">
+      <MathFormula latex={`\\dot{x} = ${exprToLatex(vf.xdot)}`} />
+      <MathFormula latex={`\\dot{y} = ${exprToLatex(vf.ydot)}`} />
+      {#if vf.gcf.trim() !== '' && vf.gcf.trim() !== '0'}
+        <MathFormula latex={`g = ${exprToLatex(vf.gcf)}`} />
+      {/if}
+    </div>
     <div class="sub-header">
       <span>Parameters</span>
       <button type="button" class="small" onclick={() => onaddparam(i)}>+ Param</button>
@@ -59,3 +68,17 @@
   {onchangeparam}
   {onrefreshlcchange}
 />
+
+<style>
+  .eq-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.3rem 0.45rem;
+    border-radius: 6px;
+    background: var(--surface-alt);
+    color: var(--text);
+    overflow-x: auto;
+    font-size: 0.88rem;
+  }
+</style>
