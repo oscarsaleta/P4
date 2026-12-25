@@ -31,7 +31,7 @@ This document captures:
     leaving the switching manifold cleanly at fold/tangency points (`L_{f^\pm} h = 0`) and stopping at pseudo-equilibria (`f_S = 0`).
   - *Verification:* Unit and integration tests on planar Filippov systems with crossing, sliding, escaping, fold points, and pseudo-equilibria (including the built-in Filippov circle example).
 
-- [ ] **Interval Newton / Krawczyk subdivision & RUR in `p4-roots`**
+- [x] **Interval Newton / Krawczyk subdivision & RUR in `p4-roots`**
   - *Current state:* [`crates/p4-roots/src/bivariate.rs`](../crates/p4-roots/src/bivariate.rs) relies on exact Sylvester resultant $\mathrm{Res}_y(P, Q)$, generic shearing, Sturm/Aberth–Ehrlich isolation, and 2D Newton polishing. Resultant degree grows as $O(d^2)$.
   - *Target:* Add an interval Newton / Krawczyk subdivision numeric fallback (and evaluate Rational Univariate Representation for exact mode) so higher-degree systems remain fast and certified without resultant blow-up.
   - *Verification:* Benchmark and root-count checks on degree 4–7 bivariate systems, verifying backward residuals and uniqueness/completeness in bounded domains.
