@@ -97,7 +97,7 @@ This document captures:
 
 ### Track D — Shareability, UX & Codebase Hygiene
 
-- [ ] **Shareable URL-hash project state (`#p4=...`)**
+- [x] **Shareable URL-hash project state (`#p4=...`)**
   - Encode compact projects into a compressed URL fragment so live phase portraits can be linked directly from papers, lecture slides, and bug reports without any backend server.
 - [x] **Expanded built-in example library**
   - Extend [`crates/p4-engine/src/examples.rs`](../crates/p4-engine/src/examples.rs) with:
