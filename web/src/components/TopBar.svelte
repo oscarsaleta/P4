@@ -2,6 +2,7 @@
   import { BUILD_INFO, formatCommitTimestamp, hasBuildInfo } from '../lib/buildInfo';
   import { nextThemePreference, type ThemePreference } from '../lib/theme';
   import type { Project } from '../lib/types';
+  import type { UpdateCheckResult } from '../lib/updater';
 
   interface Props {
     wasmVersion: string;
@@ -10,6 +11,8 @@
     busy: boolean;
     themePref: ThemePreference;
     systemDark: boolean;
+    availableUpdate?: UpdateCheckResult | null;
+    onopenupdate?: () => void;
     onprojectnamechange: (name: string) => void;
     onloadexample: (idx: number) => void;
     onsavejson: () => void;
@@ -29,6 +32,8 @@
     busy,
     themePref,
     systemDark,
+    availableUpdate = null,
+    onopenupdate,
     onprojectnamechange,
     onloadexample,
     onsavejson,
@@ -117,6 +122,17 @@
       </span>
     {:else}
       <span class="ver mono">v{wasmVersion}</span>
+    {/if}
+    {#if availableUpdate && onopenupdate}
+      <button
+        type="button"
+        class="update-badge mono"
+        aria-label={`Update available: version ${availableUpdate.latestVersion}`}
+        title={`P4 v${availableUpdate.latestVersion} is available — click for download options`}
+        onclick={onopenupdate}
+      >
+        Update v{availableUpdate.latestVersion}
+      </button>
     {/if}
     <input
       type="text"
@@ -229,6 +245,24 @@
     border-radius: 999px;
     background: var(--surface-alt);
     color: var(--muted);
+  }
+
+  .update-badge {
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-text);
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  .update-badge:hover:not(:disabled) {
+    background: var(--accent);
+    border-color: var(--accent);
+    filter: brightness(1.06);
   }
 
   .ver.has-tooltip {

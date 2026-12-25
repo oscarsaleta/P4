@@ -10,12 +10,26 @@
   import PlotToolsPanel from './components/PlotToolsPanel.svelte';
   import StudySettingsPanel from './components/StudySettingsPanel.svelte';
   import TopBar from './components/TopBar.svelte';
+  import UpdateDialog from './components/UpdateDialog.svelte';
   import ViewPalettePanel from './components/ViewPalettePanel.svelte';
   import ZoomWindow from './components/ZoomWindow.svelte';
   import { CancelledError, EngineClient } from './lib/engineClient';
   import { triggerDownload } from './lib/exportSvg';
   import { resolveShortcut } from './lib/shortcuts';
   import { decodeProjectFromHash, encodeProjectToHash } from './lib/urlState';
+  import {
+    AUTO_CHECK_DELAY_MS,
+    checkForDesktopUpdate,
+    dismissVersion,
+    getDesktopInfo,
+    isDesktopApp,
+    loadUpdatePrefs,
+    markUpdateChecked,
+    openExternalUrl,
+    shouldAutoCheck,
+    type DesktopInfo,
+    type UpdateCheckResult,
+  } from './lib/updater';
   import {
     THEME_STORAGE_KEY,
     adaptPaletteForTheme,
@@ -123,8 +137,24 @@
   let pngScale = $state(2);
   let helpOpen = $state(false);
   let aboutOpen = $state(false);
+  let isDesktop = $state(false);
+  let desktopInfo = $state<DesktopInfo | null>(null);
+  let updateCheckState = $state<'idle' | 'checking' | 'up_to_date' | 'update_available' | 'error'>('idle');
+  let updateResult = $state<UpdateCheckResult | null>(null);
+  let updateError = $state<string | null>(null);
+  let updateDialogOpen = $state(false);
+  let updateActionError = $state<string | null>(null);
+  let dismissedUpdateVersion = $state<string | null>(null);
+  let updateCheckTimer: ReturnType<typeof setTimeout> | null = null;
   let hoveredSingularityIndex = $state<number | null>(null);
   let undoHistory: ('orbit' | 'curve' | 'isocline' | 'limit_cycle')[] = [];
+
+  const visibleTopBarUpdate = $derived(
+    updateResult?.status === 'update_available' &&
+      updateResult.latestVersion !== dismissedUpdateVersion
+      ? updateResult
+      : null,
+  );
 
   // Secondary zoom windows
   let nextZoomId = 1;
@@ -211,7 +241,81 @@
     }
   }
 
+  async function runAutoUpdateCheck(info: DesktopInfo): Promise<void> {
+    try {
+      const res = await checkForDesktopUpdate(info);
+      markUpdateChecked();
+      updateResult = res;
+      updateError = null;
+      updateCheckState = res.status;
+    } catch {
+      // Keep background auto-checks silent when offline or rate-limited
+      updateCheckState = 'idle';
+    }
+  }
+
+  async function checkUpdatesManually(): Promise<void> {
+    if (!isDesktop || updateCheckState === 'checking') return;
+    updateCheckState = 'checking';
+    updateError = null;
+    updateActionError = null;
+    try {
+      const info = desktopInfo ?? (await getDesktopInfo());
+      desktopInfo = info;
+      const res = await checkForDesktopUpdate(info);
+      markUpdateChecked();
+      updateResult = res;
+      updateCheckState = res.status;
+      if (res.status === 'update_available') {
+        dismissedUpdateVersion = null;
+        aboutOpen = false;
+        updateDialogOpen = true;
+      }
+    } catch (err) {
+      updateError = err instanceof Error ? err.message : String(err);
+      updateCheckState = 'error';
+    }
+  }
+
+  async function handleOpenExternal(url: string): Promise<void> {
+    updateActionError = null;
+    try {
+      await openExternalUrl(url);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (updateDialogOpen) {
+        updateActionError = msg;
+      } else {
+        errorMsg = msg;
+      }
+    }
+  }
+
+  function handleSkipUpdateVersion(version: string): void {
+    dismissVersion(version);
+    dismissedUpdateVersion = version;
+    updateDialogOpen = false;
+  }
+
   onMount(async () => {
+    if (isDesktopApp()) {
+      isDesktop = true;
+      const prefs = loadUpdatePrefs();
+      dismissedUpdateVersion = prefs.dismissedVersion;
+      void getDesktopInfo()
+        .then((info) => {
+          desktopInfo = info;
+          if (shouldAutoCheck(prefs)) {
+            updateCheckTimer = setTimeout(() => {
+              updateCheckTimer = null;
+              void runAutoUpdateCheck(info);
+            }, AUTO_CHECK_DELAY_MS);
+          }
+        })
+        .catch(() => {
+          // Leave desktop update info unset if unavailable
+        });
+    }
     try {
       const [ver, exs] = await Promise.all([engine.version(), engine.builtinExamples()]);
       wasmVersion = ver;
@@ -262,6 +366,10 @@
     if (paramRefreshTimer !== null) {
       clearTimeout(paramRefreshTimer);
       paramRefreshTimer = null;
+    }
+    if (updateCheckTimer !== null) {
+      clearTimeout(updateCheckTimer);
+      updateCheckTimer = null;
     }
     engine.dispose();
   });
@@ -1057,6 +1165,7 @@
         case 'escape':
           helpOpen = false;
           aboutOpen = false;
+          updateDialogOpen = false;
           toolMode = 'pan';
           lcDraftPoint = null;
           lcPendingR2 = null;
@@ -1110,6 +1219,11 @@
     {busy}
     {themePref}
     {systemDark}
+    availableUpdate={visibleTopBarUpdate}
+    onopenupdate={() => {
+      updateActionError = null;
+      updateDialogOpen = true;
+    }}
     onprojectnamechange={(name) => (project.name = name)}
     onloadexample={loadExample}
     onsavejson={saveJson}
@@ -1304,8 +1418,32 @@
   {wasmVersion}
   {helpOpen}
   {aboutOpen}
+  {isDesktop}
+  {updateCheckState}
+  {updateResult}
+  {updateError}
+  oncheckupdates={checkUpdatesManually}
+  onopenupdate={() => {
+    aboutOpen = false;
+    updateActionError = null;
+    updateDialogOpen = true;
+  }}
+  onopenexternal={handleOpenExternal}
   onclosehelp={() => (helpOpen = false)}
   oncloseabout={() => (aboutOpen = false)}
+/>
+
+<UpdateDialog
+  open={updateDialogOpen}
+  update={updateResult?.status === 'update_available' ? updateResult : null}
+  {desktopInfo}
+  downloadError={updateActionError}
+  ondownload={handleOpenExternal}
+  onskipversion={handleSkipUpdateVersion}
+  onclose={() => {
+    updateDialogOpen = false;
+    updateActionError = null;
+  }}
 />
 
 <style>
