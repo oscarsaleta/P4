@@ -13,7 +13,7 @@
    - Weak-focus normalization reverses time ($\tilde{t} = -st$), negating the sign of returned Lyapunov constants.
    - Poincaré antipodal flip applies $(-1)^{d-1}$ across $S^1_\infty$.
    - `p4-ode` encodes Poincaré vs. Poincaré–Lyapunov domains via the strongly typed `SpherePoint` enum (`Poincare`, `PlFinite`, `PlCylinder`) rather than raw `pcoord[0]` flags.
-5. **Backward/forward error checks:** Verify roots by residual $|P(x,y)|, |Q(x,y)|$ and Jacobian conditioning; verify separatrices by tangency angle **and** flow orientation; verify limit cycles by return error $|P(s^*) - s^*|$.
+5. **Backward/forward error checks:** Verify roots by residual $|P(x,y)|, |Q(x,y)|$ and Jacobian conditioning; verify separatrices by tangency angle **and** flow orientation; verify limit cycles by return error $|P(s^\ast) - s^\ast|$.
 
 ---
 

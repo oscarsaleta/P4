@@ -17,7 +17,7 @@ All active numerical polynomials, orbits, separatrices, and singularities are **
 - **`P4Orbits::orbits_points`** (`structures.hpp:104-134`): `double pcoord[3]`, `color`, `dashes` (`0`=dot, `1`=line), `dir` ($\pm 1$), `type`, `nextpt`.
 - **`P4Orbits::orbits`** (`structures.hpp:148-176`): seed `pcoord[3]`, `color`, `firstpt`, `currentpt`, `next`. Reused for limit cycles.
 - **`P4Curves::curves` / `isoclines`** (`structures.hpp:194-220`): hybrid `std::vector<term2/term3>` + `std::vector<orbits_points>` *(latent UB if `nextpt` were ever non-null inside a vector)*.
-- **`P4Blowup::transformations`** (`structures.hpp:226-247`): one step $(x_0 + c_1 x^{d_1} y^{d_2},\; y_0 + c_2 x^{d_3} y^{d_4})$ and time exponent `d`.
+- **`P4Blowup::transformations`** (`structures.hpp:226-247`): one step $(x_0 + c_1 x^{d_1} y^{d_2},\enspace  y_0 + c_2 x^{d_3} y^{d_4})$ and time exponent `d`.
 - **`P4Blowup::blow_up_points`** (`structures.hpp:249-301`): one branch of a degenerate singularity (`n`, `x0/y0`, `a11..a22`, `type`, `integrating_in_local_chart`, `point[2]`, `trans`, `vector_field[2]`, `sep`, `first_sep_point`, `last_sep_point`).
 - **`P4Blowup::sep`** (`structures.hpp:303-338`): saddle/semi-elementary branch (`type`, `direction`, `d`, `bool notadummy`, `term1 *separatrice`, point list). *Dummy symmetry copies share raw pointers, causing double-free on destruction.*
 - **`P4Singularities`** (`structures.hpp:348-563`): `genericsingularity` (`x0, y0, chart, position`) base for `saddle`, `semi_elementary`, `degenerate`, `node`, `strong_focus`, `weak_focus`.
@@ -65,9 +65,9 @@ All active numerical polynomials, orbits, separatrices, and singularities are **
 - **Local extrapolation:** 7th-order estimate $b_k$, 8th-order advance $f_k$.
 - **Error control (`math_numerics.cpp:328-356`):**
   - $d = \frac{1}{2}(|f_0 - b_0| + |f_1 - b_1|)$, $\text{dd} = |f_0| + |f_1|$.
-  - Threshold: $e_3 = e_1(1 + 10^{-2}\,\text{dd})$.
+  - Threshold: $e_3 = e_1(1 + 10^{-2}\thinspace \text{dd})$.
   - Accept iff $(|h| \le h_{\min} \text{ or } d < e_3)$ **and** both components are finite non-NaN.
-  - Step update: $h \leftarrow 0.9\,h\,(e_3 / d)^{1/8}$ (computed via triple `sqrt`), with $d$ floored at $e_3 / 512$ on accept (max growth $\approx 1.96\times$).
+  - Step update: $h \leftarrow 0.9\thinspace h\thinspace (e_3 / d)^{1/8}$ (computed via triple `sqrt`), with $d$ floored at $e_3 / 512$ on accept (max growth $\approx 1.96\times$).
   - **Infinite-loop bug:** if `f` becomes `NaN`/`Inf`, the accept condition stays `false` forever even at `hmi`.
 
 ### Scalar Root Finder (`math_numerics.cpp:39-128`)

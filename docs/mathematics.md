@@ -8,8 +8,8 @@
 
 1. [Problem Statement & Algebraic Preprocessing](#1-problem-statement--algebraic-preprocessing)
 2. [Polynomial Root Isolation & Bivariate System Solving](#2-polynomial-root-isolation--bivariate-system-solving)
-3. [Poincaré Compactification ($p = q = 1$)](#3-poincaré-compactification-p--q--1)
-4. [Poincaré–Lyapunov $(p, q)$ Compactification](#4-poincarélyapunov-p-q-compactification)
+3. [Poincaré Compactification (p = q = 1)](#3-poincaré-compactification-p--q--1)
+4. [Poincaré–Lyapunov (p, q) Compactification](#4-poincarélyapunov-p-q-compactification)
 5. [Local Singularity Classification](#5-local-singularity-classification)
 6. [Invariant & Center Manifolds + Tangency Validation](#6-invariant--center-manifolds--tangency-validation)
 7. [Weak Focus, Center Problem & Poincaré–Lyapunov Constants](#7-weak-focus-center-problem--poincarélyapunov-constants)
@@ -28,22 +28,28 @@
 
 P4 computes the qualitative global phase portrait of autonomous real planar polynomial differential systems:
 
-$$\dot{x} = P(x, y), \qquad \dot{y} = Q(x, y), \qquad P, Q \in \mathbb{R}[x, y].$$
+```math
+\dot{x} = P(x, y), \qquad \dot{y} = Q(x, y), \qquad P, Q \in \mathbb{R}[x, y].
+```
 
 In its **P5 / Filippov** extension, the plane is partitioned by finitely many algebraic separating curves (switching manifolds)
 
-$$\Sigma_k = \{(x, y) \in \mathbb{R}^2 : h_k(x, y) = 0\}, \qquad h_k \in \mathbb{R}[x, y], \quad k = 1, \dots, M,$$
+```math
+\Sigma_k = \{(x, y) \in \mathbb{R}^2 : h_k(x, y) = 0\}, \qquad h_k \in \mathbb{R}[x, y], \quad k = 1, \dots, M,
+```
 
-assigning a polynomial vector field $f_i = (P_i, Q_i)$ to each open region characterized by a sign vector $s \in \{-1, +1\}^M$, where $s_k = \mathrm{sgn}\,h_k(x, y)$.
+assigning a polynomial vector field $f_i = (P_i, Q_i)$ to each open region characterized by a sign vector $s \in \lbrace -1, +1\rbrace^M$, where $s_k = \mathrm{sgn}\thinspace h_k(x, y)$.
 
 ### 1.1 Common Factor (GCF) Reduction & Square-Free Factorization
 **Implementation:** `crates/p4-poly/src/gcd.rs`
 
-If $G = \gcd(P, Q)$ has positive total degree $\deg(G) > 0$, then the real algebraic curve $\{G(x, y) = 0\}$ consists of non-isolated singular points. Writing
+If $G = \gcd(P, Q)$ has positive total degree $\deg(G) > 0$, then the real algebraic curve $\lbrace G(x, y) = 0\rbrace$ consists of non-isolated singular points. Writing
 
-$$P = G\,\tilde{P}, \qquad Q = G\,\tilde{Q},$$
+```math
+P = G\,\tilde{P}, \qquad Q = G\,\tilde{Q},
+```
 
-the **reduced** vector field $(\tilde{P}, \tilde{Q})$ shares the same unoriented orbits as $(P, Q)$ on $\mathbb{R}^2 \setminus \{G = 0\}$: it preserves time direction wherever $G(x, y) > 0$ and reverses time direction wherever $G(x, y) < 0$. P4 studies $(\tilde{P}, \tilde{Q})$ algebraically and records $G$ so trajectories can be integrated with either the reduced flow or the original flow (multiplying the chart evaluation by $G$).
+the **reduced** vector field $(\tilde{P}, \tilde{Q})$ shares the same unoriented orbits as $(P, Q)$ on $\mathbb{R}^2 \setminus \lbrace G = 0\rbrace$: it preserves time direction wherever $G(x, y) > 0$ and reverses time direction wherever $G(x, y) < 0$. P4 studies $(\tilde{P}, \tilde{Q})$ algebraically and records $G$ so trajectories can be integrated with either the reduced flow or the original flow (multiplying the chart evaluation by $G$).
 
 - **Exact rational GCD:** Over $\mathbb{Q}[x, y]$, denominators are cleared via $l = \mathrm{lcm}(\mathrm{denom}(P), \mathrm{denom}(Q))$, and $G = \gcd(lP, lQ)/l$ is computed in $\mathbb{Q}[x][y]$ using primitive pseudo-remainder sequences (with explicit cap `MAX_PRS_STEPS = 2048`). When a user supplies an explicit factor $g$, `study_vector_field_rbig` verifies exact divisibility $g \mid P$ and $g \mid Q$ before reducing.
 - **Yun's square-free factorization:** Both univariate (`square_free_poly1_rbig`) and bivariate (`square_free_poly2_rbig`) polynomials are decomposed into pairwise coprime square-free factors $f = c \prod_m f_m^m$ using Yun's algorithm [Yun 1976]. This guarantees exact root-multiplicity inspection for Sturm isolation, Bendixson–Dulac sign certification, and implicit curve tracing (ensuring even-multiplicity factors such as $(x - y)^2$ retain a sign change across their zero locus).
@@ -51,17 +57,23 @@ the **reduced** vector field $(\tilde{P}, \tilde{Q})$ shares the same unoriented
 ### 1.2 Exact Hamiltonian Detection & Potential Construction
 **Implementation:** `crates/p4-poly/src/poly2.rs`, `crates/p4-analysis/src/study.rs`
 
-By **Poincaré's lemma** on the simply connected domain $\mathbb{R}^2$, the polynomial 1-form $\omega = P\,dy - Q\,dx$ is exact if and only if it is closed, i.e., the divergence vanishes identically:
+By **Poincaré's lemma** on the simply connected domain $\mathbb{R}^2$, the polynomial 1-form $\omega = P\thinspace dy - Q\thinspace dx$ is exact if and only if it is closed, i.e., the divergence vanishes identically:
 
-$$\mathrm{div}(P, Q) = \frac{\partial P}{\partial x} + \frac{\partial Q}{\partial y} \equiv 0.$$
+```math
+\mathrm{div}(P, Q) = \frac{\partial P}{\partial x} + \frac{\partial Q}{\partial y} \equiv 0.
+```
 
 In that case there exists a unique polynomial Hamiltonian $H \in \mathbb{R}[x, y]$ (up to an additive constant, fixed by $H(0, 0) = 0$) satisfying Hamilton's equations $P = \partial_y H$ and $Q = -\partial_x H$, constructed explicitly in `Poly2::hamiltonian` by:
 
-$$H(x, y) = \int_0^y P(x, \eta)\,d\eta - \int_0^x Q(\xi, 0)\,d\xi.$$
+```math
+H(x, y) = \int_0^y P(x, \eta)\,d\eta - \int_0^x Q(\xi, 0)\,d\xi.
+```
 
 *Verification:* Differentiating with respect to $y$ yields $\partial_y H(x, y) = P(x, y)$ directly. Differentiating with respect to $x$ and substituting $\partial_x P = -\partial_y Q$ yields:
 
-$$\frac{\partial H}{\partial x}(x, y) = \int_0^y \left(-\frac{\partial Q}{\partial \eta}(x, \eta)\right) d\eta - Q(x, 0) = -\big(Q(x, y) - Q(x, 0)\big) - Q(x, 0) = -Q(x, y).$$
+```math
+\frac{\partial H}{\partial x}(x, y) = \int_0^y \left(-\frac{\partial Q}{\partial \eta}(x, \eta)\right) d\eta - Q(x, 0) = -\big(Q(x, y) - Q(x, 0)\big) - Q(x, 0) = -Q(x, y).
+```
 
 - **Exact vs. numeric modes:** Over `RBig`, `Poly2::is_hamiltonian` and `Poly2::hamiltonian` are exact algebraic identities with zero rounding error. Over `MpFloat`, `study_vector_field_mpf` drops divergence terms with magnitude $\le \max(\text{tol}, 10^{-12})$ before testing for identically zero divergence and constructing $H$ in `f64`.
 - **Center consequence:** Because $H$ is a non-constant real-analytic first integral whose level curves surround any non-degenerate local extremum, every isolated singularity of a Hamiltonian system with purely imaginary eigenvalues ($\Delta > 0, \rho = 0$) is guaranteed to be a true **center** without invoking Lyapunov-constant recursion (§7).
@@ -73,7 +85,9 @@ $$\frac{\partial H}{\partial x}(x, y) = \int_0^y \left(-\frac{\partial Q}{\parti
 
 *Proof sketch:* If $\gamma = \partial \Omega$ were a simple closed orbit bounding $\Omega \subseteq D$, Green's theorem would give
 
-$$\iint_\Omega \mathrm{div}(BP, BQ)\,dx\,dy = \oint_\gamma B\,(P\,dy - Q\,dx) = \int_0^T B\,(P\dot{y} - Q\dot{x})\,dt = 0,$$
+```math
+\iint_\Omega \mathrm{div}(BP, BQ)\,dx\,dy = \oint_\gamma B\,(P\,dy - Q\,dx) = \int_0^T B\,(P\dot{y} - Q\dot{x})\,dt = 0,
+```
 
 contradicting a non-vanishing constant-sign integrand. P4 currently applies this theorem with the constant multiplier $B \equiv 1$ on $D = \mathbb{R}^2$.
 
@@ -90,13 +104,13 @@ Let $D(x, y) = \partial_x P + \partial_y Q \in \mathbb{Q}[x, y]$ with total degr
    - If no real roots exist $\implies$ `Positive` or `Negative`; `no_limit_cycles = true`.
 6. **General bivariate quadratic $D(x, y) = ax^2 + bxy + cy^2 + dx + ey + f$:** Compute the exact discriminant $\Delta = 4ac - b^2$:
    - **$\Delta > 0$ (elliptic paraboloid):** Strictly definite quadratic part with unique stationary point
-     $$(x^*, y^*) = \left(\frac{be - 2cd}{\Delta},\; \frac{bd - 2ae}{\Delta}\right).$$
-     If $a > 0$: $D(x^*, y^*) > 0 \implies$ `Positive`, $= 0 \implies$ `NonNegative`, $< 0 \implies$ `Indefinite` (reversed for $a < 0$).
+     $$(x^\ast, y^\ast) = \left(\frac{be - 2cd}{\Delta},\enspace  \frac{bd - 2ae}{\Delta}\right).$$
+     If $a > 0$: $D(x^\ast, y^\ast) > 0 \implies$ `Positive`, $= 0 \implies$ `NonNegative`, $< 0 \implies$ `Indefinite` (reversed for $a < 0$).
    - **$\Delta < 0$ (hyperbolic saddle):** Classified `Indefinite`.
    - **$\Delta = 0$ (parabolic cylinder, $b^2 = 4ac$):** If $a \neq 0$, substitute $u = x + \frac{b}{2a}y$ to obtain
      $$D = au^2 + du + \left(e - \frac{bd}{2a}\right)y + f.$$
      If $e - \frac{bd}{2a} \neq 0$, the linear $y$-term makes $D$ unbounded above and below (`Indefinite`). Otherwise classify from $\delta_u = d^2 - 4af$: $\delta_u < 0 \implies$ strict sign of $a$; $\delta_u = 0 \implies$ semidefinite sign of $a$; $\delta_u > 0 \implies$ `Indefinite`. The symmetric case $a = b = 0, c \neq 0$ is classified identically in $y$ via $d$ and $\delta_y = e^2 - 4cf$.
-7. **Higher even-degree multivariate $D(x, y)$ ($d \ge 4$):** Evaluate $D$ on the finite Cartesian grid $\{-5, -2.5, -1, -0.5, 0, 0.5, 1, 2.5, 5\}^2$ and two rings of 16 angles at $r \in \{20, 100\}$. Opposite signs witness `Indefinite`. Otherwise P4 conservatively returns `Unknown` (`no_limit_cycles = false`), because certifying global non-negativity of general even-degree multivariate polynomials requires Cylindrical Algebraic Decomposition [Collins 1975] or Sum-of-Squares semidefinite relaxations [Parrilo 2003].
+7. **Higher even-degree multivariate $D(x, y)$ ($d \ge 4$):** Evaluate $D$ on the finite Cartesian grid $\lbrace -5, -2.5, -1, -0.5, 0, 0.5, 1, 2.5, 5\rbrace^2$ and two rings of 16 angles at $r \in \lbrace 20, 100\rbrace$. Opposite signs witness `Indefinite`. Otherwise P4 conservatively returns `Unknown` (`no_limit_cycles = false`), because certifying global non-negativity of general even-degree multivariate polynomials requires Cylindrical Algebraic Decomposition [Collins 1975] or Sum-of-Squares semidefinite relaxations [Parrilo 2003].
 
 - **Numeric mode (`analyze_bendixson_dulac_f64`):** Uses the same conservative structure with tolerance-filtered coefficients ($|c| > \text{tol}$) and Aberth–Ehrlich univariate root checks (§2.2).
 
@@ -120,18 +134,20 @@ For a square-free polynomial $f \in \mathbb{Q}[x]$ of degree $d \ge 1$ (obtained
 
 In both `f64` and arbitrary-precision `MpFloat`, P4 finds all complex roots simultaneously via the cubically convergent **Aberth–Ehrlich iteration** [Ehrlich 1967; Aberth 1973] (capped at `MAX_ABERTH_ITERS = 500`):
 
-$$z_i^{(k+1)} = z_i^{(k)} - \frac{w_i^{(k)}}{1 - w_i^{(k)} \sum_{j \neq i} \frac{1}{z_i^{(k)} - z_j^{(k)}}}, \qquad w_i^{(k)} = \frac{f(z_i^{(k)})}{f'(z_i^{(k)})}.$$
+```math
+z_i^{(k+1)} = z_i^{(k)} - \frac{w_i^{(k)}}{1 - w_i^{(k)} \sum_{j \neq i} \frac{1}{z_i^{(k)} - z_j^{(k)}}}, \qquad w_i^{(k)} = \frac{f(z_i^{(k)})}{f'(z_i^{(k)})}.
+```
 
-Roots are initialized on an asymmetric circle of Cauchy radius $z_k^{(0)} = B\,e^{i(2\pi k/d + \phi_0)}$ ($\phi_0 = 0.1234567$) to break symmetry on real/even polynomials. Candidates with $|\mathrm{Im}\,z_i| \le \text{tol}_{\text{im}}$ are retained as real roots, deduplicated, and polished with bounded Newton iterations (`MAX_NEWTON_POLISH = 64`).
+Roots are initialized on an asymmetric circle of Cauchy radius $z_k^{(0)} = B\thinspace e^{i(2\pi k/d + \phi_0)}$ ($\phi_0 = 0.1234567$) to break symmetry on real/even polynomials. Candidates with $|\mathrm{Im}\thinspace z_i| \le \text{tol}_{\text{im}}$ are retained as real roots, deduplicated, and polished with bounded Newton iterations (`MAX_NEWTON_POLISH = 64`).
 
 ### 2.3 Bivariate Polynomial Systems (Sylvester Resultant)
 **Implementation:** `crates/p4-roots/src/bivariate.rs`
 
 To isolate all real solutions of $P(x, y) = Q(x, y) = 0$:
 
-1. **Generic linear shear:** Substitute $x = u + \lambda y$ with $\lambda \in \{0, 1, -1, 2, -2, 3, -3, 5, -5\}$ so that distinct solutions have distinct $u$-coordinates and no solution lies at $y = \infty$ in the leading coefficient.
-2. **Exact elimination:** Compute the **Sylvester resultant** $R_\lambda(u) = \mathrm{Res}_y(P(u+\lambda y, y), Q(u+\lambda y, y)) \in \mathbb{Q}[u]$ [Collins 1971; Cox–Little–O'Shea 2015]. Every common zero $(x, y)$ projects to a root $u = x - \lambda y$ of $R_\lambda$.
-3. **Isolation & back-substitution:** Isolate real roots of $R_\lambda$ via Sturm sequences (§2.1), substitute each $u^*$ into $P$ and $Q$, solve the resulting univariate polynomials in $y$ via Aberth–Ehrlich (§2.2), and match common roots $(u^* + \lambda y^*, y^*)$.
+1. **Generic linear shear:** Substitute $x = u + \lambda y$ with $\lambda \in \lbrace 0, 1, -1, 2, -2, 3, -3, 5, -5\rbrace$ so that distinct solutions have distinct $u$-coordinates and no solution lies at $y = \infty$ in the leading coefficient.
+2. **Exact elimination:** Compute the **Sylvester resultant** $`R_\lambda(u) = \mathrm{Res}_y(P(u+\lambda y, y), Q(u+\lambda y, y)) \in \mathbb{Q}[u]`$ [Collins 1971; Cox–Little–O'Shea 2015]. Every common zero $(x, y)$ projects to a root $u = x - \lambda y$ of $R_\lambda$.
+3. **Isolation & back-substitution:** Isolate real roots of $R_\lambda$ via Sturm sequences (§2.1), substitute each $u^\ast$ into $P$ and $Q$, solve the resulting univariate polynomials in $y$ via Aberth–Ehrlich (§2.2), and match common roots $(u^\ast+ \lambda y^\ast, y^\ast)$.
 4. **Polishing & certification:** Refine each candidate with damped 2D Newton–Raphson in arbitrary-precision `MpFloat` (`MAX_NEWTON_2D_ITERS = 64`), accepting only steps that do not increase $|P| + |Q|$. In exact mode, continued-fraction reconstruction certifies `RealPoint::Exact` when both $P(r_x, r_y) = 0$ and $Q(r_x, r_y) = 0$ identically over `RBig`.
 
 *Limitation:* Resultant degree grows as $O(d^2)$ in the input degree $d$; interval Newton / Krawczyk subdivision fallbacks for higher-degree systems are tracked in [`docs/next-steps-plan.md`](next-steps-plan.md).
@@ -143,28 +159,33 @@ To isolate all real solutions of $P(x, y) = Q(x, y) = 0$:
 **Implementation:** `crates/p4-poly/src/charts.rs`, `crates/p4-ode/src/charts.rs`
 **References:** [Poincaré 1881; Dumortier–Llibre–Artés 2006, Ch. 5]
 
-To analyze dynamics as $x^2 + y^2 \to \infty$, $\mathbb{R}^2$ is identified with the tangent plane $Z = 1$ to the unit **Poincaré sphere** $S^2 = \{(X, Y, Z) \in \mathbb{R}^3 : X^2 + Y^2 + Z^2 = 1\}$. Central projection from the origin maps $\mathbb{R}^2$ diffeomorphically onto the open upper hemisphere $S^2_+ = \{Z > 0\}$ (and antipodally onto $S^2_- = \{Z < 0\}$). The **equator at infinity** is the invariant circle $S^1_\infty = \{Z = 0\}$.
+To analyze dynamics as $x^2 + y^2 \to \infty$, $\mathbb{R}^2$ is identified with the tangent plane $Z = 1$ to the unit **Poincaré sphere** $S^2 = \lbrace (X, Y, Z) \in \mathbb{R}^3 : X^2 + Y^2 + Z^2 = 1\rbrace$. Central projection from the origin maps $\mathbb{R}^2$ diffeomorphically onto the open upper hemisphere $S^2_+ = \lbrace Z > 0\rbrace$ (and antipodally onto $S^2_- = \lbrace Z < 0\rbrace$). The **equator at infinity** is the invariant circle $S^1_\infty = \lbrace Z = 0\rbrace$.
 
 ### 3.1 Sphere ↔ Plane Maps
-$$(X, Y, Z) = \frac{(x, y, 1)}{\sqrt{1 + x^2 + y^2}}, \qquad (x, y) = \left(\frac{X}{Z}, \frac{Y}{Z}\right).$$
+
+```math
+(X, Y, Z) = \frac{(x, y, 1)}{\sqrt{1 + x^2 + y^2}}, \qquad (x, y) = \left(\frac{X}{Z}, \frac{Y}{Z}\right).
+```
 
 ### 3.2 Local Tangent Charts & Desingularized Vector Fields
 Let $d = \max(\deg P, \deg Q)$. After multiplying the induced vector field on $S^2$ by $Z^{d-1}$ to remove poles along $Z = 0$, the flow extends analytically across $S^1_\infty$ in the four local tangent-plane charts ($X = \pm 1$, $Y = \pm 1$):
 
 | Chart | Hemisphere | Substitution $(x, y)$ | Chart Coords $(z_1, z_2)$ | Desingularized ODE $(\dot{z}_1, \dot{z}_2)$ |
 |---|---|---|---|---|
-| $U_1$ | $X > 0$ | $(1/z_2,\, z_1/z_2)$ | $(Y/X,\, Z/X)$ | $\big(z_2^d(-z_1 P + Q),\; -z_2^{d+1} P\big)$ |
-| $V_1$ | $X < 0$ | $(-1/z_2,\, z_1/z_2)$ | $(-Y/X,\, -Z/X)$ | $\big(z_2^d(z_1 P + Q),\; z_2^{d+1} P\big)$ |
-| $U_2$ | $Y > 0$ | $(z_1/z_2,\, 1/z_2)$ | $(X/Y,\, Z/Y)$ | $\big(z_2^d(P - z_1 Q),\; -z_2^{d+1} Q\big)$ |
-| $V_2$ | $Y < 0$ | $(z_1/z_2,\, -1/z_2)$ | $(-X/Y,\, -Z/Y)$ | $\big(z_2^d(P + z_1 Q),\; z_2^{d+1} Q\big)$ |
+| $U_1$ | $X > 0$ | $(1/z_2,\thinspace  z_1/z_2)$ | $(Y/X,\thinspace  Z/X)$ | $\big(z_2^d(-z_1 P + Q),\enspace  -z_2^{d+1} P\big)$ |
+| $V_1$ | $X < 0$ | $(-1/z_2,\thinspace  z_1/z_2)$ | $(-Y/X,\thinspace  -Z/X)$ | $\big(z_2^d(z_1 P + Q),\enspace  z_2^{d+1} P\big)$ |
+| $U_2$ | $Y > 0$ | $(z_1/z_2,\thinspace  1/z_2)$ | $(X/Y,\thinspace  Z/Y)$ | $\big(z_2^d(P - z_1 Q),\enspace  -z_2^{d+1} Q\big)$ |
+| $V_2$ | $Y < 0$ | $(z_1/z_2,\thinspace  -1/z_2)$ | $(-X/Y,\thinspace  -Z/Y)$ | $\big(z_2^d(P + z_1 Q),\enspace  z_2^{d+1} Q\big)$ |
 
 - **Antipodal symmetry:** For $(p, q) = (1, 1)$, the flow on $V_i$ equals $(-1)^{d-1}$ times the antipodal image of the flow on $U_i$ (`dir_vec_field` $= (-1)^{d-1}$: $+1$ when $d - 1$ is even, $-1$ when $d - 1$ is odd). Note that this time reversal (when $d$ is even) preserves every singularity's Poincaré–Hopf index (§9).
-- **Line of singularities at infinity (`sing_inf`):** Occurs when $f_{U_1}|_{z_2=0} \equiv (0, 0)$, equivalently when the homogeneous degree-$d$ parts satisfy $x Q_d(x, y) - y P_d(x, y) \equiv 0$. All four charts are divided by an extra factor of $z_2$ (removing one power from the time rescaling, §12.3), and `sing_inf = true` is recorded.
+- **Line of singularities at infinity (`sing_inf`):** Occurs when $f_{U_1}|_{z_2=0} \equiv (0, 0)$, equivalently when the homogeneous degree $d$ parts satisfy $x Q_d(x, y) - y P_d(x, y) \equiv 0$. All four charts are divided by an extra factor of $z_2$ (removing one power from the time rescaling, §12.3), and `sing_inf = true` is recorded.
 
 ### 3.3 Display Disc Projection & Chart-Switching Rule
-The upper hemisphere $S^2_+$ is projected onto the closed unit disc $\overline{\mathbb{D}} = \{(u, v) : u^2 + v^2 \le 1\}$ via central projection from $(0, 0, \mathcal{P})$ with $\mathcal{P} \le 0$ (default $\mathcal{P} = -1$, **stereographic**; $\mathcal{P} = 0$, **orthographic** $(u, v) = (X, Y)$):
+The upper hemisphere $`S^2_+`$ is projected onto the closed unit disc $`\overline{\mathbb{D}} = \{(u, v) : u^2 + v^2 \le 1\}`$ via central projection from $`(0, 0, \mathcal{P})`$ with $`\mathcal{P} \le 0`$ (default $`\mathcal{P} = -1`$, **stereographic**; $`\mathcal{P} = 0`$, **orthographic** $`(u, v) = (X, Y)`$):
 
-$$(u, v) = \frac{-\mathcal{P}}{Z - \mathcal{P}}(X, Y), \qquad k = \frac{\sqrt{\mathcal{P}^2(1 - r^2) + r^2} - r^2}{\mathcal{P}^2 + r^2}, \qquad (X, Y, Z) = \big((1 + k)u,\, (1 + k)v,\, -k\mathcal{P}\big),$$
+```math
+(u, v) = \frac{-\mathcal{P}}{Z - \mathcal{P}}(X, Y), \qquad k = \frac{\sqrt{\mathcal{P}^2(1 - r^2) + r^2} - r^2}{\mathcal{P}^2 + r^2}, \qquad (X, Y, Z) = \big((1 + k)u,\, (1 + k)v,\, -k\mathcal{P}\big),
+```
 
 where $r^2 = u^2 + v^2 \le 1$.
 
@@ -182,7 +203,9 @@ To keep chart coordinates bounded during integration (`select_poincare_chart`, t
 
 For systems with unequal dominant balance in $x$ and $y$ (e.g., Liénard and Van der Pol equations), assign positive integer weights $(p, q) \neq (1, 1)$. The **$(p, q)$-quasi-homogeneous degree** of a monomial is $\deg_{p,q}(x^i y^j) = pi + qj$, and the quasi-homogeneous degree of the vector field is
 
-$$c = \max\!\big(\deg_{p,q}(P) - p,\; \deg_{p,q}(Q) - q\big).$$
+```math
+c = \max\!\big(\deg_{p,q}(P) - p,\; \deg_{p,q}(Q) - q\big).
+```
 
 ### 4.1 Domain Split (`SpherePoint`)
 The compactification splits into two smoothly joined domains encoded at compile time via `SpherePoint`:
@@ -191,23 +214,23 @@ The compactification splits into two smoothly joined domains encoded at compile 
   $$x = \frac{\cos\theta}{r^p}, \qquad y = \frac{\sin\theta}{r^q}.$$
   The inverse map solves the strictly increasing polynomial equation
   $$x^2 r^{2p} + y^2 r^{2q} - 1 = 0, \qquad r \in (0, 1],$$
-  via safeguarded Newton–bisection (`solve_pl_radius`, up to 64 iterations), then sets $\theta = \mathrm{atan2}(r^q y,\, r^p x)$.
+  via safeguarded Newton–bisection (`solve_pl_radius`, up to 64 iterations), then sets $\theta = \mathrm{atan2}(r^q y,\thinspace  r^p x)$.
 
 ### 4.2 Directional Charts & Cylindrical ODE
 After multiplying the vector field by the positive factor $z_2^c$ (or $r^c(p\cos^2\theta + q\sin^2\theta)$ on the cylinder):
 
 - **$U_1$ ($+$) and $V_1$ ($-$):** $x = \pm z_2^{-p}$, $y = z_1 z_2^{-q}$,
-  $$\dot{z}_1 = z_2^{c+q} Q \mp \frac{q}{p}\,z_1 z_2^{c+p} P, \qquad \dot{z}_2 = \mp \frac{1}{p}\,z_2^{c+p+1} P.$$
+  $$\dot{z}_1 = z_2^{c+q} Q \mp \frac{q}{p}\thinspace z_1 z_2^{c+p} P, \qquad \dot{z}_2 = \mp \frac{1}{p}\thinspace z_2^{c+p+1} P.$$
 - **$U_2$ ($+$) and $V_2$ ($-$):** $x = z_1 z_2^{-p}$, $y = \pm z_2^{-q}$,
-  $$\dot{z}_1 = z_2^{c+p} P \mp \frac{p}{q}\,z_1 z_2^{c+q} Q, \qquad \dot{z}_2 = \mp \frac{1}{q}\,z_2^{c+q+1} Q.$$
+  $$\dot{z}_1 = z_2^{c+p} P \mp \frac{p}{q}\thinspace z_1 z_2^{c+q} Q, \qquad \dot{z}_2 = \mp \frac{1}{q}\thinspace z_2^{c+q+1} Q.$$
 - **Cylinder chart $(r, \theta)$:**
-  $$\dot{r} = r^c\big(-r^{p+1}\cos\theta\,P - r^{q+1}\sin\theta\,Q\big), \qquad \dot{\theta} = r^c\big(-q r^p \sin\theta\,P + p r^q \cos\theta\,Q\big).$$
+  $$\dot{r} = r^c\big(-r^{p+1}\cos\theta\thinspace P - r^{q+1}\sin\theta\thinspace Q\big), \qquad \dot{\theta} = r^c\big(-q r^p \sin\theta\thinspace P + p r^q \cos\theta\thinspace Q\big).$$
 
 *Loss of antipodal symmetry:* Unlike $(p, q) = (1, 1)$, weights $(p, q) \neq (1, 1)$ break antipodal symmetry (and even $p$ or $q$ restricts charts to $z_2 \ge 0$). Therefore all four charts $U_1, V_1, U_2, V_2$ are solved and classified independently.
 
 ### 4.3 Display Annulus Projection
-With inner disc radius $R_0 = \text{PL\_ANNULUS\_RADIUS} = 0.25$, `plsphere_to_annulus` and `annulus_to_plsphere` implement a piecewise-linear radial map onto the unit disc:
-- Finite `PlFinite([x, y])` $\mapsto (R_0 x,\, R_0 y)$ on $\sqrt{u^2 + v^2} \le R_0$.
+With inner disc radius `PL_ANNULUS_RADIUS` ($R_0 = 0.25$), `plsphere_to_annulus` and `annulus_to_plsphere` implement a piecewise-linear radial map onto the unit disc:
+- Finite `PlFinite([x, y])` $\mapsto (R_0 x,\thinspace  R_0 y)$ on $\sqrt{u^2 + v^2} \le R_0$.
 - Cylinder `PlCylinder { r, theta }` $\mapsto \big(1 - (1 - R_0) r\big)(\cos\theta, \sin\theta)$ on the outer annulus $R_0 \le \sqrt{u^2 + v^2} \le 1$, with inverse
   $$r = \frac{1 - \sqrt{u^2 + v^2}}{1 - R_0}, \qquad \theta = \mathrm{atan2}(v, u).$$
 
@@ -219,17 +242,21 @@ With inner disc radius $R_0 = \text{PL\_ANNULUS\_RADIUS} = 0.25$, `plsphere_to_a
 **References:** [Grobman 1959; Hartman 1960; Andronov et al. 1973; Dumortier–Llibre–Artés 2006, Ch. 2]
 
 At an isolated singularity $(x_0, y_0)$, let the Jacobian matrix be
-$$J = \begin{pmatrix} P_x & P_y \\ Q_x & Q_y \end{pmatrix}_{(x_0, y_0)} = \begin{pmatrix} a & b \\ c & d \end{pmatrix},$$
-with determinant $\Delta = ad - bc$, trace $\rho = a + d$, and discriminant $\sigma = \rho^2 - 4\Delta$. By the **Hartman–Grobman theorem**, hyperbolic singularities ($\mathrm{Re}\,\lambda_i \neq 0$) are locally topologically equivalent to their linearizations:
+
+```math
+J = \begin{pmatrix} P_x & P_y \\ Q_x & Q_y \end{pmatrix}_{(x_0, y_0)} = \begin{pmatrix} a & b \\ c & d \end{pmatrix},
+```
+
+with determinant $\Delta = ad - bc$, trace $\rho = a + d$, and discriminant $\sigma = \rho^2 - 4\Delta$. By the **Hartman–Grobman theorem**, hyperbolic singularities ($\mathrm{Re}\thinspace \lambda_i \neq 0$) are locally topologically equivalent to their linearizations:
 
 | Condition | Class | Subclassification / Action |
 |---|---|---|
 | $\Delta < 0$ | **Hyperbolic Saddle** | Diagonalize with eigenvectors, scale $\max\lvert c_{ij}\rvert = 1000$, compute invariant-manifold Taylor jets (§6) |
-| $\Delta > 0,\; \sigma \ge 0$ | **Node** | Stable ($\rho < 0$) or unstable ($\rho > 0$); records eigenvalue ratio |
-| $\Delta > 0,\; \sigma < 0,\; \rho \neq 0$ | **Strong Focus** | Stable ($\rho < 0$) or unstable ($\rho > 0$) |
-| $\Delta > 0,\; \sigma < 0,\; \rho = 0$ | **Weak Focus / Center** | Hamiltonian shortcut (§1.2) or Poincaré–Lyapunov focal values (§7) |
-| $\Delta = 0,\; \rho \neq 0$ | **Semi-Elementary** | Center manifold reduction $y = h(x) \implies \dot{x} = a_m x^m + \cdots$; classify `stype1 ∈ 1..8` below |
-| $\Delta = 0,\; \rho = 0$ | **Non-Elementary (Degenerate)** | Quasi-homogeneous directional blow-up desingularization (§8) |
+| $\Delta > 0,\enspace  \sigma \ge 0$ | **Node** | Stable ($\rho < 0$) or unstable ($\rho > 0$); records eigenvalue ratio |
+| $\Delta > 0,\enspace  \sigma < 0,\enspace  \rho \neq 0$ | **Strong Focus** | Stable ($\rho < 0$) or unstable ($\rho > 0$) |
+| $\Delta > 0,\enspace  \sigma < 0,\enspace  \rho = 0$ | **Weak Focus / Center** | Hamiltonian shortcut (§1.2) or Poincaré–Lyapunov focal values (§7) |
+| $\Delta = 0,\enspace  \rho \neq 0$ | **Semi-Elementary** | Center manifold reduction $y = h(x) \implies \dot{x} = a_m x^m + \cdots$; classify `stype1 ∈ 1..8` below |
+| $\Delta = 0,\enspace  \rho = 0$ | **Non-Elementary (Degenerate)** | Quasi-homogeneous directional blow-up desingularization (§8) |
 
 ### 5.1 Semi-Elementary Classification (Andronov–Leontovich Theorem)
 After diagonalizing so the $x$-axis is the center direction ($\lambda_1 = 0$) and the $y$-axis is hyperbolic ($\lambda_2 = \rho \neq 0$), restrict to the center manifold $y = h(x)$ (§6) to obtain the leading nonzero term $\dot{x}|_{y=h(x)} = a_m x^m + O(x^{m+1})$ with $m \ge 2$. By Theorem 2.19 of [Dumortier–Llibre–Artés 2006] (originating in [Andronov et al. 1973]):
@@ -245,7 +272,11 @@ After diagonalizing so the $x$-axis is the center direction ($\lambda_1 = 0$) an
 
 ### 5.2 Singularities at Infinity
 When `sing_inf = false`, the equator $z_2 = 0$ is invariant, so the Jacobian at any infinite singularity $(x_0, 0)$ is upper-triangular:
-$$J = \begin{pmatrix} L_1 & b \\ 0 & L_2 \end{pmatrix}.$$
+
+```math
+J = \begin{pmatrix} L_1 & b \\ 0 & L_2 \end{pmatrix}.
+```
+
 Its eigenvalues $L_1, L_2$ are read off directly from the diagonal without solving a quadratic. The equator itself is always an invariant manifold.
 
 ---
@@ -258,8 +289,8 @@ Its eigenvalues $L_1, L_2$ are read off directly from the diagonal without solvi
 - **Coefficient scaling (`normalize_1000`):** Before jet computation, diagonalized local systems are scaled so $\max|c_{ij}| = 1000$ (reverting if scaling would annihilate both linear terms).
 - **Hyperbolic invariant manifolds (saddles):** Given diagonalized $\dot{x} = L_1 x + \tilde{P}(x, y)$, $\dot{y} = L_2 y + \tilde{Q}(x, y)$ with $L_1 L_2 < 0$, iteratively eliminate $[x^k]\dot{y}(x, 0)$ via near-identity transformations $y = \bar{y} + \lambda_k x^k$:
   $$\lambda_k = \frac{[x^k]\mathrm{vf}_2(x, 0)}{L_1 k - L_2}, \qquad \bar{y}' = \mathrm{vf}_2(x, \bar{y} + \lambda_k x^k) - \lambda_k k x^{k-1} \bar{x}'.$$
-- **Center manifolds (semi-elementary):** Same recurrence with $L_1 = 0$, giving $\lambda_k = -[x^k]\mathrm{vf}_2(x, 0)/L_2$, automatically increasing degree until $\dot{x}|_{y=h(x)} \not\equiv 0$ (or `taylor_level` / `numeric_level` is reached).
-- **Angular tangency validation (`separatrice.rs`):** When `test_sep` is enabled, a candidate Taylor polynomial $y = S(x)$ is tested out to radius $R = 1.5\varepsilon$ at 100 samples $t_i = \frac{i+1}{100}t^*$. Comparing the vector-field direction $\theta_{\text{vec},i} = \mathrm{atan2}(Q, P)$ against the oriented curve tangent $\theta_{\text{sep},i} = \mathrm{atan2}(S'(t_i), 1) + c$ ($c = \pi$ when flow moves toward $-x$, else $0$), the jet is accepted iff the shortest circular difference satisfies $\Delta\theta_i \le 10^{-6}$ rad for all $i$.
+- **Center manifolds (semi-elementary):** Same recurrence with $L_1 = 0$, giving $`\lambda_k = -[x^k]\mathrm{vf}_2(x, 0)/L_2`$, automatically increasing degree until $\dot{x}|_{y=h(x)} \not\equiv 0$ (or `taylor_level` / `numeric_level` is reached).
+- **Angular tangency validation (`separatrice.rs`):** When `test_sep` is enabled, a candidate Taylor polynomial $y = S(x)$ is tested out to radius $R = 1.5\varepsilon$ at 100 samples $t_i = \frac{i+1}{100}t^\ast$. Comparing the vector-field direction $\theta_{\text{vec},i} = \mathrm{atan2}(Q, P)$ against the oriented curve tangent $\theta_{\text{sep},i} = \mathrm{atan2}(S'(t_i), 1) + c$ ($c = \pi$ when flow moves toward $-x$, else $0$), the jet is accepted iff the shortest circular difference satisfies $\Delta\theta_i \le 10^{-6}$ rad for all $i$.
 
 ---
 
@@ -269,26 +300,36 @@ Its eigenvalues $L_1, L_2$ are read off directly from the diagonal without solvi
 **References:** [Poincaré 1885; Lyapunov 1892; Bautin 1952; Sibirskii 1965; Dumortier–Llibre–Artés 2006, Ch. 4]
 
 ### 7.1 Canonical Complexification & Time-Reversal Sign Convention
-Translate $(x_0, y_0) \to (0, 0)$. For a linear part $(a_{10}x + a_{01}y,\; b_{10}x - a_{10}y)$ with $-a_{01}b_{10} - a_{10}^2 > 0$, let $s = \sqrt{-a_{01}b_{10} - a_{10}^2}$ and apply:
+Translate $(x_0, y_0) \to (0, 0)$. For a linear part $(a_{10}x + a_{01}y,\enspace  b_{10}x - a_{10}y)$ with $-a_{01}b_{10} - a_{10}^2 > 0$, let $s = \sqrt{-a_{01}b_{10} - a_{10}^2}$ and apply:
 
-$$\bar{x} = \frac{-b_{10}x + a_{10}y}{s}, \qquad \bar{y} = y, \qquad \tilde{t} = -s\,t.$$
+```math
+\bar{x} = \frac{-b_{10}x + a_{10}y}{s}, \qquad \bar{y} = y, \qquad \tilde{t} = -s\,t.
+```
 
 This normalizes the linear part to $(-\bar{y}, \bar{x})$. Introducing $z = \bar{x} + i\bar{y}$, $\bar{z} = \bar{x} - i\bar{y}$ yields the canonical complex equation:
 
-$$\dot{z} = iz + F(z, \bar{z}), \qquad F(z, \bar{z}) = \sum_{m \ge 2} F_m(z, \bar{z}).$$
+```math
+\dot{z} = iz + F(z, \bar{z}), \qquad F(z, \bar{z}) = \sum_{m \ge 2} F_m(z, \bar{z}).
+```
 
-> **Sign convention (critical):** Because $\tilde{t} = -s\,t$ reverses time, the sign of the first nonzero focal value $V_{\text{code}}(2k+1)$ is inverted relative to forward physical time: **`V < 0` $\implies$ unstable weak focus**; **`V > 0` $\implies$ stable weak focus**.
+> **Sign convention (critical):** Because $\tilde{t} = -s\thinspace t$ reverses time, the sign of the first nonzero focal value $V_{\text{code}}(2k+1)$ is inverted relative to forward physical time: **`V < 0` $\implies$ unstable weak focus**; **`V > 0` $\implies$ stable weak focus**.
 
 ### 7.2 Formal Integrating Factor Recurrence ($O(k^2)$ DP)
 Seek a real formal series $M(z, \bar{z}) = 1 + \sum_{n \ge 1} M_n(z, \bar{z})$ ($M_n = \overline{M_n}$, homogeneous of degree $n$) such that
 
-$$\mathrm{div}(M X) = 2\,\mathrm{Re}\!\left(\partial_z\big(M(iz + F)\big)\right) = \sum_{k \ge 1} V_{2k+1}(z\bar{z})^k.$$
+```math
+\mathrm{div}(M X) = 2\,\mathrm{Re}\!\left(\partial_z\big(M(iz + F)\big)\right) = \sum_{k \ge 1} V_{2k+1}(z\bar{z})^k.
+```
 
 Equating homogeneous degrees gives the recurrence implemented in `compute_lyapunov_constants`:
 
-$$M_0 = 1, \qquad M_n = -\sum_{j=0}^{n-1} \mathrm{Im}\!\Big(G\big(\partial_z(M_j F_{n+1-j})\big)\Big), \qquad G(c\,z^p\bar{z}^q) = \begin{cases} \dfrac{2}{p - q}\,c\,z^p\bar{z}^q & p \neq q, \\[6pt] 0 & p = q, \end{cases}$$
+```math
+M_0 = 1, \qquad M_n = -\sum_{j=0}^{n-1} \mathrm{Im}\!\Big(G\big(\partial_z(M_j F_{n+1-j})\big)\Big), \qquad G(c\,z^p\bar{z}^q) = \begin{cases} \dfrac{2}{p - q}\,c\,z^p\bar{z}^q & p \neq q, \\[6pt] 0 & p = q, \end{cases}
+```
 
-$$V_{\text{code}}(2k+1) = \sum_{j=0}^{2k-1} \mathrm{Re}\!\left([z^k\bar{z}^k]\,\partial_z(M_j F_{2k+1-j})\right) = \frac{1}{2} V_{2k+1}.$$
+```math
+V_{\text{code}}(2k+1) = \sum_{j=0}^{2k-1} \mathrm{Re}\!\left([z^k\bar{z}^k]\,\partial_z(M_j F_{2k+1-j})\right) = \frac{1}{2} V_{2k+1}.
+```
 
 The classical Poincaré return-map Lyapunov constant is $L_k = \frac{2\pi}{k+1} V_{\text{code}}(2k+1)$. Caching $M_1, \dots, M_{2k-1}$ in memory yields $O(k^2)$ polynomial operations over generic scalar `T` (`f64`, arbitrary-precision `dashu-float` `MpFloat`, or exact `dashu_ratio::RBig`), with resonant terms ($p = q$) consistently zeroed by $G$ across all backends.
 
@@ -310,14 +351,14 @@ By **Seidenberg's / Dumortier's desingularization theorems**, every isolated ana
 
 1. **Newton polygon:** Map each nonzero monomial $x^i y^j$ in $\dot{x}$ to $(i - 1, j)$ and in $\dot{y}$ to $(i, j - 1)$. Compute the lower-left convex hull of the Pareto-minimal support points via **Andrew's monotone chain** in $O(N \log N)$ time [Andrew 1979]. From the leading edge $\gamma_1$ with slope $\Delta y / \Delta x = -\alpha / \beta$, extract coprime positive integer weights $(\alpha, \beta)$ and quasi-homogeneous degree $d = \alpha p_x + \beta p_y$.
 2. **Directional pullback:**
-   - $x$-direction ($\text{dir} \in \{+1, -1\}$): $x = \text{dir} \cdot \bar{x}^\alpha$, $y = \bar{x}^\beta \bar{y}$, then divide the pulled-back vector field by $\bar{x}^d$.
+   - $x$-direction ($\text{dir} \in \lbrace +1, -1\rbrace$): $x = \text{dir} \cdot \bar{x}^\alpha$, $y = \bar{x}^\beta \bar{y}$, then divide the pulled-back vector field by $\bar{x}^d$.
    - $y$-direction: conjugate the $x$-direction pullback by swapping $(x, y) \leftrightarrow (y, x)$ and weights $(\beta, \alpha, d)$.
 3. **Exceptional divisor analysis:** Along $\bar{x} = 0$, find real roots of the tangential characteristic polynomial $\mathrm{tg}(y) = 0$ (using square-free decomposition). At each root $(0, y_0)$, the radial and tangential eigenvalues are $L_1 = \mathrm{pg}(y_0)$ and $L_2 = \mathrm{tg}'(y_0)$:
    - $L_1 = L_2 = 0$: recurse (`blowing_up2`, bounded by `config.max_level`).
    - Elementary singularity (saddle, node, semi-elementary): compute local manifold and record `stype ∈ 1..12`.
    - **Dicritical (star-like) case ($\mathrm{tg} \equiv 0$):** Solve contact points $\mathrm{pg}(y) = 0$ and recurse with `star_like = true`, assigning `stype ∈ 13..16`.
 4. **Blow-down chain:** Compose recorded steps backward:
-   $$(x, y) \mapsto \big(x_0 + c_1 x^{d_1} y^{d_2},\; y_0 + c_2 x^{d_3} y^{d_4}\big).$$
+   $$(x, y) \mapsto \big(x_0 + c_1 x^{d_1} y^{d_2},\enspace  y_0 + c_2 x^{d_3} y^{d_4}\big).$$
 5. **Sector decomposition & Bendixson–Poincaré index:** Walk adjacent separatrices counterclockwise to classify each local sector as hyperbolic (`HYP`), elliptic (`ELL`), or parabolic (`PAR`). By the **Bendixson index formula** [Bendixson 1901], if the singularity has $e$ elliptic and $h$ hyperbolic sectors:
    $$\mathrm{ind}(p) = 1 + \frac{e - h}{2}.$$
    For infinite degenerate singularities, separatrices are split by the sign of $z_2$ across $U_i$ and antipodal $V_i$ charts.
@@ -331,23 +372,27 @@ By **Seidenberg's / Dumortier's desingularization theorems**, every isolated ana
 
 **Theorem (Poincaré–Hopf).** Let $M$ be a compact smooth orientable surface without boundary and let $X$ be a smooth vector field on $M$ with only isolated zeros. Then the sum of the Poincaré–Hopf indices of all zeros equals the Euler characteristic of $M$:
 
-$$\sum_{p \in \mathrm{Zero}(X)} \mathrm{ind}_X(p) = \chi(M).$$
+```math
+\sum_{p \in \mathrm{Zero}(X)} \mathrm{ind}_X(p) = \chi(M).
+```
 
 ### 9.1 Application to the Poincaré Sphere $S^2$
 For the Poincaré compactification ($p = q = 1$) of a polynomial vector field with isolated singularities (`sing_inf = false`), $M = S^2$ has Euler characteristic $\chi(S^2) = 2$. Every finite singularity $p \in \mathbb{R}^2$ lifts to two antipodal points $p_+ \in S^2_+$ and $p_- = A(p_+) \in S^2_-$, where $A(X, Y, Z) = (-X, -Y, -Z)$.
 
-*Index invariance under antipodal lift:* In dimension $2$, the antipodal map $A$ conjugates the Jacobian $J \mapsto (DA)\,J\,(DA)^{-1}$, preserving $\mathrm{ind}(p)$. Moreover, multiplying the vector field by the antipodal parity factor $(-1)^{d-1}$ multiplies the $2 \times 2$ Jacobian by $(-1)^{d-1}$, whose determinant picks up $\big((-1)^{d-1}\big)^2 = +1$. Thus every finite singularity contributes *twice* its planar index to the sphere sum, whereas infinite singularities on $S^1_\infty = \{Z = 0\}$ are already enumerated in antipodal pairs across $(U_1, V_1)$ and the origins of $(U_2, V_2)$.
+*Index invariance under antipodal lift:* In dimension $2$, the antipodal map $A$ conjugates the Jacobian $J \mapsto (DA)\thinspace J\thinspace (DA)^{-1}$, preserving $\mathrm{ind}(p)$. Moreover, multiplying the vector field by the antipodal parity factor $(-1)^{d-1}$ multiplies the $2 \times 2$ Jacobian by $(-1)^{d-1}$, whose determinant picks up $\big((-1)^{d-1}\big)^2 = +1$. Thus every finite singularity contributes *twice* its planar index to the sphere sum, whereas infinite singularities on $S^1_\infty = \lbrace Z = 0\rbrace$ are already enumerated in antipodal pairs across $(U_1, V_1)$ and the origins of $(U_2, V_2)$.
 
 Accordingly, `PoincareHopfCheck::compute` verifies the exact global invariant:
 
-$$2 \sum_{p \in \mathbb{R}^2} \mathrm{ind}(p) + \sum_{q \in S^1_\infty} \mathrm{ind}(q) = 2.$$
+```math
+2 \sum_{p \in \mathbb{R}^2} \mathrm{ind}(p) + \sum_{q \in S^1_\infty} \mathrm{ind}(q) = 2.
+```
 
 ### 9.2 Local Index Assignment (`Singularity::poincare_index`)
 
 | Singularity Class | Index $\mathrm{ind}(p)$ | Justification |
 |---|---|---|
-| Hyperbolic Saddle | $-1$ | $\mathrm{sgn}\,\det J = -1$ |
-| Node / Strong Focus / Weak Focus / Center | $+1$ | $\mathrm{sgn}\,\det J = +1$ (for center, $e = 0, h = 0$) |
+| Hyperbolic Saddle | $-1$ | $\mathrm{sgn}\thinspace \det J = -1$ |
+| Node / Strong Focus / Weak Focus / Center | $+1$ | $\mathrm{sgn}\thinspace \det J = +1$ (for center, $e = 0, h = 0$) |
 | Semi-Elementary (`stype1 ∈ 1..4`) | $0$ | Saddle-node: $e = 0, h = 2 \implies 1 + (0 - 2)/2 = 0$ |
 | Semi-Elementary (`stype1 ∈ {5, 8}`) | $+1$ | Topological node |
 | Semi-Elementary (`stype1 ∈ {6, 7}`) | $-1$ | Topological saddle |
@@ -373,11 +418,15 @@ Whenever `sphere_sum != 2`, it flags a topological discrepancy indicating a miss
 
 Orbits are integrated using Fehlberg's 13-stage embedded Runge–Kutta pair of orders 7 and 8 (`rk78_step`). From stage evaluations $r_0, \dots, r_{12}$ it computes the 8th-order advance $f$ and embedded 7th-order estimate $b$, with local error estimate and mixed absolute/relative tolerance:
 
-$$d = \frac{1}{2}\sum_{k=1}^{2} |f_k - b_k|, \qquad e_3 = \text{tol}\left(1 + 10^{-2}\sum_{k=1}^{2}|f_k|\right).$$
+```math
+d = \frac{1}{2}\sum_{k=1}^{2} |f_k - b_k|, \qquad e_3 = \text{tol}\left(1 + 10^{-2}\sum_{k=1}^{2}|f_k|\right).
+```
 
 The step size is updated via the order-8 optimal controller:
 
-$$h_{\text{next}} = 0.9\,h\left(\frac{e_3}{d}\right)^{1/8},$$
+```math
+h_{\text{next}} = 0.9\,h\left(\frac{e_3}{d}\right)^{1/8},
+```
 
 clamped to $[h_{\min}, h_{\max}]$ with a hard retry cap `MAX_RK_RETRIES = 64`. Any `NaN` or `Inf` state or stage triggers step-size reduction or returns `Err(OdeError::NonFinite)` rather than looping indefinitely.
 
@@ -391,7 +440,7 @@ For scalar root-finding on a sign-changing bracket $[a, b]$ with $g(a) g(b) \le 
 **Implementation:** `crates/p4-ode/src/orbits.rs`, `crates/p4-ode/src/separatrices.rs`
 
 - **Chart switching:** On Poincaré compactifications, integration switches automatically among $R^2, U_1, V_1, U_2, V_2$ using the $Z = \sqrt{2}/2$ threshold (§3.3). On PL compactifications, integration transitions smoothly between `PlFinite` ($x^2 + y^2 \le 1$) and `PlCylinder` ($r \le 1$).
-- **GCF flow mode:** When `use_original_vf = true`, the compiled chart vector field is multiplied by the corresponding chart pullback of $G(x, y)$ (`gcf_bundles`), preserving true time orientation on both sides of $\{G = 0\}$.
+- **GCF flow mode:** When `use_original_vf = true`, the compiled chart vector field is multiplied by the corresponding chart pullback of $G(x, y)$ (`gcf_bundles`), preserving true time orientation on both sides of $\lbrace G = 0\rbrace$.
 - **Separatrix seeding:** For saddles and semi-elementary singularities, the exit parameter $t_{\text{exit}} > 0$ solving $t^2 + S(t)^2 = \varepsilon^2$ is found by bisection (64 iterations). P4 emits the local Taylor polynomial (or blow-down chain for `NonElementary` points) out to radius $\varepsilon$, then continues globally with RK7(8) (backward for stable branches, forward for unstable branches).
 
 ### 10.4 Implicit Curve & Isocline Tracing
@@ -401,11 +450,11 @@ For scalar root-finding on a sign-changing bracket $[a, b]$ with $g(a) g(b) \le 
 To trace algebraic curves $F(x, y) = 0$ (GCF curves, separating curves, arbitrary curves, and isoclines $Q - kP = 0$ or vertical nullclines $P = 0$):
 
 1. **Square-free preprocessing:** Exact `RBig` inputs are decomposed via `square_free_poly2_rbig` (§1.1) before tracing each factor across $R^2$, $U_1/V_1/U_2/V_2$, and (for PL) the cylinder $G(r, \cos\theta, \sin\theta) = 0$.
-2. **Coefficient normalization & adaptive quadtree:** Each factor is normalized by $\max|c_{ij}|$ and subdivided recursively (depths `initial_depth = 4` to `max_depth = 7`, capped at `200_000` nodes) wherever corners change sign, the center flips sign, $|F(c)| \le 0.8\,\|\nabla F(c)\|\,\text{diag}$, or a cell is near a singular point ($\nabla F \approx 0$).
+2. **Coefficient normalization & adaptive quadtree:** Each factor is normalized by $\max|c_{ij}|$ and subdivided recursively (depths `initial_depth = 4` to `max_depth = 7`, capped at `200_000` nodes) wherever corners change sign, the center flips sign, $|F(c)| \le 0.8\thinspace \lVert\nabla F(c)\rVert\thinspace \text{diag}$, or a cell is near a singular point ($\nabla F \approx 0$).
 3. **Marching Squares with asymptotic decider:** Extracts zero-crossing segments along leaf-cell edges [Lorensen–Cline 1987], resolving ambiguous saddle cases `5` and `10` using the midpoint sign [Nielson–Hamann 1991].
 4. **Exact-gradient Newton projection:** Each segment endpoint is projected onto $F = 0$ along the exact gradient:
    $$p \leftarrow p - \frac{F(p)}{\|\nabla F(p)\|^2}\nabla F(p)$$
-   (up to `newton_iters = 8`, halting when $|F| \le \text{tol}$, $\|\nabla F\|^2 < 10^{-24}$, or residual fails to decrease), then stitched into connected polylines via quantized endpoint hashing (`cell_eps = min_cell * 1e-3`).
+   (up to `newton_iters = 8`, halting when $|F| \le \text{tol}$, $\lVert\nabla F\rVert^2 < 10^{-24}$, or residual fails to decrease), then stitched into connected polylines via quantized endpoint hashing (`cell_eps = min_cell * 1e-3`).
 
 *Limitation:* Branch following directly through singular self-intersections ($\nabla F = 0$, e.g., nodes, cusps, tacnodes) is tracked in [`docs/next-steps-plan.md`](next-steps-plan.md).
 
@@ -416,14 +465,16 @@ To trace algebraic curves $F(x, y) = 0$ (GCF curves, separating curves, arbitrar
 **Implementation:** `crates/p4-ode/src/piecewise.rs`, `crates/p4-analysis/src/filippov.rs`, `crates/p4-engine/src/scene.rs`
 **References:** [Filippov 1988; Kuznetsov–Rinaldi–Gragnani 2003; di Bernardo et al. 2008; Guardia–Seara–Teixeira 2011]
 
-Consider two adjacent open regions $\Omega^+ = \{h_k > 0\}$ and $\Omega^- = \{h_k < 0\}$ separated by $\Sigma_k = \{h_k(x, y) = 0\}$ (agreeing on all other curves $h_j$, $j \neq k$), with smooth polynomial vector fields $f^+ = (P^+, Q^+)$ and $f^- = (P^-, Q^-)$.
+Consider two adjacent open regions $\Omega^+ = \lbrace h_k > 0\rbrace$ and $\Omega^- = \lbrace h_k < 0\rbrace$ separated by $\Sigma_k = \lbrace h_k(x, y) = 0\rbrace$ (agreeing on all other curves $h_j$, $j \neq k$), with smooth polynomial vector fields $f^+ = (P^+, Q^+)$ and $f^- = (P^-, Q^-)$.
 
-- **Region encoding & virtual singularities:** Each open region is encoded by a sign vector $s \in \{-1, +1\}^M$ (`0` permitted on boundaries). Singularities located within spherical distance $< 10^{-8}$ of another piece or outside their owning region are tagged `is_virtual` in scene DTOs.
+- **Region encoding & virtual singularities:** Each open region is encoded by a sign vector $s \in \lbrace -1, +1\rbrace^M$ (`0` permitted on boundaries). Singularities located within spherical distance $< 10^{-8}$ of another piece or outside their owning region are tagged `is_virtual` in scene DTOs.
 
 ### 11.1 Lie Derivatives & Switching-Manifold Decomposition
 Define the first Lie derivatives (directional derivatives normal to $\Sigma_k$):
 
-$$L_{f^+} h_k(x, y) = \nabla h_k(x, y) \cdot f^+(x, y), \qquad L_{f^-} h_k(x, y) = \nabla h_k(x, y) \cdot f^-(x, y).$$
+```math
+L_{f^+} h_k(x, y) = \nabla h_k(x, y) \cdot f^+(x, y), \qquad L_{f^-} h_k(x, y) = \nabla h_k(x, y) \cdot f^-(x, y).
+```
 
 At every regular point of $\Sigma_k$ ($\nabla h_k \neq 0$), `classify_lie_derivatives` partitions the switching manifold into four disjoint Filippov regimes (with tolerance $\tau = 10^{-7}$ in curve styling):
 
@@ -439,30 +490,38 @@ During integration, `PiecewiseSystem::detect_crossing` localizes the earliest si
 ### 11.2 Filippov Convex-Combination Vector Field
 On sliding and escaping regions ($\Sigma^s \cup \Sigma^e$), the unique convex combination $f_S = (1 - \lambda) f^- + \lambda f^+$ tangent to $\Sigma_k$ ($\nabla h_k \cdot f_S = 0$) is given by **Filippov's convention** [Filippov 1988]:
 
-$$f_S(x, y) = \frac{(L_{f^+} h_k)\,f^-(x, y) - (L_{f^-} h_k)\,f^+(x, y)}{L_{f^+} h_k - L_{f^-} h_k}.$$
+```math
+f_S(x, y) = \frac{(L_{f^+} h_k)\,f^-(x, y) - (L_{f^-} h_k)\,f^+(x, y)}{L_{f^+} h_k - L_{f^-} h_k}.
+```
 
 ### 11.3 Fold / Tangency Points & Visibility (`filippov.rs`)
 Fold points satisfy the bivariate polynomial system
 
-$$h_k(x, y) = 0, \qquad L_{f^\pm} h_k(x, y) = 0,$$
+```math
+h_k(x, y) = 0, \qquad L_{f^\pm} h_k(x, y) = 0,
+```
 
-solved via `solve_bivariate_rbig` (or `solve_bivariate_mpf` for numeric inputs), filtering out curve singularities ($\|\nabla h_k\| \le 10^{-10}$) and genuine equilibria ($\|f^\pm\| \le 10^{-8}$).
+solved via `solve_bivariate_rbig` (or `solve_bivariate_mpf` for numeric inputs), filtering out curve singularities ($\lVert\nabla h_k\rVert \le 10^{-10}$) and genuine equilibria ($\lVert f^\pm\rVert \le 10^{-8}$).
 
 - **Visibility (second Lie derivative):** Define $L_{f^\pm}^2 h_k = \nabla(L_{f^\pm} h_k) \cdot f^\pm$. Because $h_k > 0$ defines $\Omega^+$ and $h_k < 0$ defines $\Omega^-$:
-  - An $f^+$-fold is **visible** iff $L_{f^+}^2 h_k > 0$ (the trajectory curves back into $\Omega^+$), and **invisible** otherwise.
-  - An $f^-$-fold is **visible** iff $L_{f^-}^2 h_k < 0$ (the trajectory curves back into $\Omega^-$), and **invisible** otherwise.
-- **Two-fold points:** If the opposite Lie derivative also vanishes ($|L_{f^\mp} h_k| \le 10^{-7}$), or if an $f^+$-fold and an $f^-$-fold coincide within Euclidean distance $10^{-5}$, the point is merged and classified as a **two-fold** point (`side = 0`, `two_fold = true`).
+  - An $`f^+`$-fold is **visible** iff $L_{f^+}^2 h_k > 0$ (the trajectory curves back into $\Omega^+$), and **invisible** otherwise.
+  - An $`f^-`$-fold is **visible** iff $L_{f^-}^2 h_k < 0$ (the trajectory curves back into $\Omega^-$), and **invisible** otherwise.
+- **Two-fold points:** If the opposite Lie derivative also vanishes ($|L_{f^\mp} h_k| \le 10^{-7}$), or if an $`f^+`$-fold and an $`f^-`$-fold coincide within Euclidean distance $10^{-5}$, the point is merged and classified as a **two-fold** point (`side = 0`, `two_fold = true`).
 
 ### 11.4 Pseudo-Equilibria & Tangential Stability (`filippov.rs`)
 A **pseudo-equilibrium** is a point on $\Sigma^s \cup \Sigma^e$ where $f_S(x, y) = 0$, i.e., $f^+$ and $f^-$ are anti-parallel:
 
-$$h_k(x, y) = 0, \qquad P^+(x, y)\,Q^-(x, y) - Q^+(x, y)\,P^-(x, y) = 0,$$
+```math
+h_k(x, y) = 0, \qquad P^+(x, y)\,Q^-(x, y) - Q^+(x, y)\,P^-(x, y) = 0,
+```
 
-filtered to strict sliding/escaping points satisfying $L_{f^+} h_k \cdot L_{f^-} h_k < -10^{-10}$ (and $\|\nabla h_k\| > 10^{-10}$).
+filtered to strict sliding/escaping points satisfying $L_{f^+} h_k \cdot L_{f^-} h_k < -10^{-10}$ (and $\lVert\nabla h_k\rVert > 10^{-10}$).
 
-Its 1D tangential stability eigenvalue $\lambda_S = \frac{d}{ds}(f_S \cdot \mathbf{T})$ along the unit curve tangent $\mathbf{T} = (-\partial_y h_k, \partial_x h_k)/\|\nabla h_k\|$ is estimated by symmetric finite difference across Newton-projected points $p_\pm = \Pi_{\Sigma_k}(p \pm \delta \mathbf{T})$ ($\delta = 10^{-5}$, 4 gradient-projection steps):
+Its 1D tangential stability eigenvalue $\lambda_S = \frac{d}{ds}(f_S \cdot \mathbf{T})$ along the unit curve tangent $\mathbf{T} = (-\partial_y h_k, \partial_x h_k)/\lVert\nabla h_k\rVert$ is estimated by symmetric finite difference across Newton-projected points $p_\pm = \Pi_{\Sigma_k}(p \pm \delta \mathbf{T})$ ($\delta = 10^{-5}$, 4 gradient-projection steps):
 
-$$\lambda_S \approx \frac{(f_S \cdot \mathbf{T})(p_+) - (f_S \cdot \mathbf{T})(p_-)}{\|p_+ - p_-\|}.$$
+```math
+\lambda_S \approx \frac{(f_S \cdot \mathbf{T})(p_+) - (f_S \cdot \mathbf{T})(p_-)}{\|p_+ - p_-\|}.
+```
 
 - **On $\Sigma^s$ (sliding):** $\lambda_S < 0 \implies$ stable sliding pseudo-node; $\lambda_S \ge 0 \implies$ sliding pseudo-saddle.
 - **On $\Sigma^e$ (escaping):** $\lambda_S > 0 \implies$ unstable escaping pseudo-node; $\lambda_S \le 0 \implies$ escaping pseudo-saddle.
@@ -479,36 +538,40 @@ $$\lambda_S \approx \frac{(f_S \cdot \mathbf{T})(p_+) - (f_S \cdot \mathbf{T})(p
 ### 12.1 Compactified Transverse Sections (`SectionSpace`)
 A transverse Poincaré section is a line segment
 
-$$\Sigma = \{p(s) = p_0 + s(p_1 - p_0) : s \in [0, 1]\}$$
+```math
+\Sigma = \{p(s) = p_0 + s(p_1 - p_0) : s \in [0, 1]\}
+```
 
 defined in any supported view coordinate space: Cartesian `R2`, compactified Poincaré/PL `Disc`, or a directional chart `U1`, `U2`, `V1`, `V2`. Each sample $p(s)$ is lifted to `SpherePoint` via `view_to_sphere` and integrated directly in the active chart (switching automatically across all Poincaré charts and the PL finite/cylinder boundary, while respecting piecewise separating-curve crossings).
 
 ### 12.2 Crossing Orientation & Step Bisection Localization
-Let $d = p_1 - p_0$ and $\ell(q) = \frac{-d_y(q_x - p_{0,x}) + d_x(q_y - p_{0,y})}{\|d\|}$ be the signed normal distance to $\Sigma$ in view coordinates.
-- An infinitesimal forward probe step $\Delta t = 10^{-6}/\|f\|$ establishes the initial normal velocity sign $\mathrm{sgn}(\dot{\ell}_0)$; sections where $|\dot{\ell}_0| < 10^{-10}$ (tangency) are skipped.
-- Once the trajectory leaves a guard band $|\ell| > \max(10^{-4}\min(\|d\|, 1),\, 10^{-7})$, the first return crossing with the **same** orientation sign is refined inside the bracketing RK7(8) step by 40 iterations of bisection on $h \in [0, h_{\text{step}}]$ until $|\ell| \le 10^{-12}$, returning the section parameter $P_\pm(s) \in \mathbb{R}$.
+Let $d = p_1 - p_0$ and $\ell(q) = \frac{-d_y(q_x - p_{0,x}) + d_x(q_y - p_{0,y})}{\lVert d\rVert}$ be the signed normal distance to $\Sigma$ in view coordinates.
+- An infinitesimal forward probe step $\Delta t = 10^{-6}/\lVert f\rVert$ establishes the initial normal velocity sign $\mathrm{sgn}(\dot{\ell}_0)$; sections where $|\dot{\ell}_0| < 10^{-10}$ (tangency) are skipped.
+- Once the trajectory leaves a guard band $|\ell| > \max(10^{-4}\min(\lVert d\rVert, 1),\thinspace  10^{-7})$, the first return crossing with the **same** orientation sign is refined inside the bracketing RK7(8) step by 40 iterations of bisection on $h \in [0, h_{\text{step}}]$ until $|\ell| \le 10^{-12}$, returning the section parameter $P_\pm(s) \in \mathbb{R}$.
 
 ### 12.3 Physical Period Recovery Across Rescaled Charts
-Because compactification charts rescale time by a positive state-dependent factor $\alpha(y)$ ($dt_{\text{phys}} = \alpha(y)\,d\tau_{\text{chart}}$), the true physical period $T$ of a closed orbit in original coordinates is recovered by accumulating the trapezoidal integral along every integration step:
+Because compactification charts rescale time by a positive state-dependent factor $\alpha(y)$ ($dt_{\text{phys}} = \alpha(y)\thinspace d\tau_{\text{chart}}$), the true physical period $T$ of a closed orbit in original coordinates is recovered by accumulating the trapezoidal integral along every integration step:
 
-$$\Delta t_{\text{phys}} = |h_{\text{step}}|\,\frac{\alpha(y_{\text{prev}}) + \alpha(y_{\text{next}})}{2},$$
+```math
+\Delta t_{\text{phys}} = |h_{\text{step}}|\,\frac{\alpha(y_{\text{prev}}) + \alpha(y_{\text{next}})}{2},
+```
 
 where:
 
 | Chart | Rescaling Factor $\alpha(y)$ |
 |---|---|
 | Finite $R^2$ | $1$ |
-| Poincaré $U_1, V_1, U_2, V_2$ | $\lvert z_2\rvert^{d - 1 - \mathbf{1}_{\text{sing\_inf}} + \deg(G)}$ (with $\deg(G) = 0$ for reduced VF) |
+| Poincaré $U_1, V_1, U_2, V_2$ | $\lvert z_2\rvert^{d - 1 - \mathbf{1}_{\text{singinf}} + \deg(G)}$ (with $\deg(G) = 0$ for reduced VF) |
 | PL Cylinder $(r, \theta)$ | $r^{c + \deg_{p,q}(G)}\big(p\cos^2\theta + q\sin^2\theta\big)$ (with $\deg_{p,q}(G) = 0$ for reduced VF) |
 
-*(Note: on PL cylinder, $\dot{r}, \dot{\theta}$ are already multiplied by $r^c(p\cos^2\theta + q\sin^2\theta)$, and multiplying the original VF by $G$ introduces the additional factor $r^{\deg_{p,q}(G)}$.)*
+*Note:* On the PL cylinder, $\dot{r}, \dot{\theta}$ are already multiplied by $r^c(p\cos^2\theta + q\sin^2\theta)$, and multiplying the original VF by $G$ introduces the additional factor $r^{\deg_{p,q}(G)}$.
 
 ### 12.4 Return-Map Inspection, Root-Finding & Floquet Multiplier
 - **Return-map sampling (`inspect_limit_cycles`):** Evaluates both forward ($P_+$) and backward ($P_-$) first-return maps on a uniform grid of `grid_samples` points ($s_i = i/N$), recording the return parameter $P(s_i)$, displacement $g(s_i) = P(s_i) - s_i$, and period $T(s_i)$ (`ReturnMapSample`) for interactive inspection (`ReturnMapPlot.svelte`).
-- **Fixed-point refinement:** Sign changes of $g(s) = P(s) - s$ between adjacent samples sharing the same crossing orientation are refined via bounded Brent's method (`max_iters = 48`, tolerance $\max(\text{tol}, 10^{-10})$). Candidates are accepted only if $|P(s^*) - s^*| \le 10\,\text{tol}$ and $\|f(s^*)\| > 10^{-6}$ (rejecting false crossings near equilibria), and deduplicated within $\Delta s < 10^{-3}$.
-- **Floquet multiplier & stability:** For a periodic orbit $\gamma$ in $\mathbb{R}^2$, the unique nontrivial **Floquet multiplier** [Floquet 1883] equals the derivative of the Poincaré return map at the fixed point, $\mu = P_+'(s^*)$. P4 approximates $\mu$ by centered finite difference with $\epsilon = 10^{-4}$:
-  $$\mu \approx \frac{P_+(s^* + \epsilon) - P_+(s^* - \epsilon)}{2\epsilon}$$
-  (falling back to the reciprocal backward derivative $\mu \approx \frac{2\epsilon}{P_-(s^* + \epsilon) - P_-(s^* - \epsilon)}$ for strongly repelling cycles whose forward map diverges). Classification:
+- **Fixed-point refinement:** Sign changes of $g(s) = P(s) - s$ between adjacent samples sharing the same crossing orientation are refined via bounded Brent's method (`max_iters = 48`, tolerance $`\max(\text{tol}, 10^{-10})`$). Candidates are accepted only if $`|P(s^\ast) - s^\ast| \le 10\,\text{tol}`$ and $\lVert f(s^\ast)\rVert > 10^{-6}$ (rejecting false crossings near equilibria), and deduplicated within $\Delta s < 10^{-3}$.
+- **Floquet multiplier & stability:** For a periodic orbit $\gamma$ in $\mathbb{R}^2$, the unique nontrivial **Floquet multiplier** [Floquet 1883] equals the derivative of the Poincaré return map at the fixed point, $\mu = P_+'(s^\ast)$. P4 approximates $\mu$ by centered finite difference with $\epsilon = 10^{-4}$:
+  $$\mu \approx \frac{P_+(s^\ast+ \epsilon) - P_+(s^\ast- \epsilon)}{2\epsilon}$$
+  (falling back to the reciprocal backward derivative $\mu \approx \frac{2\epsilon}{P_-(s^\ast+ \epsilon) - P_-(s^\ast- \epsilon)}$ for strongly repelling cycles whose forward map diverges). Classification:
   - **Stable (attracting):** $|\mu| < 1 - 10^{-3}$ — traced **forward** (`dir = +1`).
   - **Unstable (repelling):** $|\mu| > 1 + 10^{-3}$ — traced **backward** (`dir = -1`) so numerical errors decay toward the cycle instead of diverging.
   - **Neutral (semi-stable / non-hyperbolic):** $\big||\mu| - 1\big| < 10^{-3}$.
@@ -523,12 +586,12 @@ where:
 **References:** [Markus 1954; Neumann 1975; Guckenheimer–Holmes 1983; Jobard–Lefer 1997; Kuznetsov 2004]
 
 ### 13.1 Projected Direction Field via Differential Pushforward
-Given a view projection $\pi : S^2 \to \mathbb{R}^2$ (Poincaré disc, PL annulus, planar window, or directional chart), `compute_direction_field` renders the **normalized pushforward** $d\pi(X) / \|d\pi(X)\|$ uniformly across all compactifications:
+Given a view projection $\pi : S^2 \to \mathbb{R}^2$ (Poincaré disc, PL annulus, planar window, or directional chart), `compute_direction_field` renders the **normalized pushforward** $d\pi(X) / \lVert d\pi(X)\rVert$ uniformly across all compactifications:
 
 1. Sample an $n \times n$ uniform grid of view points $(u_0, v_0)$ ($n \in [4, 40]$; on `ViewMode::Disc`, restrict to $u_0^2 + v_0^2 \le 0.94^2$).
-2. Lift $p_0 = \pi^{-1}(u_0, v_0)$ via `view_to_sphere`, select the active chart, and evaluate $f = X(p_0)$ (skipping near-zero vectors $\|f\| < 10^{-10}$).
-3. Take a normalized infinitesimal step $p_1 = p_0 + \Delta t\,f$ with $\Delta t = 10^{-5}/\|f\|$, project $(u_1, v_1) = \pi(p_1)$, and emit the unit screen direction
-   $$\mathbf{d} = \frac{(u_1 - u_0,\, v_1 - v_0)}{\|(u_1 - u_0,\, v_1 - v_0)\|}.$$
+2. Lift $p_0 = \pi^{-1}(u_0, v_0)$ via `view_to_sphere`, select the active chart, and evaluate $f = X(p_0)$ (skipping near-zero vectors $\lVert f\rVert < 10^{-10}$).
+3. Take a normalized infinitesimal step $p_1 = p_0 + \Delta t\thinspace f$ with $\Delta t = 10^{-5}/\lVert f\rVert$, project $(u_1, v_1) = \pi(p_1)$, and emit the unit screen direction
+   $$\mathbf{d} = \frac{(u_1 - u_0,\thinspace  v_1 - v_0)}{\|(u_1 - u_0,\thinspace  v_1 - v_0)\|}.$$
 
 ### 13.2 Arc-Length Trajectory Flow Arrows
 Along each rendered polyline (`drawFlowArrows` in `renderer.ts` and SVG export), oriented arrowheads are placed at uniform screen-space arc-length intervals (spacing `120 px`, minimum polyline length `36 px`). Tangent vectors are multiplied by `flow_dir` ($\pm 1$) so backward-integrated segments (stable separatrices and repelling limit cycles) always point in the true **forward-time** direction of the ODE.
@@ -538,9 +601,9 @@ By the **Markus–Neumann theorem** [Markus 1954; Neumann 1975], the topological
 
 1. Compute and insert all singularities and separatrix traces into a 2D spatial hash grid with cell size
    $$d_{\text{sep}} = \text{span} \cdot \rho, \qquad \rho \in [0.03, 0.25] \quad (\text{default } 0.075),$$
-   and stopping proximity threshold $d_{\text{test}} = 0.55\,d_{\text{sep}}$, where $\text{span} = 2$ on `Disc`, $\max(\Delta x, \Delta y)$ on `Plane`, and $6$ on `Chart`.
-2. Populate a FIFO seed queue with normal offsets $p_i \pm 1.1\,d_{\text{sep}}\,\mathbf{n}_i$ along computed separatrices (and $1.15\,d_{\text{sep}}$ along newly accepted orbits), followed by a $7 \times 7$ stratified fallback grid covering the view domain.
-3. For each candidate seed lying at distance $\ge d_{\text{sep}}$ from all existing grid points (up to `max_orbits = 28`), integrate forward and backward (capped at 450 points per branch), trimming each branch when it approaches within $d_{\text{test}}$ of an existing streamline or closes back onto its own start within $0.6\,d_{\text{test}}$.
+   and stopping proximity threshold $d_{\text{test}} = 0.55\thinspace d_{\text{sep}}$, where $\text{span} = 2$ on `Disc`, $\max(\Delta x, \Delta y)$ on `Plane`, and $6$ on `Chart`.
+2. Populate a FIFO seed queue with normal offsets $`p_i \pm 1.1\,d_{\text{sep}}\,\mathbf{n}_i`$ along computed separatrices (and $`1.15\,d_{\text{sep}}`$ along newly accepted orbits), followed by a $7 \times 7$ stratified fallback grid covering the view domain.
+3. For each candidate seed lying at distance $\ge d_{\text{sep}}$ from all existing grid points (up to `max_orbits = 28`), integrate forward and backward (capped at 450 points per branch), trimming each branch when it approaches within $d_{\text{test}}$ of an existing streamline or closes back onto its own start within $0.6\thinspace d_{\text{test}}$.
 
 ### 13.4 Candidate Homoclinic & Heteroclinic Connection Detection
 **References:** [Guckenheimer–Holmes 1983, Ch. 6; Kuznetsov 2004, Ch. 6]
@@ -564,7 +627,9 @@ A **homoclinic orbit** joins a saddle to itself; a **heteroclinic orbit** joins 
 
 For polynomial families depending on real parameters $\mu \in \mathbb{R}^r$,
 
-$$\dot{x} = P(x, y; \mu), \qquad \dot{y} = Q(x, y; \mu),$$
+```math
+\dot{x} = P(x, y; \mu), \qquad \dot{y} = Q(x, y; \mu),
+```
 
 P4's interactive parameter sliders enable real-time exploration of classical codimension-1 and codimension-2 bifurcations:
 - **Saddle-node bifurcation:** Coalescence/annihilation of a saddle and node as $\Delta(\mu)$ passes through $0$ with $\rho(\mu) \neq 0$.
@@ -621,7 +686,7 @@ P4's interactive parameter sliders enable real-time exploration of classical cod
 - **Parrilo, P. A. (2003).** Semidefinite programming relaxations for semialgebraic problems. *Mathematical Programming*, 96(2), 293–320.
 - **Perko, L. (2001).** *Differential Equations and Dynamical Systems* (3rd ed.). Texts in Applied Mathematics, Vol. 7, Springer, New York.
 - **Poincaré, H. (1881–1886).** Mémoire sur les courbes définies par une équation différentielle (I–IV). *Journal de Mathématiques Pures et Appliquées*, Sér. 3, 7 (1881), 375–422; 8 (1882), 251–296; Sér. 4, 1 (1885), 167–244; 2 (1886), 151–217.
-- **Seidenberg, A. (1968).** Reduction of singularities of the differential equation $A\,dy = B\,dx$. *American Journal of Mathematics*, 90(1), 248–269.
+- **Seidenberg, A. (1968).** Reduction of singularities of the differential equation $A\thinspace dy = B\thinspace dx$. *American Journal of Mathematics*, 90(1), 248–269.
 - **Sibirskii, K. S. (1965).** On the number of limit cycles in the neighborhood of a singular point. *Differential Equations*, 1, 36–47.
 - **Sturm, C. (1829).** Mémoire sur la résolution des équations numériques. *Bulletin des Sciences de Férussac*, 11, 419–422.
 - **Yun, D. Y. Y. (1976).** On square-free decomposition algorithms. In *Proc. 3rd ACM Symposium on Symbolic and Algebraic Computation (SYMSAC '76)*, 26–35.
