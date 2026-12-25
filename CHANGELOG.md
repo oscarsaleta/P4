@@ -1,6 +1,33 @@
 # Changelog
 
-## 9.0.0
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/2.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- **Interactive parameter sliders & bifurcation explorer** (`web/`): per-parameter min/max/step sliders, play/pause animation, and debounced live re-study and overlay refresh for exploring bifurcations in real time.
+- **Auto Portrait & saddle connection detection** (`p4-ode`, `p4-engine`, `web/`): one-click global orbit seeding (Jobard–Lefer style) combined with all separatrices, plus automatic candidate homoclinic/heteroclinic saddle connection detection.
+- **Direction field (quiver) & trajectory flow arrows** (`p4-engine`, `web/`): optional normalized direction field overlay on Poincaré, Poincaré–Lyapunov, and planar views, plus directional flow arrowheads on orbits, separatrices, and limit cycles across the main canvas, zoom windows, and SVG exports.
+- **Limit cycle period reporting & Poincaré return map inspector** (`p4-ode`, `p4-engine`, `web/`): reports period `T` alongside Floquet multiplier `μ` for detected limit cycles and renders an interactive 1D return displacement plot (`g(s) = P(s) - s`) along the transverse Poincaré section.
+- **Compactified Poincaré / Poincaré–Lyapunov limit cycle sections** (`p4-ode`, `p4-engine`, `web/`): extends limit cycle search so transverse Poincaré sections can cross the outer compactified charts rather than operating strictly in finite ℝ².
+- **Filippov piecewise visualization & boundary points** (`p4-analysis`, `p4-engine`, `web/`): distinct canvas and SVG styling for crossing, sliding, and escaping segments along separating curves, plus detection, classification, and display of pseudo-equilibria and fold/tangency points (`∇h · f± = 0`).
+- **Exact Hamiltonian `H(x, y)` & Bendixson–Dulac divergence diagnostics** (`p4-poly`, `p4-analysis`, `p4-engine`, `web/`): recovers the exact symbolic Hamiltonian polynomial when `∂P/∂x + ∂Q/∂y ≡ 0` and checks divergence sign constancy (`div(P, Q) = ∂P/∂x + ∂Q/∂y`) to certify non-existence of limit cycles.
+- **Poincaré–Hopf index sum verification** (`p4-analysis`, `p4-engine`, `web/`): computes and displays the topological index sum (`∑ ind(p) = 2` on the Poincaré sphere S², accounting for antipodal pairing) as an automatic sanity check after every study.
+- **Theme switcher & version build tooltip** (`web/`, CI): persistent light/dark/auto UI theme switcher with adaptive high-contrast dark plot palette (preserving custom user colors), plus a version badge tooltip displaying the build commit SHA and timestamp.
+- **Curve undo, orbit continuation & integration guards** (`p4-engine`, `p4-wasm`, `web/`): undo actions for arbitrary implicit curves and isoclines, continuation of the most recent orbit from its terminal point, and strict validation guards on positive/finite integration parameters (`h_min`, `h_max`, `step_size`, `tolerance`, `branch_h_min`, `max_points`).
+- **Post-v9.0 roadmap** (`docs/next-steps-plan.md`): tracks deferred modernization items and post-v9.0 feature tracks.
+
+### Changed
+- **Formal mathematical reference** (`docs/mathematics.md`, `README.md`): rewrote `docs/mathematics.md` into a 15-section formal mathematical justification and technical reference covering all foundational methods and post-v9.0 diagnostics with theorem statements, exact formulas, sign/tolerance conventions, soundness guarantees/limitations, source-file mappings, and 42 primary literature citations; added a researcher-facing link section in `README.md`.
+
+### Fixed
+- Corrected the documented Poincaré–Lyapunov display annulus projection formula in `docs/mathematics.md` to match `plsphere_to_annulus` / `annulus_to_plsphere` in `crates/p4-ode/src/charts.rs`.
+- Fixed GitHub MathJax compatibility and GFM math escaping/fenced block formatting across `docs/*.md` (including replacing disallowed `\operatorname` macros).
+
+## [9.0.0] - 2026-12-24
 
 Major rewrite replacing the legacy C++/Qt5 + Maple desktop application with a pure-Rust engine, native CLIs, and a Svelte 5 + TypeScript + WebAssembly static web application.
 
@@ -19,115 +46,185 @@ Major rewrite replacing the legacy C++/Qt5 + Maple desktop application with a pu
   - HiDPI Canvas 2D phase portrait renderer with Poincaré / PL `(p, q)` annulus, planar/chart views, legacy singularity symbols & colors, pan & zoom, and synchronized secondary zoom windows.
   - Interactive tools: orbits (click/manual), separatrices (all/pick), arbitrary implicit curves, isoclines (including vertical nullcline `P = 0`), limit cycle search with Floquet multiplier display, palette customization, JSON save/load, legacy `.inp` import, and `localStorage` autosave.
   - Vector **SVG** (optional legend) and high-DPI **PNG** (1×/2×/3×) export.
+  - Offline **PWA** support (web app manifest, service worker, master `assets/icon.svg`, and rasterized app icons).
   - Native `<dialog>` Help & About views and [`docs/user-guide.md`](docs/user-guide.md).
   - GitHub Actions CI (Rust across Ubuntu/macOS/Windows, `wasm-pack`, Svelte/Vitest) and GitHub Pages deployment workflow.
+- **Desktop app & release packaging (`src-tauri/`, `.github/workflows/release.yml`)**: thin Tauri v2 desktop wrapper around `web/dist` with native Save dialogs, rasterized platform icons, and a cross-platform GitHub Release workflow.
 - **Optional developer workflow (`justfile`)**: grouped, documented recipes for setup, running, building, testing, linting/CI, and cleanup (requires optional `just` CLI; all raw `cargo`, `wasm-pack`, and `npm` commands work without it).
 - **Expanded automated tests**: property tests (`proptest`), golden mathematical benchmarks (Bautin foci/centers, cusp, Lotka–Volterra, Van der Pol, Filippov crossings), CLI/IPC error tests, native WASM shim tests, and Vitest renderer/SVG tests.
 
-### Fixed (from legacy engine)
-- `realroot.mpl`: duplicate `f[1]` output.
-- `type.mpl`: `dir=-1`/`y=0` sign bugs and mislabeled `stype=5` stability.
-- `weakfocus.mpl`: disk `sumtables/` dependency and `mpfr_get_d` underflow.
-- `blowup.mpl`: missing `trf :=` assignments, wrap-around elliptic sector omission, and missing recursion cap.
-- `infinity.mpl`: hardcoded `x+1` translation instead of `x+x0`.
-- `math_charts.cpp`, `math_regions.cpp`, `math_orbits.cpp`, `math_numerics.cpp`, `math_desep.cpp`, `math_limitcycles.cpp`, and `P4InputVF.cpp` bugs documented in `docs/known-bugs-and-debt.md`.
+### Fixed
+- Legacy `realroot.mpl`: duplicate `f[1]` output.
+- Legacy `type.mpl`: `dir=-1`/`y=0` sign bugs and mislabeled `stype=5` stability.
+- Legacy `weakfocus.mpl`: disk `sumtables/` dependency and `mpfr_get_d` underflow.
+- Legacy `blowup.mpl`: missing `trf :=` assignments, wrap-around elliptic sector omission, and missing recursion cap.
+- Legacy `infinity.mpl`: hardcoded `x+1` translation instead of `x+x0`.
+- Legacy `math_charts.cpp`, `math_regions.cpp`, `math_orbits.cpp`, `math_numerics.cpp`, `math_desep.cpp`, `math_limitcycles.cpp`, and `P4InputVF.cpp` bugs documented in `docs/known-bugs-and-debt.md`.
 
 ### Removed
 - Legacy C++/Qt5 GUI (`src-gui/`), Maple engine (`src-mpl/`), vendored `mpfr/`/`mpir/`, qmake build files, legacy packaging scripts, and `help/` (all preserved in git history).
 - Legacy EPS, XFig, and JPEG exports (replaced by SVG and PNG).
 
-## 8.0.1-beta (2018-07-20)
-*Pre-release (`v8.0.1-beta`)*
-- Merged P4 and P5 into a single program with piecewise planar differential equations, per-vector-field isoclines, and arbitrary curves plotted on top of the study.
+## [8.0.1-beta] - 2018-07-20
+
+Pre-release merging P4 and P5 into a single program.
+
+### Added
+- Piecewise planar differential equations, per-vector-field isoclines, and arbitrary curves plotted on top of the study.
+
+### Changed
 - Major C++/Qt modernization and memory-management overhaul.
-- Fixed a bug from `v8.0.0-beta` that prevented computing arbitrary curves.
-- Dropped the Boost library dependency.
 - Minimum Qt version required: Qt 5.5.0.
 
-## 7.0.1 (2017-11-15)
-*Release (`v7.0.1`)*
-- Expanded Save/Load into a `name.conf` file persisting window state/geometry, zoom windows, cached output, and finite/infinite results panels alongside parameters.
-- Added plot background color selection (black default or white) and printed image color scheme selection (black or white).
-- Removed the redundant *Parameters*, *Vector field*, and collapse buttons.
-- Made the plot window adapt to toolbar size so buttons stay visible across OS themes.
-- Fixed a Qt > 5.5 API compilation error introduced in `v7.0.0-beta`.
-- Added the Boost library dependency to manage zoom-window persistence.
+### Removed
+- Dropped the Boost library dependency.
 
-## 6.0.0 (2017-10-04)
-*Release (`v6.0.0`)*
-- Added macOS platform support.
+### Fixed
+- Bug from `v8.0.0-beta` that prevented computing arbitrary curves.
+
+## [7.0.1] - 2017-11-15
+
+### Added
+- Plot background color selection (black default or white) and printed image color scheme selection (black or white).
+- Boost library dependency to manage zoom-window persistence.
+
+### Changed
+- Expanded Save/Load into a `name.conf` file persisting window state/geometry, zoom windows, cached output, and finite/infinite results panels alongside parameters.
+- Made the plot window adapt to toolbar size so buttons stay visible across OS themes.
+
+### Removed
+- Redundant *Parameters*, *Vector field*, and collapse buttons.
+
+### Fixed
+- Qt > 5.5 API compilation error introduced in `v7.0.0-beta`.
+
+## [6.0.0] - 2017-10-04
+
+### Added
+- macOS platform support.
+
+### Changed
 - Low-level code cleanup and memory-management improvements.
 
-## 5.0.0 (2017-05-26)
-*Release (`v5.0.0`)*
-- Added isocline plotting in the Plot window for any double-precision slope and `inf`, supporting multiple curves with individual or bulk deletion.
+## [5.0.0] - 2017-05-26
+
+### Added
+- Isocline plotting in the Plot window for any double-precision slope and `inf`, supporting multiple curves with individual or bulk deletion.
+
+### Changed
 - Changed arbitrary curves to a linked-list structure so multiple curves can be plotted and deleted individually or all at once.
 - Repositioned *Terminate* and *Clear* buttons in the Output window so they no longer cover Maple output.
 - Updated and compressed Help documentation and images.
 
-## 4.0.0 (2017-05-09)
-*Release (`v4.0.0`)*
-- Added arbitrary curve plotting overlaid on phase portraits without interfering with separatrices or other structures.
-- Removed legacy Reduce code paths from executables (commented out in source), reducing binary size.
+## [4.0.0] - 2017-05-09
 
-## 3.6.2 (2017-04-26)
-*Release (`v3.6.2`)*
+### Added
+- Arbitrary curve plotting overlaid on phase portraits without interfering with separatrices or other structures.
+
+### Removed
+- Legacy Reduce code paths from executables (commented out in source), reducing binary size.
+
+## [3.6.2] - 2017-04-26
+
+### Changed
 - Updated the authors list.
 - Improved eigenvalue ratio approximation for nodes and saddles in numeric mode.
 
-## 3.6.1 (2017-04-07)
-*Release (`v3.6.1`)*
-- Fixed a Maple algebraic-mode bug affecting real root computation when algebraic roots could not be simplified cleanly into the real plane.
+## [3.6.1] - 2017-04-07
 
-## 3.6.0 (2017-04-04)
-*Release (`v3.6.0`)*
-- Removed non-functional Reduce UI options from Linux builds.
+### Fixed
+- Maple algebraic-mode bug affecting real root computation when algebraic roots could not be simplified cleanly into the real plane.
 
-## 3.5.0 (2017-04-03)
-*Release (`v3.5.0`)*
-- Printed eigenvalue ratios for saddles and nodes at infinity.
-- Displayed the Hamiltonian function in Maple output for Hamiltonian systems.
-- Fixed orbit integration buttons not resetting when coordinates were entered manually instead of clicking the plot.
+## [3.6.0] - 2017-04-04
+
+### Removed
+- Non-functional Reduce UI options from Linux builds.
+
+## [3.5.0] - 2017-04-03
+
+### Added
+- Eigenvalue ratio output for saddles and nodes at infinity.
+- Hamiltonian function display in Maple output for Hamiltonian systems.
+
+### Changed
 - Hidden the background console window in Windows builds.
 
-## 3.4.1-1 (2017-03-27)
-*Release (`v3.4.1-1`)*
+### Fixed
+- Orbit integration buttons not resetting when coordinates were entered manually instead of clicking the plot.
+
+## [3.4.1-1] - 2017-03-27
+
+### Changed
 - Updated README documentation with `lyapunov_mpf` details and Qt Creator compilation instructions.
 
-## 3.4.0 (2017-03-27)
-*Release (`v3.4.0`)*
-- Added the multiprecision Lyapunov constants executable `lyapunov_mpf`, invoked when `precision > 0`.
+## [3.4.0] - 2017-03-27
 
-## 3.3.7 (2017-03-17)
-*Release (`v3.3.7`)*
-- Added eigenvalue ratio output for finite saddles and nodes (rational approximation in numeric mode).
+### Added
+- Multiprecision Lyapunov constants executable `lyapunov_mpf`, invoked when `precision > 0`.
 
-## 3.3.6 (2017-03-16)
-*Release (`v3.3.6`)*
-- Fixed a European `LC_NUMERIC` locale bug that caused P4 to crash when clicking *Plot*.
+## [3.3.7] - 2017-03-17
 
-## 3.3.5 (2017-02-28)
-*Release (`v3.3.5`)*
+### Added
+- Eigenvalue ratio output for finite saddles and nodes (rational approximation in numeric mode).
+
+## [3.3.6] - 2017-03-16
+
+### Fixed
+- European `LC_NUMERIC` locale bug that caused P4 to crash when clicking *Plot*.
+
+## [3.3.5] - 2017-02-28
+
+### Changed
 - Updated symbolic Maple code to compute true symbolic Lyapunov constants.
 
-## 3.3.4 (2017-02-22)
-*Release (`v3.3.4`)*
-- Improved `compile_install_linux` shell config reporting and avoided false *"C++ compiler not found"* errors caused by `ldconfig` permissions.
+## [3.3.4] - 2017-02-22
+
+### Changed
+- Improved `compile_install_linux` shell config reporting.
 - Lowered required C++ standard in `.pro` files from C++14 to C++11.
+
+### Fixed
+- False *"C++ compiler not found"* errors caused by `ldconfig` permissions.
 - Partially fixed symbolic Lyapunov constants being computed numerically.
 
-## 3.3.3-1 (2016-12-23)
-*Release (`v3.3.3-1`)*
+## [3.3.3-1] - 2016-12-23
+
+### Changed
 - Packaging and installation release (64-bit Linux and Windows builds).
 
-## 3.3.2 (2016-12-14)
-*Release (`v3.3.2`)*
+## [3.3.2] - 2016-12-14
+
+### Added
 - Linux tarball/install scripts and Windows installer release (64-bit, Qt 5.5.1/5.7.0, Maple required).
 
-## 3.3.1-1 (2016-11-24)
-*Release (`v3.3.1-1`)*
+## [3.3.1-1] - 2016-11-24
+
+### Added
 - Automated Linux install/uninstall scripts (`installP4.sh` / `uninstallP4.sh`) and Windows installer release.
 
-## 3.3 (2016-11-15)
-*Release (`v3.3`)*
+## [3.3] - 2016-11-15
+
+### Added
 - Initial 64-bit GitHub binary release (Linux Qt 5.7.0 / Windows mingw-qt5).
+
+[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.0.0...HEAD
+[9.0.0]: https://github.com/oscarsaleta/P4/compare/v8.0.1-beta...v9.0.0
+[8.0.1-beta]: https://github.com/oscarsaleta/P4/compare/v7.0.1...v8.0.1-beta
+[7.0.1]: https://github.com/oscarsaleta/P4/compare/v6.0.0...v7.0.1
+[6.0.0]: https://github.com/oscarsaleta/P4/compare/v5.0.0...v6.0.0
+[5.0.0]: https://github.com/oscarsaleta/P4/compare/v4.0.0...v5.0.0
+[4.0.0]: https://github.com/oscarsaleta/P4/compare/v3.6.2...v4.0.0
+[3.6.2]: https://github.com/oscarsaleta/P4/compare/v3.6.1...v3.6.2
+[3.6.1]: https://github.com/oscarsaleta/P4/compare/v3.6.0...v3.6.1
+[3.6.0]: https://github.com/oscarsaleta/P4/compare/v3.5.0...v3.6.0
+[3.5.0]: https://github.com/oscarsaleta/P4/compare/v3.4.1-1...v3.5.0
+[3.4.1-1]: https://github.com/oscarsaleta/P4/compare/v3.4.0...v3.4.1-1
+[3.4.0]: https://github.com/oscarsaleta/P4/compare/v3.3.7...v3.4.0
+[3.3.7]: https://github.com/oscarsaleta/P4/compare/v3.3.6...v3.3.7
+[3.3.6]: https://github.com/oscarsaleta/P4/compare/v3.3.5...v3.3.6
+[3.3.5]: https://github.com/oscarsaleta/P4/compare/v3.3.4...v3.3.5
+[3.3.4]: https://github.com/oscarsaleta/P4/compare/v3.3.3-1...v3.3.4
+[3.3.3-1]: https://github.com/oscarsaleta/P4/compare/v3.3.2...v3.3.3-1
+[3.3.2]: https://github.com/oscarsaleta/P4/compare/v3.3.1-1...v3.3.2
+[3.3.1-1]: https://github.com/oscarsaleta/P4/compare/v3.3...v3.3.1-1
+[3.3]: https://github.com/oscarsaleta/P4/releases/tag/v3.3
