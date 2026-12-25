@@ -25,6 +25,7 @@
     defaultPalette,
     defaultProject,
     type ColorPalette,
+    type DirectionArrowDto,
     type LimitCycleDto,
     type LimitCycleSearchDto,
     type OrbitDto,
@@ -76,6 +77,10 @@
   let isoclineCount = $state(0);
   let limitCycles = $state<LimitCycleDto[]>([]);
   let lastLcSearch = $state<LimitCycleSearchDto | null>(null);
+  let showDirectionField = $state(false);
+  let dirFieldDensity = $state(16);
+  let showFlowArrows = $state(true);
+  let directionField = $state<DirectionArrowDto[]>([]);
 
   let busy = $state(false);
   let progress = $state<number | null>(null);
@@ -261,6 +266,12 @@
       studyKey += 1;
       progress = 1;
       statusMsg = `Done — ${res.singularities.length} singularities`;
+      if (showDirectionField) {
+        const v = $state.snapshot(project.view) as ViewSettings;
+        directionField = await engine.computeDirectionField(dirFieldDensity, v);
+      } else {
+        directionField = [];
+      }
     } catch (err) {
       if (err instanceof CancelledError) {
         statusMsg = 'Cancelled';
@@ -709,6 +720,11 @@
       limitCycles = snap.limit_cycles;
       arbitraryCurves = snap.arbitrary_curves;
       isoclines = snap.isoclines;
+      if (showDirectionField) {
+        directionField = await engine.computeDirectionField(dirFieldDensity, v);
+      } else {
+        directionField = [];
+      }
       lcDraftPoint = null;
       lcPendingR2 = null;
       overlayKey += 1;
@@ -755,6 +771,19 @@
     zoomWindows = zoomWindows.map((z) => (z.id === id ? { ...z, view } : z));
   }
 
+  async function refreshDirectionField(): Promise<void> {
+    if (!studyResult || !showDirectionField) {
+      directionField = [];
+      return;
+    }
+    try {
+      const v = $state.snapshot(project.view) as ViewSettings;
+      directionField = await engine.computeDirectionField(dirFieldDensity, v);
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+    }
+  }
+
   const scene = $derived({
     study: studyResult,
     orbits,
@@ -765,6 +794,8 @@
     view: project.view,
     palette: project.colors,
     lcDraftPoint,
+    directionField: showDirectionField ? directionField : [],
+    showFlowArrows,
   });
 
   const modeOptions: { value: StudyMode; label: string }[] = [
@@ -1166,6 +1197,26 @@
             <label>x max<input type="number" step="0.5" bind:value={project.view.x_max} onchange={handleViewChange} /></label>
             <label>y min<input type="number" step="0.5" bind:value={project.view.y_min} onchange={handleViewChange} /></label>
             <label>y max<input type="number" step="0.5" bind:value={project.view.y_max} onchange={handleViewChange} /></label>
+            <label class="checkbox span-2">
+              <input type="checkbox" bind:checked={showDirectionField} onchange={refreshDirectionField} />
+              Direction field (quiver)
+            </label>
+            <label class="span-2">
+              Field density ({dirFieldDensity})
+              <input
+                type="range"
+                min="8"
+                max="28"
+                step="2"
+                bind:value={dirFieldDensity}
+                disabled={!showDirectionField}
+                onchange={refreshDirectionField}
+              />
+            </label>
+            <label class="checkbox span-2">
+              <input type="checkbox" bind:checked={showFlowArrows} />
+              Trajectory flow arrows
+            </label>
           </div>
 
           <section class="card">
@@ -1222,6 +1273,14 @@
         </div>
 
         <div class="btn-row">
+          <label class="inline-check" title="Toggle normalized direction field arrows">
+            <input type="checkbox" bind:checked={showDirectionField} onchange={refreshDirectionField} />
+            Field
+          </label>
+          <label class="inline-check" title="Toggle directional arrowheads on orbits, separatrices, and limit cycles">
+            <input type="checkbox" bind:checked={showFlowArrows} />
+            Arrows
+          </label>
           <button type="button" class="small" onclick={addZoomWindow}>+ Zoom View</button>
           <label class="inline-check">
             <input type="checkbox" bind:checked={svgLegend} />
@@ -1256,6 +1315,7 @@
               palette={project.colors}
               {studyKey}
               {overlayKey}
+              {showFlowArrows}
               onclose={closeZoomWindow}
               onupdateview={updateZoomView}
             />

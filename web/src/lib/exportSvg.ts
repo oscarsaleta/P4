@@ -80,6 +80,66 @@ function singularitySvg(
   return `<path d="M${fmt(x - r)},${fmt(y - r)} L${fmt(x + r)},${fmt(y + r)} M${fmt(x + r)},${fmt(y - r)} L${fmt(x - r)},${fmt(y + r)}" stroke="${color}" stroke-width="2" stroke-linecap="round" />`;
 }
 
+function flowArrowsSvg(
+  line: PolylineDto,
+  width: number,
+  height: number,
+  cam: Camera,
+  color: string,
+): string {
+  if (line.points.length < 3) return '';
+  const dirSign = (line.flow_dir ?? 1) < 0 ? -1 : 1;
+  const pts: [number, number][] = [];
+  for (const [u, v] of line.points) {
+    if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
+    pts.push(worldToScreen(u, v, width, height, cam));
+  }
+  if (pts.length < 3) return '';
+  let totalLen = 0;
+  for (let i = 1; i < pts.length; i++) {
+    totalLen += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  }
+  if (totalLen < 36) return '';
+  const spacing = 120;
+  const targets: number[] = [];
+  if (totalLen < spacing) {
+    targets.push(totalLen * 0.5);
+  } else {
+    for (let d = spacing * 0.5; d < totalLen - 20; d += spacing) {
+      targets.push(d);
+    }
+  }
+  const c = escapeXml(color);
+  const parts: string[] = [];
+  let tIdx = 0;
+  let accum = 0;
+  const size = 5.5;
+  for (let i = 1; i < pts.length && tIdx < targets.length; i++) {
+    const x0 = pts[i - 1][0];
+    const y0 = pts[i - 1][1];
+    const x1 = pts[i][0];
+    const y1 = pts[i][1];
+    const segLen = Math.hypot(x1 - x0, y1 - y0);
+    if (segLen < 1e-6) continue;
+    while (tIdx < targets.length && accum + segLen >= targets[tIdx]) {
+      const f = (targets[tIdx] - accum) / segLen;
+      const ax = x0 + f * (x1 - x0);
+      const ay = y0 + f * (y1 - y0);
+      const tx = ((x1 - x0) / segLen) * dirSign;
+      const ty = ((y1 - y0) / segLen) * dirSign;
+      const px = -ty;
+      const py = tx;
+      const p1 = `${fmt(ax + size * tx)},${fmt(ay + size * ty)}`;
+      const p2 = `${fmt(ax - 0.8 * size * tx + 0.55 * size * px)},${fmt(ay - 0.8 * size * ty + 0.55 * size * py)}`;
+      const p3 = `${fmt(ax - 0.8 * size * tx - 0.55 * size * px)},${fmt(ay - 0.8 * size * ty - 0.55 * size * py)}`;
+      parts.push(`<polygon points="${p1} ${p2} ${p3}" fill="${c}" />`);
+      tIdx += 1;
+    }
+    accum += segLen;
+  }
+  return parts.join('\n');
+}
+
 /**
  * Generate a self-contained vector SVG matching the Canvas 2D phase portrait.
  */
@@ -132,6 +192,32 @@ export function sceneToSvg(
     );
   };
 
+  if (scene.directionField && scene.directionField.length > 0) {
+    const arrowLen = Math.max(9, Math.min(18, Math.min(w, h) / Math.max(12, Math.sqrt(scene.directionField.length) * 2.1)));
+    const headLen = 3.5;
+    body.push(`<g stroke="${fg}" fill="${fg}" stroke-opacity="0.36" fill-opacity="0.36" stroke-width="1.1" stroke-linecap="round">`);
+    for (const a of scene.directionField) {
+      const [u, v] = a.pos;
+      const [dx, dy] = a.dir;
+      if (!Number.isFinite(u) || !Number.isFinite(v) || !Number.isFinite(dx) || !Number.isFinite(dy)) continue;
+      const [sx, sy] = worldToScreen(u, v, w, h, cam);
+      const ndx = dx;
+      const ndy = -dy;
+      const x0 = sx - 0.5 * arrowLen * ndx;
+      const y0 = sy - 0.5 * arrowLen * ndy;
+      const x1 = sx + 0.5 * arrowLen * ndx;
+      const y1 = sy + 0.5 * arrowLen * ndy;
+      const px = -ndy;
+      const py = ndx;
+      body.push(`<line x1="${fmt(x0)}" y1="${fmt(y0)}" x2="${fmt(x1)}" y2="${fmt(y1)}" />`);
+      const h1 = `${fmt(x1)},${fmt(y1)}`;
+      const h2 = `${fmt(x1 - headLen * ndx + 0.55 * headLen * px)},${fmt(y1 - headLen * ndy + 0.55 * headLen * py)}`;
+      const h3 = `${fmt(x1 - headLen * ndx - 0.55 * headLen * px)},${fmt(y1 - headLen * ndy - 0.55 * headLen * py)}`;
+      body.push(`<polygon points="${h1} ${h2} ${h3}" stroke="none" />`);
+    }
+    body.push(`</g>`);
+  }
+
   if (study) {
     for (const c of study.gcf_curves) emitLine(c, palette.gcf, 1.5, '6 4');
     for (const c of study.separating_curves) {
@@ -146,18 +232,36 @@ export function sceneToSvg(
   }
   for (const c of scene.arbitraryCurves) emitLine(c, palette.arbitrary_curve, 1.5);
   for (const c of scene.isoclines) emitLine(c, palette.isocline, 1.2, '3 3');
+  const showArrows = scene.showFlowArrows !== false;
   for (const orb of scene.orbits) {
-    for (const seg of orb.segments) emitLine(seg, palette.orbit, 1.5);
+    for (const seg of orb.segments) {
+      emitLine(seg, palette.orbit, 1.5);
+      if (showArrows) {
+        const fa = flowArrowsSvg(seg, w, h, cam, palette.orbit);
+        if (fa) body.push(fa);
+      }
+    }
   }
   for (const sep of scene.separatrices) {
     for (const seg of sep.segments) {
-      emitLine(seg, seg.stable === false ? palette.sep_unstable : palette.sep_stable, 1.8);
+      const col = seg.stable === false ? palette.sep_unstable : palette.sep_stable;
+      emitLine(seg, col, 1.8);
+      if (showArrows) {
+        const fa = flowArrowsSvg(seg, w, h, cam, col);
+        if (fa) body.push(fa);
+      }
     }
   }
   for (const lc of scene.limitCycles) {
     const col =
       lc.stability === 'unstable' ? palette.limit_cycle_unstable : palette.limit_cycle_stable;
-    for (const seg of lc.orbit.segments) emitLine(seg, col, 2.4);
+    for (const seg of lc.orbit.segments) {
+      emitLine(seg, col, 2.4);
+      if (showArrows) {
+        const fa = flowArrowsSvg(seg, w, h, cam, col);
+        if (fa) body.push(fa);
+      }
+    }
   }
 
   if (study) {

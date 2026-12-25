@@ -64,7 +64,7 @@ This document captures:
 
 - [ ] **Interactive parameter sliders & bifurcation explorer**
   - Add per-parameter min/max/step sliders (plus play/pause animation) with debounced re-study and overlay refresh for exploring Hopf, saddle-node, homoclinic, and Bautin bifurcations in real time.
-- [ ] **Direction field (quiver) & trajectory flow arrows**
+- [x] **Direction field (quiver) & trajectory flow arrows**
   - Add an optional normalized direction field overlay on the Poincaré disc, PL annulus, and planar views, plus directional arrowheads along orbits, separatrices, and limit cycles to improve immediate readability in interactive use and exported figures.
 - [ ] **One-click "Auto Portrait" & homoclinic/heteroclinic detection**
   - Seed evenly spaced global orbits (e.g., Jobard–Lefer style) alongside all separatrices to generate a balanced phase portrait in a single click.

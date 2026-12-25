@@ -158,6 +158,17 @@ describe('sceneToSvg', () => {
     expect(svg).toContain(scene.palette.pseudo_equilibrium);
     expect(svg).toContain(scene.palette.fold_point);
   });
+
+  it('emits direction field arrows and trajectory flow arrowheads in SVG', () => {
+    const scene = makeSampleScene();
+    scene.directionField = [{ pos: [0.1, 0.1], dir: [1, 0] }];
+    scene.orbits[0].segments[0].flow_dir = -1;
+    scene.showFlowArrows = true;
+    const cam = defaultCamera(500, 400, scene.view);
+    const svg = sceneToSvg(scene, 500, 400, cam, false);
+    expect(svg).toContain('stroke-opacity="0.36"');
+    expect(svg).toContain(`fill="${scene.palette.orbit}"`);
+  });
 });
 
 describe('triggerDownload', () => {

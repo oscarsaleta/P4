@@ -271,6 +271,16 @@ impl Session {
         .map_err(to_js_err)
     }
 
+    /// Sample a normalized direction field (quiver) in view coordinates.
+    pub fn compute_direction_field(
+        &self,
+        density: usize,
+        view_json: Option<String>,
+    ) -> Result<String, JsValue> {
+        shim::compute_direction_field_json(&self.inner, density, view_json.as_deref())
+            .map_err(to_js_err)
+    }
+
     /// Return the index of the nearest studied singularity to view coordinates `(u, v)`.
     pub fn find_nearest_singularity(
         &self,

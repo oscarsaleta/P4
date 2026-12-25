@@ -618,3 +618,65 @@ fn filippov_visualization_detects_sliding_pseudo_eq_and_folds() {
         .iter()
         .any(|c| c.filippov_mode.as_deref() == Some("escaping")));
 }
+
+#[test]
+fn direction_field_and_orbit_flow_dir() {
+    let examples = builtin_examples();
+    let lv = examples
+        .iter()
+        .find(|p| p.name == "Lotka–Volterra")
+        .unwrap()
+        .clone();
+    let mut s = Session::new(lv).unwrap();
+    s.study(&mut |_, _| {}, &|| false).unwrap();
+
+    // Disc view
+    let disc_arrows = s.compute_direction_field(10, None).unwrap();
+    assert!(!disc_arrows.is_empty());
+    for a in &disc_arrows {
+        let len = a.dir[0].hypot(a.dir[1]);
+        assert!((len - 1.0).abs() < 1e-6, "expected unit arrow, got {len}");
+        assert!(a.pos[0].is_finite() && a.pos[1].is_finite());
+    }
+
+    // Plane view
+    let plane_view = ViewSettings {
+        kind: ViewKind::Plane,
+        projection: -1.0,
+        x_min: -3.0,
+        x_max: 3.0,
+        y_min: -3.0,
+        y_max: 3.0,
+    };
+    let plane_arrows = s
+        .compute_direction_field(8, Some(plane_view.clone()))
+        .unwrap();
+    assert!(!plane_arrows.is_empty());
+
+    // U1 chart view
+    let u1_view = ViewSettings {
+        kind: ViewKind::U1,
+        ..plane_view.clone()
+    };
+    let u1_arrows = s.compute_direction_field(8, Some(u1_view)).unwrap();
+    assert!(!u1_arrows.is_empty());
+
+    // Forward vs backward orbit flow_dir
+    let fwd = s
+        .integrate_orbit(0.5, 0.5, 1, Some(plane_view.clone()))
+        .unwrap();
+    assert!(fwd.segments.iter().all(|seg| seg.flow_dir == 1));
+    let bwd = s.integrate_orbit(0.5, 0.5, -1, Some(plane_view)).unwrap();
+    assert!(bwd.segments.iter().all(|seg| seg.flow_dir == -1));
+
+    // PL (1, 2) Disc view
+    let mut pl_proj = Project::default();
+    pl_proj.vector_fields[0].xdot = "-y".into();
+    pl_proj.vector_fields[0].ydot = "x".into();
+    pl_proj.study.p = 1;
+    pl_proj.study.q = 2;
+    let mut s_pl = Session::new(pl_proj).unwrap();
+    s_pl.study(&mut |_, _| {}, &|| false).unwrap();
+    let pl_arrows = s_pl.compute_direction_field(8, None).unwrap();
+    assert!(!pl_arrows.is_empty());
+}

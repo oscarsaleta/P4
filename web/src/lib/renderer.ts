@@ -1,5 +1,6 @@
 import type {
   ColorPalette,
+  DirectionArrowDto,
   LimitCycleDto,
   OrbitDto,
   PolylineDto,
@@ -24,6 +25,8 @@ export interface SceneData {
   view: ViewSettings;
   palette: ColorPalette;
   lcDraftPoint?: [number, number] | null;
+  directionField?: DirectionArrowDto[];
+  showFlowArrows?: boolean;
 }
 
 export function defaultCamera(width: number, height: number, view: ViewSettings): Camera {
@@ -200,6 +203,123 @@ function drawPolyline(
   ctx.restore();
 }
 
+function drawDirectionField(
+  ctx: CanvasRenderingContext2D,
+  arrows: DirectionArrowDto[],
+  width: number,
+  height: number,
+  cam: Camera,
+  palette: ColorPalette,
+): void {
+  if (arrows.length === 0) return;
+  const arrowLen = Math.max(9, Math.min(18, Math.min(width, height) / Math.max(12, Math.sqrt(arrows.length) * 2.1)));
+  const headLen = 3.5;
+  ctx.save();
+  ctx.strokeStyle = palette.foreground;
+  ctx.fillStyle = palette.foreground;
+  ctx.globalAlpha = 0.36;
+  ctx.lineWidth = 1.1;
+  ctx.lineCap = 'round';
+  for (const a of arrows) {
+    const [u, v] = a.pos;
+    const [dx, dy] = a.dir;
+    if (!Number.isFinite(u) || !Number.isFinite(v) || !Number.isFinite(dx) || !Number.isFinite(dy)) {
+      continue;
+    }
+    const [sx, sy] = worldToScreen(u, v, width, height, cam);
+    if (sx < -20 || sx > width + 20 || sy < -20 || sy > height + 20) continue;
+    // Note: screen y points downward while world v points upward
+    const ndx = dx;
+    const ndy = -dy;
+    const x0 = sx - 0.5 * arrowLen * ndx;
+    const y0 = sy - 0.5 * arrowLen * ndy;
+    const x1 = sx + 0.5 * arrowLen * ndx;
+    const y1 = sy + 0.5 * arrowLen * ndy;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+    // Small triangular head at tip
+    const px = -ndy;
+    const py = ndx;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x1 - headLen * ndx + 0.55 * headLen * px, y1 - headLen * ndy + 0.55 * headLen * py);
+    ctx.lineTo(x1 - headLen * ndx - 0.55 * headLen * px, y1 - headLen * ndy - 0.55 * headLen * py);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawFlowArrows(
+  ctx: CanvasRenderingContext2D,
+  line: PolylineDto,
+  width: number,
+  height: number,
+  cam: Camera,
+  color: string,
+): void {
+  if (line.points.length < 3) return;
+  const dirSign = (line.flow_dir ?? 1) < 0 ? -1 : 1;
+  // Convert polyline to screen coords and measure cumulative arc length
+  const pts: [number, number][] = [];
+  for (const [u, v] of line.points) {
+    if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
+    pts.push(worldToScreen(u, v, width, height, cam));
+  }
+  if (pts.length < 3) return;
+  let totalLen = 0;
+  for (let i = 1; i < pts.length; i++) {
+    totalLen += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  }
+  if (totalLen < 36) return;
+
+  const spacing = 120;
+  const targets: number[] = [];
+  if (totalLen < spacing) {
+    targets.push(totalLen * 0.5);
+  } else {
+    for (let d = spacing * 0.5; d < totalLen - 20; d += spacing) {
+      targets.push(d);
+    }
+  }
+
+  ctx.save();
+  ctx.fillStyle = color;
+  let tIdx = 0;
+  let accum = 0;
+  const size = 5.5;
+  for (let i = 1; i < pts.length && tIdx < targets.length; i++) {
+    const x0 = pts[i - 1][0];
+    const y0 = pts[i - 1][1];
+    const x1 = pts[i][0];
+    const y1 = pts[i][1];
+    const segLen = Math.hypot(x1 - x0, y1 - y0);
+    if (segLen < 1e-6) continue;
+    while (tIdx < targets.length && accum + segLen >= targets[tIdx]) {
+      const f = (targets[tIdx] - accum) / segLen;
+      const ax = x0 + f * (x1 - x0);
+      const ay = y0 + f * (y1 - y0);
+      if (ax >= -10 && ax <= width + 10 && ay >= -10 && ay <= height + 10) {
+        const tx = ((x1 - x0) / segLen) * dirSign;
+        const ty = ((y1 - y0) / segLen) * dirSign;
+        const px = -ty;
+        const py = tx;
+        ctx.beginPath();
+        ctx.moveTo(ax + size * tx, ay + size * ty);
+        ctx.lineTo(ax - 0.8 * size * tx + 0.55 * size * px, ay - 0.8 * size * ty + 0.55 * size * py);
+        ctx.lineTo(ax - 0.8 * size * tx - 0.55 * size * px, ay - 0.8 * size * ty - 0.55 * size * py);
+        ctx.closePath();
+        ctx.fill();
+      }
+      tIdx += 1;
+    }
+    accum += segLen;
+  }
+  ctx.restore();
+}
+
 function drawSingularity(
   ctx: CanvasRenderingContext2D,
   s: SingularityDto,
@@ -352,6 +472,10 @@ export function renderScene(
 
   drawFrame(ctx, width, height, cam, scene);
 
+  if (scene.directionField && scene.directionField.length > 0) {
+    drawDirectionField(ctx, scene.directionField, width, height, cam, palette);
+  }
+
   if (study) {
     for (const c of study.gcf_curves) {
       drawPolyline(ctx, c, width, height, cam, palette.gcf, 1.5, [6, 4]);
@@ -390,21 +514,25 @@ export function renderScene(
   for (const c of scene.isoclines) {
     drawPolyline(ctx, c, width, height, cam, palette.isocline, 1.2, [3, 3]);
   }
+  const showArrows = scene.showFlowArrows !== false;
   for (const orb of scene.orbits) {
     for (const seg of orb.segments) {
       drawPolyline(ctx, seg, width, height, cam, palette.orbit, 1.5);
+      if (showArrows) drawFlowArrows(ctx, seg, width, height, cam, palette.orbit);
     }
   }
   for (const sep of scene.separatrices) {
     for (const seg of sep.segments) {
       const col = seg.stable === false ? palette.sep_unstable : palette.sep_stable;
       drawPolyline(ctx, seg, width, height, cam, col, 1.8);
+      if (showArrows) drawFlowArrows(ctx, seg, width, height, cam, col);
     }
   }
   for (const lc of scene.limitCycles) {
     const col = lc.stability === 'unstable' ? palette.limit_cycle_unstable : palette.limit_cycle_stable;
     for (const seg of lc.orbit.segments) {
       drawPolyline(ctx, seg, width, height, cam, col, 2.4);
+      if (showArrows) drawFlowArrows(ctx, seg, width, height, cam, col);
     }
   }
 

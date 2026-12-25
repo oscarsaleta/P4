@@ -1,4 +1,5 @@
 import type {
+  DirectionArrowDto,
   IntegrationSettings,
   LimitCycleDto,
   LimitCycleSearchDto,
@@ -163,6 +164,10 @@ export class EngineClient {
     view?: ViewSettings,
   ): Promise<LimitCycleSearchDto> {
     return this.call({ op: 'inspect_limit_cycles', p0, p1, gridSamples, sectionSpace, view });
+  }
+
+  computeDirectionField(density: number, view?: ViewSettings): Promise<DirectionArrowDto[]> {
+    return this.call({ op: 'compute_direction_field', density, view });
   }
 
   findNearestSingularity(u: number, v: number, view?: ViewSettings): Promise<number | null> {

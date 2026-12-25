@@ -22,8 +22,8 @@ use crate::project::{
 };
 use crate::scene::{
     classify_separating_curve_polylines, project_curve_traces, separatrix_to_dto,
-    BendixsonDulacDto, LimitCycleDto, LimitCycleSearchDto, OrbitDto, PoincareHopfDto, PolylineDto,
-    ReturnMapSampleDto, SceneSnapshot, SingularityDto, StudyResult,
+    BendixsonDulacDto, DirectionArrowDto, LimitCycleDto, LimitCycleSearchDto, OrbitDto,
+    PoincareHopfDto, PolylineDto, ReturnMapSampleDto, SceneSnapshot, SingularityDto, StudyResult,
 };
 use crate::EngineError;
 
@@ -1005,6 +1005,112 @@ impl Session {
             .collect();
         self.limit_cycles.extend(cycles);
         Ok(dtos)
+    }
+
+    /// Sample a normalized direction field (quiver) in the target view coordinates.
+    pub fn compute_direction_field(
+        &self,
+        density: usize,
+        view: Option<ViewSettings>,
+    ) -> Result<Vec<DirectionArrowDto>, EngineError> {
+        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        let use_orig = self.project.integration.use_original_vf;
+        let n = density.clamp(4, 40);
+
+        let (u_min, u_max, v_min, v_max, is_disc) = match vm {
+            ViewMode::Disc => (-0.94, 0.94, -0.94, 0.94, true),
+            ViewMode::Plane {
+                x_min,
+                x_max,
+                y_min,
+                y_max,
+            } => (x_min, x_max, y_min, y_max, false),
+            ViewMode::Chart(_) => (vs.x_min, vs.x_max, vs.y_min, vs.y_max, false),
+        };
+        let mut arrows = Vec::with_capacity(n * n);
+        for iy in 0..n {
+            let ty = (iy as f64 + 0.5) / (n as f64);
+            let v0 = v_min + ty * (v_max - v_min);
+            for ix in 0..n {
+                let tx = (ix as f64 + 0.5) / (n as f64);
+                let u0 = u_min + tx * (u_max - u_min);
+                if is_disc && u0 * u0 + v0 * v0 > 0.94 * 0.94 {
+                    continue;
+                }
+                let Some(sp0) = p4_ode::view_to_sphere(u0, v0, comp, vm) else {
+                    continue;
+                };
+                let (p1_sp, norm_ok) = match sp0 {
+                    p4_ode::SpherePoint::Poincare(xyz) => {
+                        let ch = p4_ode::select_poincare_chart(xyz);
+                        let Some(y) = p4_ode::psphere_to_chart(xyz, ch) else {
+                            continue;
+                        };
+                        let vf_idx = sys.vf_index_in_chart(ch, y);
+                        let f = sys.eval_chart(ch, y, vf_idx, use_orig);
+                        let fnm = f[0].hypot(f[1]);
+                        if !fnm.is_finite() || fnm < 1e-10 {
+                            continue;
+                        }
+                        let dt = 1e-5 / fnm;
+                        let xyz1 = p4_ode::chart_to_psphere(y[0] + dt * f[0], y[1] + dt * f[1], ch);
+                        (p4_ode::SpherePoint::Poincare(xyz1), true)
+                    }
+                    p4_ode::SpherePoint::PlFinite(xy) => {
+                        let vf_idx = sys.vf_index_in_chart(ChartKind::R2, xy);
+                        let f = sys.eval_chart(ChartKind::R2, xy, vf_idx, use_orig);
+                        let fnm = f[0].hypot(f[1]);
+                        if !fnm.is_finite() || fnm < 1e-10 {
+                            continue;
+                        }
+                        let dt = 1e-5 / fnm;
+                        (
+                            p4_ode::r2_to_sphere(xy[0] + dt * f[0], xy[1] + dt * f[1], comp),
+                            true,
+                        )
+                    }
+                    p4_ode::SpherePoint::PlCylinder { r, theta } => {
+                        if r <= 1e-4 {
+                            continue;
+                        }
+                        let vf_idx = sys.vf_index_in_cylinder(r, theta);
+                        let f = sys.eval_pl_cylinder(r, theta, vf_idx, use_orig);
+                        let fnm = f[0].hypot(f[1]);
+                        if !fnm.is_finite() || fnm < 1e-10 {
+                            continue;
+                        }
+                        let dt = 1e-5 / fnm;
+                        (
+                            p4_ode::SpherePoint::PlCylinder {
+                                r: (r + dt * f[0]).clamp(1e-5, 1.0),
+                                theta: theta + dt * f[1],
+                            },
+                            true,
+                        )
+                    }
+                };
+                if !norm_ok {
+                    continue;
+                }
+                let Some(uv1) = p4_ode::project_to_view(p1_sp, comp, vm) else {
+                    continue;
+                };
+                let du = uv1[0] - u0;
+                let dv = uv1[1] - v0;
+                let dl = du.hypot(dv);
+                if !dl.is_finite() || dl < 1e-12 {
+                    continue;
+                }
+                arrows.push(DirectionArrowDto {
+                    pos: [u0, v0],
+                    dir: [du / dl, dv / dl],
+                });
+            }
+        }
+        Ok(arrows)
     }
 
     /// Find the index of the nearest studied singularity to view coordinate `[u, v]`.
