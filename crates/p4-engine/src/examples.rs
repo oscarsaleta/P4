@@ -99,5 +99,99 @@ pub fn builtin_examples() -> Vec<Project> {
             ],
             ..Project::default()
         },
+        Project {
+            name: "Takens–Bogdanov (Nilpotent Blow-up)".to_owned(),
+            vector_fields: vec![VectorFieldSpec {
+                xdot: "y".to_owned(),
+                ydot: "x^2 + x*y".to_owned(),
+                gcf: "0".to_owned(),
+                params: Vec::new(),
+            }],
+            ..Project::default()
+        },
+        Project {
+            name: "Kukles Cubic Weak Focus".to_owned(),
+            vector_fields: vec![VectorFieldSpec {
+                xdot: "-y".to_owned(),
+                ydot: "x + x^2 + x^3 - 3*x^2*y + x*y^2 + y^3".to_owned(),
+                gcf: "0".to_owned(),
+                params: Vec::new(),
+            }],
+            study: StudySettings {
+                weakness_level: 5,
+                ..StudySettings::default()
+            },
+            ..Project::default()
+        },
+        Project {
+            name: "Liénard System — PL (1, 2)".to_owned(),
+            vector_fields: vec![VectorFieldSpec {
+                xdot: "y".to_owned(),
+                ydot: "-x - x^3 + a*(1 - x^2)*y".to_owned(),
+                gcf: "0".to_owned(),
+                params: vec![ParamSpec {
+                    label: "a".to_owned(),
+                    value: "0.2".to_owned(),
+                }],
+            }],
+            study: StudySettings {
+                p: 1,
+                q: 2,
+                ..StudySettings::default()
+            },
+            ..Project::default()
+        },
+        Project {
+            name: "Hamiltonian with GCF Factor".to_owned(),
+            vector_fields: vec![VectorFieldSpec {
+                xdot: "(x^2 + y^2 - 1)*y".to_owned(),
+                ydot: "-(x^2 + y^2 - 1)*x".to_owned(),
+                gcf: "0".to_owned(),
+                params: Vec::new(),
+            }],
+            ..Project::default()
+        },
+        Project {
+            name: "Dicritical Star Singularity".to_owned(),
+            vector_fields: vec![VectorFieldSpec {
+                xdot: "x^2 + y^3".to_owned(),
+                ydot: "x*y + x^3".to_owned(),
+                gcf: "0".to_owned(),
+                params: Vec::new(),
+            }],
+            ..Project::default()
+        },
+        Project {
+            name: "Piecewise Filippov Sliding-Mode".to_owned(),
+            vector_fields: vec![
+                VectorFieldSpec {
+                    xdot: "1 - x".to_owned(),
+                    ydot: "x^2 - 1".to_owned(),
+                    gcf: "0".to_owned(),
+                    params: Vec::new(),
+                },
+                VectorFieldSpec {
+                    xdot: "-1 - x".to_owned(),
+                    ydot: "1".to_owned(),
+                    gcf: "0".to_owned(),
+                    params: Vec::new(),
+                },
+            ],
+            separating_curves: vec![SeparatingCurveSpec {
+                expr: "y".to_owned(),
+                num_points: 400,
+            }],
+            vf_regions: vec![
+                RegionAssignment {
+                    index: 0,
+                    signs: vec![1],
+                },
+                RegionAssignment {
+                    index: 1,
+                    signs: vec![-1],
+                },
+            ],
+            ..Project::default()
+        },
     ]
 }
