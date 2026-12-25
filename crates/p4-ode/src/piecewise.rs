@@ -23,6 +23,18 @@ pub enum FilippovMode {
     Tangent,
 }
 
+/// Filippov sliding vector field evaluation at a point on a switching manifold `h_k = 0`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FilippovSlideEval {
+    /// Convex-combination velocity `f_S = ((L_{f+} h) f- - (L_{f-} h) f+) / (L_{f+} h - L_{f-} h)`.
+    pub velocity: [f64; 2],
+    /// Blending weight `λ = -L_{f-} h / (L_{f+} h - L_{f-} h) ∈ [0, 1]` on sliding/escaping segments.
+    pub lambda: f64,
+    pub l_pos: f64,
+    pub l_neg: f64,
+    pub mode: FilippovMode,
+}
+
 /// Exact crossing event detected along an integration step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrossingEvent {
@@ -121,6 +133,106 @@ impl PiecewiseSystem {
     pub fn eval_gcf(&self, x: f64, y: f64, vf_idx: usize) -> f64 {
         let idx = vf_idx.min(self.gcf_factors.len() - 1);
         self.gcf_factors[idx].eval(&x, &y)
+    }
+
+    /// Determine `(vf_pos, vf_neg)` for sides `h_k > 0` and `h_k < 0` around a point on `h_k = 0`.
+    pub fn adjacent_regions_on_curve(&self, curve_index: usize, pt: [f64; 2]) -> (usize, usize) {
+        let Some(curve) = self.separating_curves.get(curve_index) else {
+            return (0, 0);
+        };
+        let gx = curve.partial_x().eval(&pt[0], &pt[1]);
+        let gy = curve.partial_y().eval(&pt[0], &pt[1]);
+        let gnorm = gx.hypot(gy);
+        if !gnorm.is_finite() || gnorm < 1e-12 {
+            return (0, 1.min(self.vector_fields.len().saturating_sub(1)));
+        }
+        let eps = 1e-6;
+        let nx = gx / gnorm;
+        let ny = gy / gnorm;
+        let vf_pos = self.vf_index_at(pt[0] + eps * nx, pt[1] + eps * ny);
+        let vf_neg = self.vf_index_at(pt[0] - eps * nx, pt[1] - eps * ny);
+        (vf_pos, vf_neg)
+    }
+
+    /// Project `pt` onto `h_k(x, y) = 0` using bounded exact-gradient Newton iterations.
+    pub fn project_onto_curve(&self, curve_index: usize, mut pt: [f64; 2], tol: f64) -> [f64; 2] {
+        let Some(curve) = self.separating_curves.get(curve_index) else {
+            return pt;
+        };
+        let px_poly = curve.partial_x();
+        let py_poly = curve.partial_y();
+        for _ in 0..8 {
+            let v = curve.eval(&pt[0], &pt[1]);
+            if !v.is_finite() || v.abs() <= tol {
+                break;
+            }
+            let gx = px_poly.eval(&pt[0], &pt[1]);
+            let gy = py_poly.eval(&pt[0], &pt[1]);
+            if !gx.is_finite() || !gy.is_finite() {
+                break;
+            }
+            let g2 = gx * gx + gy * gy;
+            if g2 < 1e-24 {
+                break;
+            }
+            let next = [pt[0] - v * gx / g2, pt[1] - v * gy / g2];
+            if !next[0].is_finite() || !next[1].is_finite() {
+                break;
+            }
+            let nv = curve.eval(&next[0], &next[1]);
+            if nv.is_finite() && nv.abs() <= v.abs() {
+                pt = next;
+            } else {
+                break;
+            }
+        }
+        pt
+    }
+
+    /// Evaluate the Filippov convex-combination vector field `f_S` at `pt` on curve `curve_index`
+    /// between `vf_pos` (`h_k > 0`) and `vf_neg` (`h_k < 0`).
+    pub fn eval_filippov_sliding(
+        &self,
+        curve_index: usize,
+        pt: [f64; 2],
+        vf_pos: usize,
+        vf_neg: usize,
+        use_original: bool,
+        tol: f64,
+    ) -> Option<FilippovSlideEval> {
+        let curve = self.separating_curves.get(curve_index)?;
+        let gx = curve.partial_x().eval(&pt[0], &pt[1]);
+        let gy = curve.partial_y().eval(&pt[0], &pt[1]);
+        if !gx.is_finite() || !gy.is_finite() {
+            return None;
+        }
+        let fp = self.eval_r2(pt[0], pt[1], vf_pos, use_original);
+        let fn_ = self.eval_r2(pt[0], pt[1], vf_neg, use_original);
+        if !fp[0].is_finite() || !fp[1].is_finite() || !fn_[0].is_finite() || !fn_[1].is_finite() {
+            return None;
+        }
+        let l_pos = gx * fp[0] + gy * fp[1];
+        let l_neg = gx * fn_[0] + gy * fn_[1];
+        let denom = l_pos - l_neg;
+        if !denom.is_finite() || denom.abs() <= 1e-14 {
+            return None;
+        }
+        let velocity = [
+            (l_pos * fn_[0] - l_neg * fp[0]) / denom,
+            (l_pos * fn_[1] - l_neg * fp[1]) / denom,
+        ];
+        if !velocity[0].is_finite() || !velocity[1].is_finite() {
+            return None;
+        }
+        let lambda = -l_neg / denom;
+        let mode = classify_lie_derivatives(l_pos, l_neg, tol);
+        Some(FilippovSlideEval {
+            velocity,
+            lambda,
+            l_pos,
+            l_neg,
+            mode,
+        })
     }
 
     /// Classify Filippov dynamics on separating curve `curve_index` at boundary point `pt`
