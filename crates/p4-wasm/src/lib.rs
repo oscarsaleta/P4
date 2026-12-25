@@ -247,6 +247,30 @@ impl Session {
         .map_err(to_js_err)
     }
 
+    /// Inspect a transverse Poincaré section, returning both located limit cycles
+    /// (with periods) and sampled return-map displacement curves `g(s) = P(s) - s`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn inspect_limit_cycles(
+        &mut self,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        section_space: &str,
+        grid_samples: usize,
+        view_json: Option<String>,
+    ) -> Result<String, JsValue> {
+        shim::inspect_limit_cycles_json(
+            &mut self.inner,
+            [x0, y0],
+            [x1, y1],
+            section_space,
+            grid_samples,
+            view_json.as_deref(),
+        )
+        .map_err(to_js_err)
+    }
+
     /// Return the index of the nearest studied singularity to view coordinates `(u, v)`.
     pub fn find_nearest_singularity(
         &self,

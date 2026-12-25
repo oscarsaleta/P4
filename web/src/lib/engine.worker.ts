@@ -136,6 +136,21 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         reply({ type: 'result', id: req.id, data: JSON.parse(json) });
         break;
       }
+      case 'inspect_limit_cycles': {
+        if (!session) throw new Error('Run a study first.');
+        const viewJson = req.view ? JSON.stringify(req.view) : undefined;
+        const json = session.inspect_limit_cycles(
+          req.p0[0],
+          req.p0[1],
+          req.p1[0],
+          req.p1[1],
+          req.sectionSpace,
+          req.gridSamples,
+          viewJson,
+        );
+        reply({ type: 'result', id: req.id, data: JSON.parse(json) });
+        break;
+      }
       case 'find_nearest_singularity': {
         if (!session) throw new Error('Run a study first.');
         const viewJson = req.view ? JSON.stringify(req.view) : undefined;

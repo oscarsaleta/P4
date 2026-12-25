@@ -157,9 +157,26 @@ export interface LimitCycleDto {
   section_param: number;
   seed_r2: [number, number];
   seed_view?: [number, number] | null;
+  period?: number;
   floquet_multiplier: number;
   stability: string;
   orbit: OrbitDto;
+}
+
+export interface ReturnMapSampleDto {
+  s: number;
+  return_s: number | null;
+  displacement: number | null;
+  period: number | null;
+}
+
+export interface LimitCycleSearchDto {
+  cycles: LimitCycleDto[];
+  p0: [number, number];
+  p1: [number, number];
+  section_space: string;
+  forward_samples: ReturnMapSampleDto[];
+  backward_samples: ReturnMapSampleDto[];
 }
 
 export interface PoincareHopfDto {
@@ -314,6 +331,15 @@ export type WorkerRequest =
       p1: [number, number];
       gridSamples: number;
       sectionSpace?: string;
+      view?: ViewSettings;
+    }
+  | {
+      id: number;
+      op: 'inspect_limit_cycles';
+      p0: [number, number];
+      p1: [number, number];
+      gridSamples: number;
+      sectionSpace: string;
       view?: ViewSettings;
     }
   | { id: number; op: 'find_nearest_singularity'; u: number; v: number; view?: ViewSettings }

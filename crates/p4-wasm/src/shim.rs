@@ -165,6 +165,23 @@ pub fn find_limit_cycles_in_space_json(
     serde_json::to_string(&dtos).map_err(|e| e.to_string())
 }
 
+pub fn inspect_limit_cycles_json(
+    session: &mut Session,
+    p0: [f64; 2],
+    p1: [f64; 2],
+    section_space: &str,
+    grid_samples: usize,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let space = p4_engine::SectionSpace::parse(section_space)
+        .ok_or_else(|| format!("unknown section space '{section_space}'"))?;
+    let view = parse_opt_view(view_json)?;
+    let dto = session
+        .inspect_limit_cycles(p0, p1, space, grid_samples, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dto).map_err(|e| e.to_string())
+}
+
 pub fn find_nearest_singularity_json(
     session: &Session,
     u: f64,

@@ -283,9 +283,31 @@ pub struct LimitCycleDto {
     pub seed_r2: [f64; 2],
     #[serde(default)]
     pub seed_view: Option<[f64; 2]>,
+    #[serde(default)]
+    pub period: f64,
     pub floquet_multiplier: f64,
     pub stability: String,
     pub orbit: OrbitDto,
+}
+
+/// One sampled point on the Poincaré return map `g(s) = P(s) - s`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReturnMapSampleDto {
+    pub s: f64,
+    pub return_s: Option<f64>,
+    pub displacement: Option<f64>,
+    pub period: Option<f64>,
+}
+
+/// Complete return-map inspection payload for a Poincaré section search.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LimitCycleSearchDto {
+    pub cycles: Vec<LimitCycleDto>,
+    pub p0: [f64; 2],
+    pub p1: [f64; 2],
+    pub section_space: String,
+    pub forward_samples: Vec<ReturnMapSampleDto>,
+    pub backward_samples: Vec<ReturnMapSampleDto>,
 }
 
 impl LimitCycleDto {
@@ -301,6 +323,7 @@ impl LimitCycleDto {
             section_param: lc.section_param,
             seed_r2: lc.seed_r2,
             seed_view,
+            period: lc.period,
             floquet_multiplier: lc.floquet_multiplier,
             stability: stability.to_owned(),
             orbit: OrbitDto::from_orbit(

@@ -3,6 +3,7 @@
   import HelpAboutDialogs from './components/HelpAboutDialogs.svelte';
   import Legend from './components/Legend.svelte';
   import PlotCanvas from './components/PlotCanvas.svelte';
+  import ReturnMapPlot from './components/ReturnMapPlot.svelte';
   import ZoomWindow from './components/ZoomWindow.svelte';
   import { CancelledError, EngineClient } from './lib/engineClient';
   import { BUILD_INFO, formatCommitTimestamp, hasBuildInfo } from './lib/buildInfo';
@@ -25,6 +26,7 @@
     defaultProject,
     type ColorPalette,
     type LimitCycleDto,
+    type LimitCycleSearchDto,
     type OrbitDto,
     type PolylineDto,
     type Project,
@@ -73,6 +75,7 @@
   let isoclines = $state<PolylineDto[]>([]);
   let isoclineCount = $state(0);
   let limitCycles = $state<LimitCycleDto[]>([]);
+  let lastLcSearch = $state<LimitCycleSearchDto | null>(null);
 
   let busy = $state(false);
   let progress = $state<number | null>(null);
@@ -201,6 +204,7 @@
     isoclines = [];
     isoclineCount = 0;
     limitCycles = [];
+    lastLcSearch = null;
     lcDraftPoint = null;
     lcPendingR2 = null;
     overlayKey += 1;
@@ -502,18 +506,19 @@
       }
       const view = $state.snapshot(project.view) as ViewSettings;
       const space = activeSectionSpace();
-      const found = await engine.findLimitCycles(
+      const result = await engine.inspectLimitCycles(
         [lcX0, lcY0],
         [lcX1, lcY1],
         Math.max(4, Math.round(lcGrid)),
-        view,
         space,
+        view,
       );
-      limitCycles = [...limitCycles, ...found];
+      lastLcSearch = result;
+      limitCycles = [...limitCycles, ...result.cycles];
       overlayKey += 1;
       statusMsg =
-        found.length > 0
-          ? `Found ${found.length} limit cycle(s)`
+        result.cycles.length > 0
+          ? `Found ${result.cycles.length} limit cycle(s)`
           : 'No limit cycles found on segment';
     } catch (err) {
       if (err instanceof CancelledError) {
@@ -1114,10 +1119,13 @@
               <ul class="lc-list">
                 {#each limitCycles as lc, i}
                   <li class="mono">
-                    #{i} {lc.stability} — μ={lc.floquet_multiplier.toFixed(4)} @ ({lc.seed_r2[0].toFixed(2)}, {lc.seed_r2[1].toFixed(2)})
+                    #{i} {lc.stability} — T={(lc.period ?? 0).toFixed(3)}, μ={lc.floquet_multiplier.toFixed(4)} @ ({lc.seed_r2[0].toFixed(2)}, {lc.seed_r2[1].toFixed(2)})
                   </li>
                 {/each}
               </ul>
+            {/if}
+            {#if lastLcSearch}
+              <ReturnMapPlot search={lastLcSearch} />
             {/if}
           </section>
 

@@ -76,7 +76,7 @@ pub enum CycleStability {
     Neutral,
 }
 
-/// A located limit cycle with precision seed, Floquet multiplier, and full orbit.
+/// A located limit cycle with precision seed, period, Floquet multiplier, and full orbit.
 #[derive(Clone, Debug)]
 pub struct LimitCycle {
     /// Section parameter `s* ∈ [0, 1]` along `[p0, p1]`.
@@ -85,10 +85,29 @@ pub struct LimitCycle {
     pub seed_r2: [f64; 2],
     /// Exact crossing point on the compactified sphere/cylinder.
     pub seed_sphere: SpherePoint,
+    /// Estimated physical period `T > 0` in original time coordinates.
+    pub period: f64,
     /// Estimated Floquet multiplier `μ = P'(s*)`.
     pub floquet_multiplier: f64,
     pub stability: CycleStability,
     pub orbit: Orbit,
+}
+
+/// One sampled point on the Poincaré return map `g(s) = P(s) - s`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReturnMapSample {
+    pub s: f64,
+    pub return_s: Option<f64>,
+    pub displacement: Option<f64>,
+    pub period: Option<f64>,
+}
+
+/// Complete output of inspecting a transverse Poincaré section.
+#[derive(Clone, Debug)]
+pub struct LimitCycleSearchResult {
+    pub cycles: Vec<LimitCycle>,
+    pub forward_samples: Vec<ReturnMapSample>,
+    pub backward_samples: Vec<ReturnMapSample>,
 }
 
 /// Configuration for transverse section limit cycle search.
@@ -188,6 +207,56 @@ impl StepState {
         }
     }
 
+    fn time_scale(&self, sys: &CompiledSystem, y: [f64; 2], use_original: bool) -> f64 {
+        if self.in_cylinder {
+            let idx = self.vf_idx.min(sys.pl_charts.len().saturating_sub(1));
+            let Some(pl) = sys.pl_charts.get(idx) else {
+                return 1.0;
+            };
+            let g_qh = if use_original {
+                sys.piecewise
+                    .gcf_factors
+                    .get(idx)
+                    .and_then(|g| g.quasihom_degree(pl.p_weight, pl.q_weight))
+                    .unwrap_or(0) as i32
+            } else {
+                0
+            };
+            let r = y[0].abs().max(1e-12);
+            let (si, co) = y[1].sin_cos();
+            let weight = (pl.p_weight as f64) * co * co + (pl.q_weight as f64) * si * si;
+            let scale = r.powi(pl.quasi_degree as i32 + g_qh) * weight;
+            if scale.is_finite() && scale > 0.0 {
+                scale
+            } else {
+                1.0
+            }
+        } else if self.chart == ChartKind::R2 {
+            1.0
+        } else {
+            let idx = self.vf_idx.min(sys.poincare_charts.len().saturating_sub(1));
+            let Some(pc) = sys.poincare_charts.get(idx) else {
+                return 1.0;
+            };
+            let g_deg = if use_original {
+                sys.piecewise
+                    .gcf_factors
+                    .get(idx)
+                    .and_then(|g| g.degree())
+                    .unwrap_or(0) as i32
+            } else {
+                0
+            };
+            let exp = (pc.degree as i32) - 1 - i32::from(pc.sing_inf) + g_deg;
+            let scale = y[1].abs().powi(exp);
+            if scale.is_finite() && scale > 0.0 {
+                scale
+            } else {
+                1.0
+            }
+        }
+    }
+
     fn advance_chart(mut self, sys: &CompiledSystem) -> Option<(Self, SpherePoint)> {
         match sys.comp {
             Compactification::Poincare { .. } => {
@@ -239,14 +308,15 @@ impl StepState {
 }
 
 /// Compute the Poincaré first-return parameter `P(s)` along segment `[p0, p1]`
-/// in `cfg.section_space`, along with the initial crossing orientation sign (`+1` or `-1`).
+/// in `cfg.section_space`, along with the initial crossing orientation sign (`+1` or `-1`)
+/// and accumulated physical period `T > 0`.
 fn poincare_return(
     sys: &CompiledSystem,
     cfg: &LimitCycleConfig,
     params: &IntParams,
     s: f64,
     dir: i8,
-) -> Option<(f64, i8)> {
+) -> Option<(f64, i8, f64)> {
     let dx = cfg.p1[0] - cfg.p0[0];
     let dy = cfg.p1[1] - cfg.p0[1];
     let len2 = dx * dx + dy * dy;
@@ -291,6 +361,7 @@ fn poincare_return(
     let mut left_section = false;
     let leave_thresh = (1e-4 * len.min(1.0)).max(1e-7);
     let mut prev_l = 0.0_f64;
+    let mut elapsed = 0.0_f64;
 
     for step in 0..cfg.max_steps_per_return {
         let prev_state = state;
@@ -337,10 +408,15 @@ fn poincare_return(
             }
         }
         state.y = next_y;
+        let step_dt = step_h.abs()
+            * 0.5
+            * (prev_state.time_scale(sys, prev_state.y, params.use_original_vf)
+                + state.time_scale(sys, state.y, params.use_original_vf));
         let (next_state, sp) = state.advance_chart(sys)?;
         state = next_state;
 
         let Some(uv) = project_to_view(sp, sys.comp, view) else {
+            elapsed += step_dt;
             prev_l = 0.0;
             continue;
         };
@@ -358,6 +434,8 @@ fn poincare_return(
                 let mut h_lo = 0.0_f64;
                 let mut h_hi = step_h;
                 let mut hit_uv = uv;
+                let mut hit_h = step_h;
+                let mut hit_y = next_y;
                 for _ in 0..40 {
                     let h_mid = 0.5 * (h_lo + h_hi);
                     let mut y_mid = prev_state.y;
@@ -388,6 +466,8 @@ fn poincare_return(
                         break;
                     }
                     hit_uv = mid_uv;
+                    hit_h = h_mid;
+                    hit_y = y_mid;
                     if l_mid.abs() <= 1e-12 {
                         break;
                     }
@@ -397,29 +477,38 @@ fn poincare_return(
                         h_hi = h_mid;
                     }
                 }
+                let partial_dt = hit_h.abs()
+                    * 0.5
+                    * (prev_state.time_scale(sys, prev_state.y, params.use_original_vf)
+                        + prev_state.time_scale(sys, hit_y, params.use_original_vf));
                 let s_ret = proj_s(hit_uv);
-                if s_ret.is_finite() {
-                    return Some((s_ret, vel_sign));
+                let total_period = elapsed + partial_dt;
+                if s_ret.is_finite() && total_period.is_finite() {
+                    return Some((s_ret, vel_sign, total_period));
                 }
             }
         }
+        elapsed += step_dt;
         prev_l = l;
     }
     None
 }
 
 /// Search for limit cycles intersecting the transverse segment `[cfg.p0, cfg.p1]`
-/// in `cfg.section_space` (`R2`, Poincaré/PL `Disc`, or directional `Chart`).
-pub fn find_limit_cycles(
+/// in `cfg.section_space` (`R2`, Poincaré/PL `Disc`, or directional `Chart`),
+/// returning both located cycles and sampled Poincaré return-map curves.
+pub fn inspect_limit_cycles(
     sys: &CompiledSystem,
     cfg: &LimitCycleConfig,
     params: &IntParams,
-) -> Result<Vec<LimitCycle>, OdeError> {
+) -> Result<LimitCycleSearchResult, OdeError> {
     if cfg.grid_samples < 4 {
         return Err(OdeError::InvalidInput("grid_samples must be >= 4".into()));
     }
     let view = cfg.section_space.to_view_mode();
     let mut found: Vec<LimitCycle> = Vec::new();
+    let mut forward_samples: Vec<ReturnMapSample> = Vec::with_capacity(cfg.grid_samples + 1);
+    let mut backward_samples: Vec<ReturnMapSample> = Vec::with_capacity(cfg.grid_samples + 1);
     let res_tol = cfg.tol * 10.0;
 
     for dir in [1i8, -1i8] {
@@ -428,17 +517,37 @@ pub fn find_limit_cycles(
 
         for i in 0..=cfg.grid_samples {
             let s = (i as f64) / (cfg.grid_samples as f64);
-            let cur_sample = poincare_return(sys, cfg, params, s, dir).map(|(p, vs)| (p - s, vs));
+            let ret = poincare_return(sys, cfg, params, s, dir);
+            let sample_entry = match ret {
+                Some((p, _, period)) if p.is_finite() && period.is_finite() => ReturnMapSample {
+                    s,
+                    return_s: Some(p),
+                    displacement: Some(p - s),
+                    period: Some(period),
+                },
+                _ => ReturnMapSample {
+                    s,
+                    return_s: None,
+                    displacement: None,
+                    period: None,
+                },
+            };
+            if dir > 0 {
+                forward_samples.push(sample_entry);
+            } else {
+                backward_samples.push(sample_entry);
+            }
+            let cur_sample = ret.map(|(p, vs, _)| (p - s, vs));
             if let (Some((pg, pvs)), Some((cg, cvs))) = (prev_sample, cur_sample) {
                 if pvs == cvs && pg.is_finite() && cg.is_finite() && pg * cg <= 0.0 {
                     let g_fn = |u: f64| {
                         poincare_return(sys, cfg, params, u, dir)
-                            .filter(|(_, vs)| *vs == pvs)
-                            .map(|(p, _)| p - u)
+                            .filter(|(_, vs, _)| *vs == pvs)
+                            .map(|(p, _, _)| p - u)
                             .unwrap_or(f64::NAN)
                     };
                     if let Ok(s_star) = brent_root(&g_fn, prev_s, s, cfg.tol.max(1e-10), 48) {
-                        let Some((p_star, star_vs)) =
+                        let Some((p_star, star_vs, period)) =
                             poincare_return(sys, cfg, params, s_star, dir)
                         else {
                             prev_s = s;
@@ -487,15 +596,15 @@ pub fn find_limit_cycles(
                         let s_hi = (s_star + eps).min(1.0);
                         let s_lo = (s_star - eps).max(0.0);
                         let ds = s_hi - s_lo;
-                        let p_plus = poincare_return(sys, cfg, params, s_hi, 1).map(|(p, _)| p);
-                        let p_minus = poincare_return(sys, cfg, params, s_lo, 1).map(|(p, _)| p);
+                        let p_plus = poincare_return(sys, cfg, params, s_hi, 1).map(|(p, _, _)| p);
+                        let p_minus = poincare_return(sys, cfg, params, s_lo, 1).map(|(p, _, _)| p);
                         let floquet = match (p_plus, p_minus) {
                             (Some(pp), Some(pm)) if ds > 1e-12 => (pp - pm) / ds,
                             _ if dir < 0 && ds > 1e-12 => {
                                 let bm_p =
-                                    poincare_return(sys, cfg, params, s_hi, -1).map(|(p, _)| p);
+                                    poincare_return(sys, cfg, params, s_hi, -1).map(|(p, _, _)| p);
                                 let bm_m =
-                                    poincare_return(sys, cfg, params, s_lo, -1).map(|(p, _)| p);
+                                    poincare_return(sys, cfg, params, s_lo, -1).map(|(p, _, _)| p);
                                 match (bm_p, bm_m) {
                                     (Some(pp), Some(pm)) if (pp - pm).abs() > 1e-12 => {
                                         ds / (pp - pm)
@@ -529,6 +638,7 @@ pub fn find_limit_cycles(
                             section_param: s_star,
                             seed_r2,
                             seed_sphere,
+                            period,
                             floquet_multiplier: floquet,
                             stability,
                             orbit,
@@ -540,5 +650,19 @@ pub fn find_limit_cycles(
             prev_sample = cur_sample;
         }
     }
-    Ok(found)
+    Ok(LimitCycleSearchResult {
+        cycles: found,
+        forward_samples,
+        backward_samples,
+    })
+}
+
+/// Search for limit cycles intersecting the transverse segment `[cfg.p0, cfg.p1]`
+/// in `cfg.section_space` (`R2`, Poincaré/PL `Disc`, or directional `Chart`).
+pub fn find_limit_cycles(
+    sys: &CompiledSystem,
+    cfg: &LimitCycleConfig,
+    params: &IntParams,
+) -> Result<Vec<LimitCycle>, OdeError> {
+    inspect_limit_cycles(sys, cfg, params).map(|r| r.cycles)
 }
