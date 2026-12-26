@@ -431,4 +431,66 @@ describe('renderer geometry', () => {
     expect(curveLines[2][0]).toBeCloseTo(seg2End[0], 6);
     expect(curveLines[2][1]).toBeCloseTo(seg2End[1], 6);
   });
+
+  it('clips segments and caps flow arrows per subpath under deep zoom and huge coords', () => {
+    const fill = vi.fn();
+    const closePath = vi.fn();
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      arc: vi.fn(),
+      stroke: vi.fn(),
+      fill,
+      closePath,
+      setLineDash: vi.fn(),
+      fillText: vi.fn(),
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineJoin: 'round',
+      lineCap: 'round',
+      globalAlpha: 1,
+      font: '',
+    } as unknown as CanvasRenderingContext2D;
+
+    const view = { ...defaultProject().view, kind: 'plane' as const };
+    const cam = { cx: 0, cy: 0, scale: 1e6 };
+    renderScene(ctx, 800, 600, cam, {
+      study: null,
+      orbits: [
+        {
+          segments: [
+            {
+              points: [
+                [0, 0],
+                [1e9, 0],
+                [1e9, 1e9],
+              ],
+              stable: null,
+              label: null,
+              flow_dir: 1,
+            },
+          ],
+          crossings: [],
+          stop_reason: 'hit_infinity',
+        },
+      ],
+      separatrices: [],
+      arbitraryCurves: [],
+      isoclines: [],
+      limitCycles: [],
+      showFlowArrows: true,
+      view,
+      palette: defaultPalette(),
+    });
+
+    // At most 64 arrowhead triangles emitted (1 batched fill call, <= 64 closePath calls).
+    expect(fill).toHaveBeenCalledTimes(1);
+    expect(closePath.mock.calls.length).toBeGreaterThan(0);
+    expect(closePath.mock.calls.length).toBeLessThanOrEqual(64);
+  });
 });

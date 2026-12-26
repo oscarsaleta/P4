@@ -23,10 +23,7 @@ None — all audited P0 bugs have been resolved.
 
 ## 3. P1 — High-Severity Bugs (Wrong Math, Panics, UI Corruption, Freezes)
 
-### Web Frontend (`web/`)
-| File & Line | Bug & Impact | Recommended Fix |
-|---|---|---|
-| `web/src/lib/renderer.ts:195-217` | `collectFlowArrowsForSubPath` sums unclipped screen-space lengths and pushes arrow targets with no cap (unlike `crates/p4-export/src/geometry.rs:265-298`, which clips off-screen segments and caps `max_arrows = 64`). Large Plane/chart coordinates or deep zoom (`cam.scale = 1e6`) allocate millions of entries per frame and freeze the UI. | Clip segments to the viewport and enforce a per-subpath arrow cap matching `p4-export`. |
+None — all audited P1 bugs have been resolved.
 
 ---
 
