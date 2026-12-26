@@ -350,3 +350,22 @@ fn svg_validates_hex_palette_colors() {
         );
     }
 }
+
+#[test]
+fn tikz_strips_carriage_returns_from_title_comment() {
+    let scene = build_scene("Linear Saddle", None);
+    let opts = ExportOptions {
+        title: Some("Title\r\\write18{bad}\nLine2\r\nLine3".to_owned()),
+        ..ExportOptions::default()
+    };
+    let tex = render_tikz(&scene, &opts).unwrap();
+    assert!(!tex.contains('\r'), "TikZ output must not contain bare CR");
+    let comment = tex
+        .lines()
+        .nth(1)
+        .expect("expected title comment on line 2");
+    assert!(
+        comment.starts_with("% ") && comment.contains("\\write18{bad}"),
+        "injected command escaped title comment: {comment}"
+    );
+}

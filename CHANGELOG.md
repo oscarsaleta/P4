@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **TikZ title comment escaping** (`p4-export`): `render_tikz` now strips `\r` and `\r\n` alongside `\n` in title comments so carriage returns cannot terminate TeX `%` comments.
 - **SVG palette color validation** (`p4-export`): `render_svg` now validates palette hex strings via `Rgb::from_hex` consistently with PDF, TikZ, and PNG exporters.
 - **Flow arrow placement across non-finite gaps** (`p4-export`): `flow_arrow_triangles` now splits polylines at non-finite vertices (matching `split_screen_runs`) and shares the 64-arrow cap across runs, preventing arrows from bridging across `NaN`/`Inf` breaks.
 - **Limit-cycle backward Floquet fallback** (`p4-ode`): `inspect_limit_cycles` now runs the backward Poincaré-return Floquet fallback on both `dir = +1` and `dir = -1` passes whenever forward perturbations escape, preventing strongly repelling limit cycles from being misclassified as stable.
