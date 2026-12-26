@@ -19,6 +19,31 @@ pub struct IntParams {
     pub use_original_vf: bool,
 }
 
+impl IntParams {
+    /// Validate that all numerical bounds are finite, positive, and properly ordered.
+    pub fn validate(&self) -> Result<(), OdeError> {
+        if !self.h_min.is_finite()
+            || !self.h_max.is_finite()
+            || !self.step_size.is_finite()
+            || !self.tolerance.is_finite()
+        {
+            return Err(OdeError::InvalidInput(
+                "integration parameters must be finite".into(),
+            ));
+        }
+        if self.h_min <= 0.0 || self.h_max <= 0.0 || self.step_size <= 0.0 || self.tolerance <= 0.0
+        {
+            return Err(OdeError::InvalidInput(
+                "integration parameters must be positive".into(),
+            ));
+        }
+        if self.h_min > self.h_max {
+            return Err(OdeError::InvalidInput("h_min must not exceed h_max".into()));
+        }
+        Ok(())
+    }
+}
+
 impl Default for IntParams {
     fn default() -> Self {
         Self {

@@ -71,6 +71,28 @@ pub struct CompiledSystem {
 
 impl CompiledSystem {
     pub fn compile(piecewise: PiecewiseSystem, comp: Compactification) -> Result<Self, OdeError> {
+        if piecewise.vector_fields.is_empty() {
+            return Err(OdeError::InvalidInput(
+                "piecewise system must contain at least one vector field".into(),
+            ));
+        }
+        if piecewise.reduced_fields.len() != piecewise.vector_fields.len() {
+            return Err(OdeError::InvalidInput(
+                "reduced_fields length must match vector_fields length".into(),
+            ));
+        }
+        if piecewise.gcf_factors.len() != piecewise.vector_fields.len() {
+            return Err(OdeError::InvalidInput(
+                "gcf_factors length must match vector_fields length".into(),
+            ));
+        }
+        if let Compactification::PoincareLyapunov { p, q } = comp {
+            if p == 0 || q == 0 {
+                return Err(OdeError::InvalidInput(
+                    "Poincare-Lyapunov weights p and q must be >= 1".into(),
+                ));
+            }
+        }
         let mut pc = Vec::new();
         let mut pl = Vec::new();
         let mut fast_charts = Vec::with_capacity(piecewise.reduced_fields.len());
@@ -170,7 +192,12 @@ impl CompiledSystem {
         vf_idx: usize,
         use_original: bool,
     ) -> [f64; 2] {
-        let idx = vf_idx.min(self.piecewise.reduced_fields.len() - 1);
+        let Some(charts) = self
+            .fast_charts
+            .get(vf_idx.min(self.fast_charts.len().saturating_sub(1)))
+        else {
+            return [f64::NAN, f64::NAN];
+        };
         let slot = match chart {
             ChartKind::R2 => 0,
             ChartKind::U1 => 1,
@@ -178,9 +205,9 @@ impl CompiledSystem {
             ChartKind::U2 => 3,
             ChartKind::V2 => 4,
         };
-        let mut f = self.fast_charts[idx][slot].eval_pair(y[0], y[1]);
+        let mut f = charts[slot].eval_pair(y[0], y[1]);
         if use_original {
-            let g = self.eval_gcf_chart(chart, y, idx);
+            let g = self.eval_gcf_chart(chart, y, vf_idx);
             f[0] *= g;
             f[1] *= g;
         }
@@ -253,7 +280,7 @@ impl CompiledSystem {
                     .zip(signs)
                     .all(|(r, s)| *s == 0 || *r == *s)
             {
-                return (*vf_idx).min(self.piecewise.vector_fields.len() - 1);
+                return (*vf_idx).min(self.piecewise.vector_fields.len().saturating_sub(1));
             }
         }
         0
@@ -709,6 +736,7 @@ pub fn integrate_orbit(
     dir: i8,
     params: &IntParams,
 ) -> Result<Orbit, OdeError> {
+    params.validate()?;
     let mut dir_sign = if dir < 0 { -1.0 } else { 1.0 };
     let mut dir_i8 = if dir < 0 { -1 } else { 1 };
     let mut points = Vec::with_capacity(params.max_points.min(4096));
@@ -1388,42 +1416,43 @@ pub fn integrate_orbit(
             Compactification::Poincare { .. } => {
                 let xyz = chart_to_psphere(y[0], y[1], cur_chart);
                 if cur_chart != ChartKind::R2 && y[1] < -1e-6 {
-                    let idx = vf_idx.min(sys.poincare_charts.len() - 1);
-                    let c = &sys.poincare_charts[idx];
-                    if c.sing_inf {
-                        // Antipodal jump across a line of singularities at infinity.
-                        // Because `poincare_charts` already divided out one factor of `z2`,
-                        // the desingularized time rescaling across `z2 = 0` flips by
-                        // (-1)^(d - 2 + g_eff) = -c.dir_vec_field * (-1)^g_eff, where g_eff is
-                        // the GCF degree when `use_original_vf` is enabled (and 0 otherwise).
-                        let anti = [-xyz[0], -xyz[1], -xyz[2]];
-                        let next_chart = select_poincare_chart(anti);
-                        if let Some(ny) = psphere_to_chart(anti, next_chart) {
-                            let gcf_sign: i8 = if params.use_original_vf {
-                                let g_deg = sys
-                                    .gcf_bundles
-                                    .get(vf_idx.min(sys.gcf_bundles.len().saturating_sub(1)))
-                                    .map_or(0, |b| b.degree);
-                                if g_deg % 2 == 1 {
-                                    -1
+                    let idx = vf_idx.min(sys.poincare_charts.len().saturating_sub(1));
+                    if let Some(c) = sys.poincare_charts.get(idx) {
+                        if c.sing_inf {
+                            // Antipodal jump across a line of singularities at infinity.
+                            // Because `poincare_charts` already divided out one factor of `z2`,
+                            // the desingularized time rescaling across `z2 = 0` flips by
+                            // (-1)^(d - 2 + g_eff) = -c.dir_vec_field * (-1)^g_eff, where g_eff is
+                            // the GCF degree when `use_original_vf` is enabled (and 0 otherwise).
+                            let anti = [-xyz[0], -xyz[1], -xyz[2]];
+                            let next_chart = select_poincare_chart(anti);
+                            if let Some(ny) = psphere_to_chart(anti, next_chart) {
+                                let gcf_sign: i8 = if params.use_original_vf {
+                                    let g_deg = sys
+                                        .gcf_bundles
+                                        .get(vf_idx.min(sys.gcf_bundles.len().saturating_sub(1)))
+                                        .map_or(0, |b| b.degree);
+                                    if g_deg % 2 == 1 {
+                                        -1
+                                    } else {
+                                        1
+                                    }
                                 } else {
                                     1
+                                };
+                                let flip = -c.dir_vec_field * gcf_sign;
+                                cur_chart = next_chart;
+                                y = ny;
+                                if flip < 0 {
+                                    hh = -hh;
+                                    dir_i8 = -dir_i8;
+                                    dir_sign = -dir_sign;
                                 }
-                            } else {
-                                1
-                            };
-                            let flip = -c.dir_vec_field * gcf_sign;
-                            cur_chart = next_chart;
-                            y = ny;
-                            if flip < 0 {
-                                hh = -hh;
-                                dir_i8 = -dir_i8;
-                                dir_sign = -dir_sign;
+                                pending_jump = true;
+                                vf_idx = sys.vf_index_in_chart(cur_chart, y);
+                                stepper.reset();
+                                continue;
                             }
-                            pending_jump = true;
-                            vf_idx = sys.vf_index_in_chart(cur_chart, y);
-                            stepper.reset();
-                            continue;
                         }
                     }
                     stop_reason = StopReason::HitInfinity;

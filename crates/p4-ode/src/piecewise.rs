@@ -102,7 +102,7 @@ impl PiecewiseSystem {
                     .zip(&signs)
                     .all(|(r, s)| *s == 0 || *r == *s)
             {
-                return (*vf_idx).min(self.vector_fields.len() - 1);
+                return (*vf_idx).min(self.vector_fields.len().saturating_sub(1));
             }
         }
         0
@@ -120,19 +120,26 @@ impl PiecewiseSystem {
 
     /// Evaluate the active vector field at `(x, y)` in `R2`, optionally using reduced VF.
     pub fn eval_r2(&self, x: f64, y: f64, vf_idx: usize, use_original: bool) -> [f64; 2] {
-        let idx = vf_idx.min(self.vector_fields.len() - 1);
-        let vf = if use_original {
-            &self.vector_fields[idx]
+        let fields = if use_original {
+            &self.vector_fields
         } else {
-            &self.reduced_fields[idx]
+            &self.reduced_fields
+        };
+        let Some(vf) = fields.get(vf_idx.min(fields.len().saturating_sub(1))) else {
+            return [f64::NAN, f64::NAN];
         };
         [vf.p.eval(&x, &y), vf.q.eval(&x, &y)]
     }
 
     /// Evaluate GCF at `(x, y)` for piece `vf_idx`.
     pub fn eval_gcf(&self, x: f64, y: f64, vf_idx: usize) -> f64 {
-        let idx = vf_idx.min(self.gcf_factors.len() - 1);
-        self.gcf_factors[idx].eval(&x, &y)
+        let Some(g) = self
+            .gcf_factors
+            .get(vf_idx.min(self.gcf_factors.len().saturating_sub(1)))
+        else {
+            return 1.0;
+        };
+        g.eval(&x, &y)
     }
 
     /// Determine `(vf_pos, vf_neg)` for sides `h_k > 0` and `h_k < 0` around a point on `h_k = 0`.

@@ -318,6 +318,9 @@ fn poincare_return(
     s: f64,
     dir: i8,
 ) -> Option<(f64, i8, f64)> {
+    if params.validate().is_err() {
+        return None;
+    }
     let dx = cfg.p1[0] - cfg.p0[0];
     let dy = cfg.p1[1] - cfg.p0[1];
     let len2 = dx * dx + dy * dy;
@@ -588,6 +591,7 @@ pub fn inspect_limit_cycles(
     cfg: &LimitCycleConfig,
     params: &IntParams,
 ) -> Result<LimitCycleSearchResult, OdeError> {
+    params.validate()?;
     if cfg.grid_samples < 4 {
         return Err(OdeError::InvalidInput("grid_samples must be >= 4".into()));
     }

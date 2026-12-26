@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **ODE validation and panic-hazard guards** (`p4-ode`): added `IntParams::validate()` and `CompiledSystem::compile` shape/weight checks, replaced unchecked `.len() - 1` indexing with safe lookups, guarded `SpatialGrid` against `i32` overflow on escaping Plane-view orbits, and guarded `solve_pl_radius` / `chart_to_sphere` against `p == 0` / `q == 0` underflow.
 - **Non-elementary blow-up separatrix marching** (`p4-ode`): `plot_singularity_separatrices` now brackets and bisects `t_exit` along `traj.sep` via `find_blowup_exit_parameter` and marches 40 points cleanly to `epsilon` (matching saddle and semi-elementary branches) instead of stalling under a hardcoded 500-step DOP853 budget.
 - **Filippov secondary curve crossing and exit side** (`p4-ode`): when a sliding trajectory crosses a secondary separating curve `h_2 = 0`, `integrate_orbit` now advances past `h_2 = 0` along the sliding tangent before probing adjacent regions, chooses the exit side from the Lie-derivative sign instead of hardcoded `+grad(h_1)`, and updates Poincaré/PL cylinder state consistently.
 - **Piecewise limit-cycle return-map crossings** (`p4-ode`): `poincare_return` now stops at `ev.point`, checks for pre-crossing Poincaré section intersections, accumulates only the partial physical time, and nudges slightly into `ev.to_region` instead of committing the old-VF step `next_y`, eliminating `O(h)` discontinuities that broke Brent refinement and Floquet multipliers.
