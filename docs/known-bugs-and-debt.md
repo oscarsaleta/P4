@@ -32,7 +32,7 @@ None — all audited P1 bugs have been resolved.
 - **Analysis & polynomials (`crates/p4-analysis/`, `crates/p4-poly/`):**
   - None — all audited P2 bugs in this group have been resolved.
 - **ODE & integration (`crates/p4-ode/`):**
-  - `crates/p4-ode/src/limit_cycles.rs:607-643`: Backward Floquet fallback is gated on `dir < 0`, so strongly repelling cycles found during the `dir = +1` pass whose forward perturbation escapes fall through to `0.5` (`Stable`), trace forward, and get deduplicated on pass 2.
+  - None — all audited P2 bugs in this group have been resolved.
 - **Engine, export & desktop (`crates/p4-engine/`, `crates/p4-export/`, `crates/p4-wasm/`, `src-tauri/`):**
   - `crates/p4-export/src/lib.rs:191, 216`, `crates/p4-export/src/png.rs:593-597, 964`: `width = 8192, height = 8192, png_scale = 4` allocates ~6.5 GB peak across canvas and scanline buffers, unconditionally aborting with OOM on 32-bit `wasm32`.
   - `crates/p4-export/src/svg.rs:221-222`: `render_svg` skips `Rgb::from_hex` palette validation (silently accepting malformed colors rejected by PDF/TikZ/PNG).

@@ -708,7 +708,7 @@ pub fn inspect_limit_cycles(
                         let p_minus = poincare_return(sys, cfg, params, s_lo, 1).map(|(p, _, _)| p);
                         let floquet = match (p_plus, p_minus) {
                             (Some(pp), Some(pm)) if ds > 1e-12 => (pp - pm) / ds,
-                            _ if dir < 0 && ds > 1e-12 => {
+                            _ if ds > 1e-12 => {
                                 let bm_p =
                                     poincare_return(sys, cfg, params, s_hi, -1).map(|(p, _, _)| p);
                                 let bm_m =
@@ -717,7 +717,14 @@ pub fn inspect_limit_cycles(
                                     (Some(pp), Some(pm)) if (pp - pm).abs() > 1e-12 => {
                                         ds / (pp - pm)
                                     }
-                                    _ => 2.0,
+                                    (Some(_), Some(_)) => 2.0,
+                                    _ => {
+                                        if dir > 0 {
+                                            0.5
+                                        } else {
+                                            2.0
+                                        }
+                                    }
                                 }
                             }
                             _ => {
