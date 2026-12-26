@@ -167,7 +167,7 @@ See [`docs/standalone-tools.md`](standalone-tools.md) for full `p4`, `lyapunov`,
 
 ## Releasing a New Version
 
-Releases are built automatically by [`.github/workflows/release.yml`](../.github/workflows/release.yml) into a **Draft GitHub Release** so you can review the artifacts before publishing.
+Pushing a `v*` tag triggers both [`.github/workflows/release.yml`](../.github/workflows/release.yml) (which builds a **Draft GitHub Release** so you can review the artifacts before publishing) and [`.github/workflows/pages.yml`](../.github/workflows/pages.yml) (which deploys the web app to GitHub Pages).
 
 1. Bump the version consistently across all four files:
    - `Cargo.toml` (`[workspace.package] version`)
@@ -180,5 +180,5 @@ Releases are built automatically by [`.github/workflows/release.yml`](../.github
    git tag v9.0.0
    git push origin v9.0.0
    ```
-   *(Or run the **Release** workflow manually from the GitHub Actions tab and pass the desired tag name.)*
+   *(Or run the **Release** and **Deploy GitHub Pages** workflows manually from the GitHub Actions tab. Note: the repository's **Settings → Environments → `github-pages` → Deployment branches and tags** rule must allow `v*` tags for tag-triggered Pages deployments to succeed.)*
 4. Once GitHub Actions finishes building macOS Universal `.dmg`, Windows `.exe`/`.msi`, Linux `.AppImage`/`.deb`, CLI archives, and `SHA256SUMS.txt`, open **Releases** on GitHub, review the draft release, edit the notes if needed, and click **Publish release**.
