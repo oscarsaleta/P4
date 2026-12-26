@@ -34,11 +34,6 @@ None — all audited P0 bugs have been resolved.
 | `crates/p4-ode/src/separatrices.rs:267-308` | Non-elementary blow-up separatrix tracing integrates `traj.local_vf` from `t0 = 1e-4` with hardcoded `max_blow_steps = 500` and `h_max = 0.05` (max total time `25.0`, ignoring `params`), stalling before reaching `epsilon` on center manifolds (`x' = a_m x^m`, `m >= 2`) and seeding `integrate_orbit` directly on the singularity. | March along `traj.sep` (matching saddle/semi-elementary) or scale step/time budget dynamically until reaching `target_eps`. |
 | `crates/p4-ode/src/{portrait.rs:287-289, orbits.rs:173,753,1311, limit_cycles.rs:361, piecewise.rs:123-134, charts.rs:171-172}` | Unchecked panic hazards on extreme or unvalidated public inputs: `SpatialGrid::is_far` `cx + dx` `i32` overflow on escaping Plane-view orbits (`|x| >= 2^31 * cell`), `.clamp(h_min, h_max)` panic on inverted/`NaN` bounds, `.len() - 1` underflow on empty VF/chart vectors or mismatched `reduced_fields.len()`, and `(2 * p - 1)` / `(2 * q - 1)` `usize` underflow in `solve_pl_radius` when `p == 0` or `q == 0`. | Use saturating/checked arithmetic, clip to view bounds before grid lookup, and validate inputs returning `Err(OdeError::...)`. |
 
-### Roots & Symbolic Analysis (`crates/p4-roots/`, `crates/p4-analysis/`)
-| File & Line | Bug & Impact | Recommended Fix |
-|---|---|---|
-| `crates/p4-analysis/src/blowup.rs:463-475` | `real_roots_sorted_f64` computes `res_tol = tol.max(1e-8) * max_c.max(1.0)`. On unnormalized vector fields with small coefficients (`max_c < 1e-8`), the `1.0` floor injects spurious real roots from critical points of `t_g(v)` (e.g., `1e-9 * (1 + v^2)^2` at `v = 0`), corrupting blow-up classification. | Scale `res_tol` directly with `max_c` (or normalize `vf` before blow-up). |
-
 ### Engine, Import & Export (`crates/p4-engine/`, `crates/p4-export/`)
 | File & Line | Bug & Impact | Recommended Fix |
 |---|---|---|
