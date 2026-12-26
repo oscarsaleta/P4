@@ -1333,3 +1333,119 @@ fn piecewise_limit_cycle_stops_at_crossing_for_accurate_return_map() {
         lc.floquet_multiplier
     );
 }
+
+#[test]
+fn filippov_sliding_secondary_curve_probes_past_and_exits_by_lie_derivative() {
+    // 4-region system split by h1 = y and h2 = x:
+    //   x < 0, y > 0 (vf 0): (1, -1)   -> pushes down onto y = 0, slides right
+    //   x < 0, y < 0 (vf 1): (1,  1)   -> pushes up onto y = 0, slides right
+    //   x > 0, y > 0 (vf 2): (1, -1)   -> crosses downward across y = 0
+    //   x > 0, y < 0 (vf 3): (1, -1)   -> continues downward into y < 0
+    let vf0 = Vf2 {
+        p: parse_poly2_exact("1").unwrap().to_f64(),
+        q: parse_poly2_exact("-1").unwrap().to_f64(),
+    };
+    let vf1 = Vf2 {
+        p: parse_poly2_exact("1").unwrap().to_f64(),
+        q: parse_poly2_exact("1").unwrap().to_f64(),
+    };
+    let vf2 = Vf2 {
+        p: parse_poly2_exact("1").unwrap().to_f64(),
+        q: parse_poly2_exact("-1").unwrap().to_f64(),
+    };
+    let vf3 = Vf2 {
+        p: parse_poly2_exact("1").unwrap().to_f64(),
+        q: parse_poly2_exact("-1").unwrap().to_f64(),
+    };
+    let one = parse_poly2_exact("1").unwrap().to_f64();
+    let h1 = parse_poly2_exact("y").unwrap().to_f64();
+    let h2 = parse_poly2_exact("x").unwrap().to_f64();
+    let comp = Compactification::Poincare { projection: -1.0 };
+
+    let pw_exit = PiecewiseSystem {
+        vector_fields: vec![vf0.clone(), vf1.clone(), vf2.clone(), vf3.clone()],
+        reduced_fields: vec![vf0.clone(), vf1.clone(), vf2, vf3],
+        gcf_factors: vec![one.clone(), one.clone(), one.clone(), one.clone()],
+        separating_curves: vec![h1.clone(), h2.clone()],
+        vf_regions: vec![
+            (0, vec![1, -1]),
+            (1, vec![-1, -1]),
+            (2, vec![1, 1]),
+            (3, vec![-1, 1]),
+        ],
+    };
+    let sys_exit = CompiledSystem::compile(pw_exit, comp).unwrap();
+    let orb = integrate_orbit(
+        &sys_exit,
+        r2_to_sphere(-0.5, 0.0, comp),
+        1,
+        &IntParams {
+            max_points: 120,
+            h_max: 0.05,
+            step_size: 0.02,
+            ..IntParams::default()
+        },
+    )
+    .unwrap();
+    let last_r2 = p4_ode::sphere_to_r2(orb.points.last().unwrap().point, comp).unwrap();
+    assert!(
+        last_r2[0] > 0.1 && last_r2[1] < -0.1,
+        "expected sliding trajectory to exit into y < 0 after crossing x = 0, got {last_r2:?}"
+    );
+    assert!(
+        orb.crossings
+            .iter()
+            .any(|c| c.curve_index == 1 && c.to_region == 3),
+        "expected secondary crossing event targeting region 3, got {:?}",
+        orb.crossings
+    );
+
+    // Second test: sliding on x < 0 crosses x = 0 into a new sliding pair with vf2/vf3
+    // moving faster (vx = 3), verifying adjacent regions update past x = 0.
+    let vf2_s = Vf2 {
+        p: parse_poly2_exact("3").unwrap().to_f64(),
+        q: parse_poly2_exact("-1").unwrap().to_f64(),
+    };
+    let vf3_s = Vf2 {
+        p: parse_poly2_exact("3").unwrap().to_f64(),
+        q: parse_poly2_exact("1").unwrap().to_f64(),
+    };
+    let pw_slide = PiecewiseSystem {
+        vector_fields: vec![vf0.clone(), vf1.clone(), vf2_s.clone(), vf3_s.clone()],
+        reduced_fields: vec![vf0, vf1, vf2_s, vf3_s],
+        gcf_factors: vec![one.clone(), one.clone(), one.clone(), one],
+        separating_curves: vec![h1, h2],
+        vf_regions: vec![
+            (0, vec![1, -1]),
+            (1, vec![-1, -1]),
+            (2, vec![1, 1]),
+            (3, vec![-1, 1]),
+        ],
+    };
+    let sys_slide = CompiledSystem::compile(pw_slide, comp).unwrap();
+    let orb_s = integrate_orbit(
+        &sys_slide,
+        r2_to_sphere(-0.3, 0.0, comp),
+        1,
+        &IntParams {
+            max_points: 80,
+            h_max: 0.05,
+            step_size: 0.02,
+            ..IntParams::default()
+        },
+    )
+    .unwrap();
+    let end_s = p4_ode::sphere_to_r2(orb_s.points.last().unwrap().point, comp).unwrap();
+    assert!(
+        end_s[0] > 0.5 && end_s[1].abs() < 1e-6,
+        "expected continued sliding along y = 0 past x = 0, got {end_s:?}"
+    );
+    assert!(
+        orb_s
+            .crossings
+            .iter()
+            .any(|c| c.curve_index == 1 && c.to_region == 2),
+        "expected crossing event updating to region 2, got {:?}",
+        orb_s.crossings
+    );
+}
