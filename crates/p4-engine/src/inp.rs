@@ -165,8 +165,13 @@ fn parse_float_or_null(tok: &str, default: f64, name: &str) -> Result<f64, Engin
     if tok == "(null)" || tok.is_empty() {
         return Ok(default);
     }
-    tok.parse::<f64>()
-        .map_err(|_| EngineError::InpParse(format!("invalid {name}: '{tok}'")))
+    let val = tok
+        .parse::<f64>()
+        .map_err(|_| EngineError::InpParse(format!("invalid {name}: '{tok}'")))?;
+    if !val.is_finite() {
+        return Err(EngineError::InpParse(format!("non-finite {name}: '{tok}'")));
+    }
+    Ok(val)
 }
 
 fn is_splittable_expr_list(toks: &[&str], count: usize) -> bool {
@@ -297,6 +302,11 @@ fn import_p4(lines: &[&str]) -> Result<Project, EngineError> {
         study.y0 = parse_float_or_null(&y0_s, 0.0, "y0")?;
     } else {
         let (p, q) = parse_pair::<usize, usize>(lines, &mut i, "p q")?;
+        if p == 0 || q == 0 {
+            return Err(EngineError::InpParse(format!(
+                "weights p and q must be positive, got ({p}, {q})"
+            )));
+        }
         study.p = p;
         study.q = q;
     }
@@ -361,12 +371,20 @@ fn import_p5(lines: &[&str]) -> Result<Project, EngineError> {
         study.y0 = parse_float_or_null(&y0_s, 0.0, "y0")?;
     } else {
         let (p, q) = parse_pair::<usize, usize>(lines, &mut i, "p q")?;
+        if p == 0 || q == 0 {
+            return Err(EngineError::InpParse(format!(
+                "weights p and q must be positive, got ({p}, {q})"
+            )));
+        }
         study.p = p;
         study.q = q;
     }
 
     let (num_vf, num_curves) =
         parse_pair::<usize, usize>(lines, &mut i, "numVF numSeparatingCurves")?;
+    if num_vf == 0 {
+        return Err(EngineError::InpParse("numVF must be >= 1".into()));
+    }
     let mut separating_curves = Vec::with_capacity(num_curves);
     for k in 0..num_curves {
         let line = next_line(lines, &mut i, &format!("curve[{k}]"))?;
@@ -385,9 +403,13 @@ fn import_p5(lines: &[&str]) -> Result<Project, EngineError> {
             }
         }
         // Real legacy P5 puts numPoints (>= 1) on the next line by itself.
+        // On the final separating curve, guard against mistaking numParams for numPoints
+        // when numPoints was omitted (numParams is followed by a parameter label, not a usize).
         if let Some(next) = lines.get(i) {
             if let Ok(pts) = next.parse::<usize>() {
-                if pts >= 1 {
+                let has_following_num_params = k + 1 < num_curves
+                    || lines.get(i + 1).is_some_and(|l| l.parse::<usize>().is_ok());
+                if pts >= 1 && has_following_num_params {
                     i += 1;
                     separating_curves.push(SeparatingCurveSpec {
                         expr: clean_null(line),

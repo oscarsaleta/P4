@@ -594,6 +594,10 @@ fn main() -> ExitCode {
                     return ExitCode::from(EXIT_ERROR);
                 }
             };
+            if let Err(e) = Session::new(project.clone()) {
+                eprintln!("p4 error: {e}");
+                return ExitCode::from(EXIT_ERROR);
+            }
             let json = match serde_json::to_string_pretty(&project) {
                 Ok(j) => j,
                 Err(e) => {

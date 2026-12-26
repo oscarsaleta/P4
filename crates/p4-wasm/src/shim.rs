@@ -18,6 +18,7 @@ pub fn parse_project_json(json: &str) -> Result<String, String> {
 
 pub fn import_inp_json(text: &str) -> Result<String, String> {
     let project = import_inp(text).map_err(|e| e.to_string())?;
+    let _ = Session::new(project.clone()).map_err(|e| e.to_string())?;
     serde_json::to_string(&project).map_err(|e| e.to_string())
 }
 
