@@ -1392,15 +1392,48 @@ pub fn integrate_orbit(
                         break;
                     }
                     FilippovMode::Crossing | FilippovMode::Tangent => {
-                        // Advance only a tiny epsilon past the crossing point into the new region
+                        // Advance only a tiny epsilon past the crossing point into the new region.
+                        // When a step lands directly on the boundary (alpha == 1.0, next_y == ev.point),
+                        // fall back to the outgoing flow direction so we never stall on h = 0.
                         let dx = next_y[0] - ev.point[0];
                         let dy = next_y[1] - ev.point[1];
-                        let dlen = dx.hypot(dy).max(1e-12);
+                        let dlen = dx.hypot(dy);
+                        let (ux, uy) = if dlen.is_finite() && dlen >= 1e-12 {
+                            (dx / dlen, dy / dlen)
+                        } else {
+                            let f_out = if in_cylinder {
+                                sys.eval_pl_cylinder(
+                                    ev.point[0],
+                                    ev.point[1],
+                                    ev.to_region,
+                                    params.use_original_vf,
+                                )
+                            } else {
+                                sys.eval_chart(
+                                    cur_chart,
+                                    ev.point,
+                                    ev.to_region,
+                                    params.use_original_vf,
+                                )
+                            };
+                            let vx = dir_sign * f_out[0];
+                            let vy = dir_sign * f_out[1];
+                            let vlen = vx.hypot(vy);
+                            if vlen.is_finite() && vlen >= 1e-12 {
+                                (vx / vlen, vy / vlen)
+                            } else {
+                                let bx = ev.point[0] - prev_y[0];
+                                let by = ev.point[1] - prev_y[1];
+                                let blen = bx.hypot(by);
+                                if blen.is_finite() && blen >= 1e-12 {
+                                    (bx / blen, by / blen)
+                                } else {
+                                    (0.0, 0.0)
+                                }
+                            }
+                        };
                         let eps = 1e-7;
-                        y = [
-                            ev.point[0] + (dx / dlen) * eps,
-                            ev.point[1] + (dy / dlen) * eps,
-                        ];
+                        y = [ev.point[0] + ux * eps, ev.point[1] + uy * eps];
                         vf_idx = ev.to_region;
                         stepper.reset();
                         pending_jump = false;
