@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **PlotCanvas cancelled pointer gestures** (`web`): `onpointercancel` now clears drag state and releases pointer capture without firing `onclickpoint`, preventing unintended orbit/limit-cycle seeds on cancelled touch gestures.
 - **LaTeX multiplication before fractions** (`web`): `exprToLatex` now preserves explicit `\cdot` before `\frac{...}{...}` so expressions like `2 * 1/3` render as `2 \cdot \frac{1}{3}` instead of `2 \frac{1}{3}`.
 - **Desktop save dialog filters for PDF and LaTeX/TikZ** (`src-tauri`): `save_file` now registers file-extension filters for `.pdf` and `.tex` alongside `.json`, `.svg`, and `.png`.
 - **View-bound validation and arbitrary-curve study guard** (`p4-engine`): `validate_view` now rejects inverted or degenerate bounds (`x_min >= x_max` or `y_min >= y_max`), and `Session::compute_arbitrary_curve` now returns `EngineError::NotStudied` before `study()` instead of evaluating against empty parameters.

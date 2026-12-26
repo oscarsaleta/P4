@@ -166,6 +166,15 @@
     }
   }
 
+  function onPointerCancel(e: PointerEvent): void {
+    dragging = false;
+    moved = false;
+    const el = e.currentTarget as HTMLElement;
+    if (el.hasPointerCapture?.(e.pointerId)) {
+      el.releasePointerCapture(e.pointerId);
+    }
+  }
+
   function onWheel(e: WheelEvent): void {
     e.preventDefault();
     if (!canvasEl || !cam) return;
@@ -192,7 +201,7 @@
     onpointerdown={onPointerDown}
     onpointermove={onPointerMove}
     onpointerup={onPointerUp}
-    onpointercancel={onPointerUp}
+    onpointercancel={onPointerCancel}
     onpointerleave={() => {
       hoverCoords = null;
       if (onhoversingularity && lastHoveredSing !== null) {
