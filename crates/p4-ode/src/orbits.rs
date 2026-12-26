@@ -909,58 +909,138 @@ pub fn integrate_orbit(
                     connected: !pending_jump,
                     dir: dir_i8,
                 });
-                let (new_pos, new_neg) =
-                    sys.piecewise.adjacent_regions_on_curve(sl.curve_index, pt);
-                crossings.push(CrossingEvent {
-                    curve_index: sec_idx,
-                    point: pt,
-                    from_region: sl.vf_pos,
-                    to_region: new_pos,
-                    mode: FilippovMode::Crossing,
-                    alpha,
-                });
-                y = pt;
-                if let Some(ev) = sys.piecewise.eval_filippov_sliding(
+
+                // Advance slightly past the secondary curve h_2 = 0 before probing
+                // adjacent regions along h_1 = 0 so h_2 does not match as a sign=0 wildcard.
+                let sec_curve = &sys.piecewise.separating_curves[sec_idx];
+                let v_prev = sec_curve.eval(&prev_r2[0], &prev_r2[1]);
+                let step_dx = next_r2[0] - pt[0];
+                let step_dy = next_r2[1] - pt[1];
+                let step_len = step_dx.hypot(step_dy);
+                let (tdx, tdy) = if step_len.is_finite() && step_len > 1e-12 {
+                    (step_dx / step_len, step_dy / step_len)
+                } else {
+                    (
+                        dir_sign * cur_eval.velocity[0] / cur_speed.max(1e-12),
+                        dir_sign * cur_eval.velocity[1] / cur_speed.max(1e-12),
+                    )
+                };
+                let probe_delta = (1e-4_f64).min(0.5 * step_len).max(1e-5);
+                let mut probe_pt = sys.piecewise.project_onto_curve(
                     sl.curve_index,
-                    pt,
+                    [pt[0] + probe_delta * tdx, pt[1] + probe_delta * tdy],
+                    1e-12,
+                );
+                let v_probe = sec_curve.eval(&probe_pt[0], &probe_pt[1]);
+                if !v_probe.is_finite() || (v_prev.is_finite() && v_prev * v_probe >= 0.0) {
+                    probe_pt = next_r2;
+                }
+
+                let (new_pos, new_neg) = sys
+                    .piecewise
+                    .adjacent_regions_on_curve(sl.curve_index, probe_pt);
+                let ev_opt = sys.piecewise.eval_filippov_sliding(
+                    sl.curve_index,
+                    probe_pt,
                     new_pos,
                     new_neg,
                     params.use_original_vf,
                     1e-12,
-                ) {
+                );
+                if let Some(ev) = ev_opt {
                     if (ev.mode == FilippovMode::Sliding && dir_i8 > 0)
                         || (ev.mode == FilippovMode::Escaping && dir_i8 < 0)
                     {
+                        crossings.push(CrossingEvent {
+                            curve_index: sec_idx,
+                            point: pt,
+                            from_region: sl.vf_pos,
+                            to_region: new_pos,
+                            mode: FilippovMode::Crossing,
+                            alpha,
+                        });
+                        y = probe_pt;
                         sliding_state = Some(SlidingState {
                             curve_index: sl.curve_index,
                             vf_pos: new_pos,
                             vf_neg: new_neg,
                             mode: ev.mode,
                         });
+                        pending_jump = false;
                         stepper.reset();
                         continue;
                     }
                 }
-                let target_region = new_pos;
+
+                // Exit sliding into the open region selected by the Lie-derivative sign.
+                // Compute Lie derivatives directly so continuous crossings (`l_pos == l_neg`)
+                // do not lose direction when `eval_filippov_sliding` returns `None`.
                 let curve = &sys.piecewise.separating_curves[sl.curve_index];
-                let gx = curve.partial_x().eval(&pt[0], &pt[1]);
-                let gy = curve.partial_y().eval(&pt[0], &pt[1]);
+                let gx = curve.partial_x().eval(&probe_pt[0], &probe_pt[1]);
+                let gy = curve.partial_y().eval(&probe_pt[0], &probe_pt[1]);
                 let gnorm = gx.hypot(gy).max(1e-12);
-                y = [pt[0] + 1e-6 * gx / gnorm, pt[1] + 1e-6 * gy / gnorm];
-                cur_pt = r2_to_sphere(y[0], y[1], sys.comp);
-                cur_chart = match cur_pt {
-                    SpherePoint::Poincare(xyz) => select_poincare_chart(xyz),
-                    _ => ChartKind::R2,
+                let (l_pos, l_neg) = if let Some(ev) = ev_opt {
+                    (ev.l_pos, ev.l_neg)
+                } else {
+                    let fp = sys.piecewise.eval_r2(
+                        probe_pt[0],
+                        probe_pt[1],
+                        new_pos,
+                        params.use_original_vf,
+                    );
+                    let fn_ = sys.piecewise.eval_r2(
+                        probe_pt[0],
+                        probe_pt[1],
+                        new_neg,
+                        params.use_original_vf,
+                    );
+                    (gx * fp[0] + gy * fp[1], gx * fn_[0] + gy * fn_[1])
                 };
-                if cur_chart != ChartKind::R2 {
-                    if let SpherePoint::Poincare(xyz) = cur_pt {
-                        if let Some(cy) = psphere_to_chart(xyz, cur_chart) {
-                            y = cy;
+                let (target_region, side_sign) = if dir_sign * l_pos > 0.0 {
+                    (new_pos, 1.0_f64)
+                } else if dir_sign * l_neg < 0.0 {
+                    (new_neg, -1.0_f64)
+                } else if l_pos.abs() >= l_neg.abs() {
+                    (new_pos, 1.0_f64)
+                } else {
+                    (new_neg, -1.0_f64)
+                };
+                crossings.push(CrossingEvent {
+                    curve_index: sec_idx,
+                    point: pt,
+                    from_region: sl.vf_pos,
+                    to_region: target_region,
+                    mode: FilippovMode::Crossing,
+                    alpha,
+                });
+
+                let dep_r2 = [
+                    probe_pt[0] + 1e-5 * side_sign * gx / gnorm,
+                    probe_pt[1] + 1e-5 * side_sign * gy / gnorm,
+                ];
+                cur_pt = r2_to_sphere(dep_r2[0], dep_r2[1], sys.comp);
+                match sys.comp {
+                    Compactification::Poincare { .. } => {
+                        if let SpherePoint::Poincare(xyz) = cur_pt {
+                            cur_chart = select_poincare_chart(xyz);
+                            y = psphere_to_chart(xyz, cur_chart).unwrap_or(dep_r2);
+                        }
+                    }
+                    Compactification::PoincareLyapunov { .. } => {
+                        if let SpherePoint::PlCylinder { r, theta } = cur_pt {
+                            in_cylinder = true;
+                            cur_chart = ChartKind::R2;
+                            y = [r, theta];
+                        } else {
+                            in_cylinder = false;
+                            cur_chart = ChartKind::R2;
+                            y = dep_r2;
                         }
                     }
                 }
                 vf_idx = target_region;
                 sliding_state = None;
+                pending_jump = false;
                 stepper.reset();
                 continue;
             }

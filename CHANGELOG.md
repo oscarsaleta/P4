@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Filippov secondary curve crossing and exit side** (`p4-ode`): when a sliding trajectory crosses a secondary separating curve `h_2 = 0`, `integrate_orbit` now advances past `h_2 = 0` along the sliding tangent before probing adjacent regions, chooses the exit side from the Lie-derivative sign instead of hardcoded `+grad(h_1)`, and updates Poincaré/PL cylinder state consistently.
 - **Piecewise limit-cycle return-map crossings** (`p4-ode`): `poincare_return` now stops at `ev.point`, checks for pre-crossing Poincaré section intersections, accumulates only the partial physical time, and nudges slightly into `ev.to_region` instead of committing the old-VF step `next_y`, eliminating `O(h)` discontinuities that broke Brent refinement and Floquet multipliers.
 - **Auto Portrait backward orbit orientation, jumps, and crossings** (`p4-ode`): `compute_auto_portrait` now negates `dir` on reversed backward points so flow arrows stay chronologically consistent, preserves `connected = false` jump breaks across reversal, and merges reversed backward piecewise crossings with swapped regions.
 - **Separatrix GCF sign orientation** (`p4-ode`): `plot_singularity_separatrices` now flips separatrix stability and integration direction when `use_original_vf = true` and `G < 0`, preventing separatrices from integrating back into the singularity, and `continue_separatrix` now honors `last.dir`.
