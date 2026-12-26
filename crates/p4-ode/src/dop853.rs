@@ -597,10 +597,12 @@ impl Dop853Stepper {
                 err3_sq += r3 * r3;
             }
             let denom = err5_sq + 0.01 * err3_sq;
-            err_norm = if denom > 0.0 && denom.is_finite() {
-                h.abs() * err5_sq / (2.0 * denom).sqrt()
-            } else {
+            err_norm = if !err5_sq.is_finite() || !err3_sq.is_finite() || !denom.is_finite() {
+                f64::INFINITY
+            } else if denom == 0.0 {
                 0.0
+            } else {
+                h.abs() * (err5_sq / denom.sqrt()) * std::f64::consts::FRAC_1_SQRT_2
             };
 
             if !err_norm.is_finite() {
@@ -741,4 +743,111 @@ pub fn dop853_step(
     stepper
         .step(&mut f, y, hh, hmi, hma, tol)
         .map(|s| s.h_taken)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spike_terms(scale: f64, tol: f64) -> (f64, f64, f64, f64, f64) {
+        let k10 = B[11] * scale;
+        let k11 = -B[10] * scale;
+        assert_eq!(B[10] * k10 + B[11] * k11, 0.0);
+        let e5 = E5[10] * k10 + E5[11] * k11;
+        let e3 = E3[10] * k10 + E3[11] * k11;
+        let r5 = e5 / tol;
+        let r3 = e3 / tol;
+        let err5_sq = r5 * r5;
+        let err3_sq = r3 * r3;
+        let denom = err5_sq + 0.01 * err3_sq;
+        (k10, k11, err5_sq, err3_sq, denom)
+    }
+
+    fn run_spike_deriv(
+        k10: f64,
+        k11: f64,
+        only_first_attempt: bool,
+    ) -> impl FnMut([f64; 2]) -> [f64; 2] {
+        let mut call = 0usize;
+        move |_state: [f64; 2]| {
+            let c = call;
+            call += 1;
+            if c == 0 {
+                return [0.0, 0.0];
+            }
+            let attempt = (c - 1) / 12;
+            let slot = (c - 1) % 12;
+            if only_first_attempt && attempt > 0 {
+                return [0.0, 0.0];
+            }
+            match slot {
+                9 => [k10, 0.0],
+                10 => [k11, 0.0],
+                _ => [0.0, 0.0],
+            }
+        }
+    }
+
+    #[test]
+    fn error_norm_overflow_rejects_and_returns_non_finite_at_h_min() {
+        let tol = 1e-8;
+        let (k10, k11, err5_sq, _err3_sq, denom) = spike_terms(2.0_f64.powi(510), tol);
+        assert!(err5_sq.is_infinite() || denom.is_infinite());
+
+        let mut stepper = Dop853Stepper::new();
+        let mut deriv = run_spike_deriv(k10, k11, false);
+        let mut y = [0.0, 0.0];
+        let mut hh = 0.1;
+        let res = stepper.step(&mut deriv, &mut y, &mut hh, 0.1, 0.1, tol);
+        assert!(
+            matches!(res, Err(OdeError::NonFinite(_))),
+            "expected Err(NonFinite), got {res:?}"
+        );
+    }
+
+    #[test]
+    fn error_norm_overflow_shrinks_step_and_recovers() {
+        let tol = 1e-8;
+        let (k10, k11, err5_sq, _err3_sq, denom) = spike_terms(2.0_f64.powi(510), tol);
+        assert!(err5_sq.is_infinite() || denom.is_infinite());
+
+        let mut stepper = Dop853Stepper::new();
+        let mut deriv = run_spike_deriv(k10, k11, true);
+        let mut y = [0.0, 0.0];
+        let mut hh = 0.1;
+        let step = stepper
+            .step(&mut deriv, &mut y, &mut hh, 1e-6, 0.5, tol)
+            .expect("expected step to shrink and recover");
+        assert!(
+            step.h_taken < 0.05,
+            "expected rejected step to shrink below 0.05, got {}",
+            step.h_taken
+        );
+    }
+
+    #[test]
+    fn denom_near_f64_max_does_not_underflow_err_norm_to_zero() {
+        let tol = 3.5e-8;
+        let (k10, k11, err5_sq, err3_sq, denom) = spike_terms(2.0_f64.powi(494), tol);
+        assert!(err5_sq.is_finite());
+        assert!(err3_sq.is_finite());
+        assert!(denom.is_finite());
+        assert!(
+            (2.0 * denom).is_infinite(),
+            "expected 2.0 * denom to overflow for regression test, got {denom:e}"
+        );
+
+        let mut stepper = Dop853Stepper::new();
+        let mut deriv = run_spike_deriv(k10, k11, true);
+        let mut y = [0.0, 0.0];
+        let mut hh = 0.1;
+        let step = stepper
+            .step(&mut deriv, &mut y, &mut hh, 1e-6, 0.5, tol)
+            .expect("expected step to shrink and recover");
+        assert!(
+            step.h_taken < 0.05,
+            "expected huge finite err_norm to shrink step below 0.05, got {}",
+            step.h_taken
+        );
+    }
 }
