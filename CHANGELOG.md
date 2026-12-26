@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Piecewise limit-cycle return-map crossings** (`p4-ode`): `poincare_return` now stops at `ev.point`, checks for pre-crossing Poincaré section intersections, accumulates only the partial physical time, and nudges slightly into `ev.to_region` instead of committing the old-VF step `next_y`, eliminating `O(h)` discontinuities that broke Brent refinement and Floquet multipliers.
 - **Auto Portrait backward orbit orientation, jumps, and crossings** (`p4-ode`): `compute_auto_portrait` now negates `dir` on reversed backward points so flow arrows stay chronologically consistent, preserves `connected = false` jump breaks across reversal, and merges reversed backward piecewise crossings with swapped regions.
 - **Separatrix GCF sign orientation** (`p4-ode`): `plot_singularity_separatrices` now flips separatrix stability and integration direction when `use_original_vf = true` and `G < 0`, preventing separatrices from integrating back into the singularity, and `continue_separatrix` now honors `last.dir`.
 - **Blow-up divisor root tolerance scaling** (`p4-analysis`): `real_roots_sorted_f64` now scales `res_tol` directly with `max_c` instead of `max_c.max(1.0)`, preventing spurious real roots on unnormalized vector fields with small coefficients (`< 1e-8`).
