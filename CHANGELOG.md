@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Infinite singularity classification finiteness guard** (`p4-analysis`): `classify_inf_point` now rejects non-finite `x0`, `l1`, `b`, `l2`, and overflowing saddle/node eigenvalue ratios with `AnalysisError::NonFinite` instead of falling through to a stable node.
 - **Expression parser unary and power depth limit** (`p4-poly`): `Parser::parse_unary` now parses unary `+`/`-` chains iteratively while enforcing `MAX_DEPTH` alongside `Parser::parse_power`, preventing stack overflows on deeply nested expressions like `----...1` or `2^2^...1`.
 - **Canvas flow-arrow viewport clipping and cap** (`web`): `collectFlowArrowsForSubPath` now Liang–Barsky clips segments to `[-40, width + 40] × [-40, height + 40]` and caps arrows at `64` per subpath (matching `p4-export`), preventing UI freezes under deep zoom or large plane/chart coordinates.
 - **Parameter slider pinned bounds** (`web`): `ParameterSliders.svelte` now initializes and pins inferred slider bounds per parameter key via `reconcilePinnedBounds`, preventing Play mode from diverging exponentially and dragging from jumping across powers of 10.
