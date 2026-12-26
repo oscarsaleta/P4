@@ -208,10 +208,22 @@ impl Mul for Interval {
 
     #[inline]
     fn mul(self, rhs: Self) -> Self {
+        if self.lo.is_nan() || self.hi.is_nan() || rhs.lo.is_nan() || rhs.hi.is_nan() {
+            return Self {
+                lo: f64::NAN,
+                hi: f64::NAN,
+            };
+        }
         let p0 = self.lo * rhs.lo;
         let p1 = self.lo * rhs.hi;
         let p2 = self.hi * rhs.lo;
         let p3 = self.hi * rhs.hi;
+        if p0.is_nan() || p1.is_nan() || p2.is_nan() || p3.is_nan() {
+            return Self {
+                lo: f64::NAN,
+                hi: f64::NAN,
+            };
+        }
         let lo = p0.min(p1).min(p2.min(p3));
         let hi = p0.max(p1).max(p2.max(p3));
         Self {
@@ -471,83 +483,79 @@ pub fn solve_bivariate_krawczyk(
             break;
         }
 
-        // Fast interval inclusion test
+        // Fast interval inclusion test (do not prune on overflow that still straddles zero or NaN; subdivide instead)
         let fp = eval_poly2_interval(p, bx, by);
-        if !fp.is_finite() || !fp.contains_zero() {
+        if !fp.lo.is_nan() && !fp.hi.is_nan() && !fp.contains_zero() {
             continue;
         }
         let fq = eval_poly2_interval(q, bx, by);
-        if !fq.is_finite() || !fq.contains_zero() {
+        if !fq.lo.is_nan() && !fq.hi.is_nan() && !fq.contains_zero() {
             continue;
         }
 
-        // Krawczyk existence/uniqueness/exclusion test
-        if let Some((kx, ky)) = krawczyk_operator(p, q, &px, &py, &qx, &qy, bx, by) {
-            let Some(nx) = bx.intersect(kx) else {
-                continue;
-            };
-            let Some(ny) = by.intersect(ky) else {
-                continue;
-            };
-            if kx.subset_strict(bx) && ky.subset_strict(by) {
-                // Certified unique simple root inside [nx, ny] — contract via Krawczyk iterations
-                bx = nx;
-                by = ny;
-                for _ in 0..64 {
-                    if bx.width().max(by.width()) <= cfg.tol {
-                        break;
-                    }
-                    let Some((ckx, cky)) = krawczyk_operator(p, q, &px, &py, &qx, &qy, bx, by)
-                    else {
-                        break;
-                    };
-                    let (Some(cx), Some(cy)) = (bx.intersect(ckx), by.intersect(cky)) else {
-                        break;
-                    };
-                    if cx.width() >= bx.width() * 0.99 && cy.width() >= by.width() * 0.99 {
+        // Krawczyk existence/uniqueness/exclusion test (requires finite enclosures)
+        if fp.is_finite() && fq.is_finite() {
+            if let Some((kx, ky)) = krawczyk_operator(p, q, &px, &py, &qx, &qy, bx, by) {
+                let Some(nx) = bx.intersect(kx) else {
+                    continue;
+                };
+                let Some(ny) = by.intersect(ky) else {
+                    continue;
+                };
+                if kx.subset_strict(bx) && ky.subset_strict(by) {
+                    // Certified unique simple root inside [nx, ny] — contract via Krawczyk iterations
+                    bx = nx;
+                    by = ny;
+                    for _ in 0..64 {
+                        if bx.width().max(by.width()) <= cfg.tol {
+                            break;
+                        }
+                        let Some((ckx, cky)) = krawczyk_operator(p, q, &px, &py, &qx, &qy, bx, by)
+                        else {
+                            break;
+                        };
+                        let (Some(cx), Some(cy)) = (bx.intersect(ckx), by.intersect(cky)) else {
+                            break;
+                        };
+                        if cx.width() >= bx.width() * 0.99 && cy.width() >= by.width() * 0.99 {
+                            bx = cx;
+                            by = cy;
+                            break;
+                        }
                         bx = cx;
                         by = cy;
-                        break;
                     }
-                    bx = cx;
-                    by = cy;
+                    let (mut x, mut y) = (bx.midpoint(), by.midpoint());
+                    let (px_, py_) = polish_2d_f64(p, q, &px, &py, &qx, &qy, x, y, cfg.tol);
+                    if px_ >= bx.lo && px_ <= bx.hi && py_ >= by.lo && py_ <= by.hi {
+                        x = px_;
+                        y = py_;
+                    }
+                    let residual = p.eval(&x, &y).abs().max(q.eval(&x, &y).abs());
+                    if residual.is_finite() {
+                        found.push(CertifiedRoot {
+                            x,
+                            y,
+                            box_x: bx,
+                            box_y: by,
+                            certified_unique: true,
+                            residual,
+                        });
+                    }
+                    continue;
                 }
-                let (mut x, mut y) = (bx.midpoint(), by.midpoint());
-                let (px_, py_) = polish_2d_f64(p, q, &px, &py, &qx, &qy, x, y, cfg.tol);
-                if px_ >= bx.lo && px_ <= bx.hi && py_ >= by.lo && py_ <= by.hi {
-                    x = px_;
-                    y = py_;
-                }
-                let residual = p.eval(&x, &y).abs().max(q.eval(&x, &y).abs());
-                if residual.is_finite() {
-                    found.push(CertifiedRoot {
-                        x,
-                        y,
-                        box_x: bx,
-                        box_y: by,
-                        certified_unique: true,
-                        residual,
-                    });
-                }
-                continue;
+                bx = nx;
+                by = ny;
             }
-            bx = nx;
-            by = ny;
         }
 
+        let mid_x = bx.midpoint();
+        let mid_y = by.midpoint();
+        let can_split_x = mid_x > bx.lo && mid_x < bx.hi;
+        let can_split_y = mid_y > by.lo && mid_y < by.hi;
         let max_w = bx.width().max(by.width());
-        if max_w <= cfg.tol || depth >= cfg.max_depth {
-            let (x, y) = polish_2d_f64(
-                p,
-                q,
-                &px,
-                &py,
-                &qx,
-                &qy,
-                bx.midpoint(),
-                by.midpoint(),
-                cfg.tol,
-            );
+        if max_w <= cfg.tol || depth >= cfg.max_depth || (!can_split_x && !can_split_y) {
+            let (x, y) = polish_2d_f64(p, q, &px, &py, &qx, &qy, mid_x, mid_y, cfg.tol);
             let residual = p.eval(&x, &y).abs().max(q.eval(&x, &y).abs());
             if residual.is_finite() && residual <= res_tol {
                 // Epsilon-inflation around polished candidate certifies roots lying on bisection seams.
@@ -576,19 +584,41 @@ pub fn solve_bivariate_krawczyk(
             continue;
         }
 
-        // Bisect widest dimension
-        if bx.width() >= by.width() {
-            let mid = bx.midpoint();
-            if mid > bx.lo && mid < bx.hi {
-                stack.push((Interval { lo: bx.lo, hi: mid }, by, depth + 1));
-                stack.push((Interval { lo: mid, hi: bx.hi }, by, depth + 1));
-            }
+        // Bisect widest splittable dimension
+        if (bx.width() >= by.width() && can_split_x) || !can_split_y {
+            stack.push((
+                Interval {
+                    lo: bx.lo,
+                    hi: mid_x,
+                },
+                by,
+                depth + 1,
+            ));
+            stack.push((
+                Interval {
+                    lo: mid_x,
+                    hi: bx.hi,
+                },
+                by,
+                depth + 1,
+            ));
         } else {
-            let mid = by.midpoint();
-            if mid > by.lo && mid < by.hi {
-                stack.push((bx, Interval { lo: by.lo, hi: mid }, depth + 1));
-                stack.push((bx, Interval { lo: mid, hi: by.hi }, depth + 1));
-            }
+            stack.push((
+                bx,
+                Interval {
+                    lo: by.lo,
+                    hi: mid_y,
+                },
+                depth + 1,
+            ));
+            stack.push((
+                bx,
+                Interval {
+                    lo: mid_y,
+                    hi: by.hi,
+                },
+                depth + 1,
+            ));
         }
     }
 

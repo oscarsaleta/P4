@@ -370,3 +370,49 @@ fn aberth_overflow_returns_convergence_error_and_handles_multiple_roots() {
     assert_eq!(r_mpf.len(), 1);
     assert!((r_mpf[0].to_f64_lossy() - 1.0).abs() < 1e-10);
 }
+
+#[test]
+fn krawczyk_handles_nan_mul_overflow_subdivision_and_ulp_leaves() {
+    // 0 * Inf = NaN must not be swallowed into a finite interval.
+    let prod = Interval::new(0.0, 1.0) * Interval::new(f64::INFINITY, f64::INFINITY);
+    assert!(!prod.is_finite());
+    assert!(prod.lo.is_nan() && prod.hi.is_nan());
+
+    // Overflow on the initial wide box must subdivide instead of dropping roots.
+    // On [-1000, 1000]^2, 1000^110 overflows f64 while (±1, ±1) are well-conditioned.
+    let p_ov = p4_poly::Poly2::from_terms(vec![(110, 0, 1.0), (0, 0, -1.0)]);
+    let q_ov = p4_poly::Poly2::from_terms(vec![(0, 110, 1.0), (0, 0, -1.0)]);
+    let cfg_ov = KrawczykConfig {
+        x_min: -1000.0,
+        x_max: 1000.0,
+        y_min: -1000.0,
+        y_max: 1000.0,
+        tol: 1e-9,
+        max_boxes: 50_000,
+        max_depth: 64,
+    };
+    let roots_ov = solve_bivariate_krawczyk(&p_ov, &q_ov, &cfg_ov).unwrap();
+    assert_eq!(roots_ov.len(), 4, "expected (±1, ±1), got {roots_ov:?}");
+
+    // 1-ULP wide box at large magnitude must route to leaf evaluation.
+    let x0 = 1e12_f64;
+    let x1 = p4_roots::next_up_f64(x0);
+    let p_ulp = p4_poly::Poly2::from_terms(vec![(1, 0, 1.0), (0, 0, -x0)]);
+    let q_ulp = p4_poly::Poly2::from_terms(vec![(0, 1, 1.0)]);
+    let cfg_ulp = KrawczykConfig {
+        x_min: x0,
+        x_max: x1,
+        y_min: 0.0,
+        y_max: 0.0,
+        tol: 1e-12,
+        ..KrawczykConfig::default()
+    };
+    let roots_ulp = solve_bivariate_krawczyk(&p_ulp, &q_ulp, &cfg_ulp).unwrap();
+    assert_eq!(
+        roots_ulp.len(),
+        1,
+        "expected 1 ULP leaf root, got {roots_ulp:?}"
+    );
+    assert_eq!(roots_ulp[0].x, x0);
+    assert_eq!(roots_ulp[0].y, 0.0);
+}

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Krawczyk overflow, 1-ULP boxes, and `Interval::mul` NaN propagation** (`p4-roots`): `Interval::mul` now propagates `NaN` instead of swallowing `0 * Inf`, and `solve_bivariate_krawczyk` subdivides on non-finite interval evaluations and routes un-splittable 1-ULP boxes to leaf candidate evaluation.
 - **Aberth–Ehrlich overflow detection** (`p4-roots`): `real_roots_aberth_f64` and `real_roots_aberth_mpf` now detect monic normalization overflow and skipped/non-finite root updates, returning `Err(RootsError::ConvergenceFailed)` instead of silently exiting with `Ok(vec![])`.
 
 ## [9.2.0] - 2026-12-26
