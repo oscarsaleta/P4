@@ -1619,3 +1619,41 @@ fn chart_projections_avoid_overflow_and_preserve_pl_relative_accuracy() {
     let rel_err = (r_axis - 1e-16).abs() / 1e-16;
     assert!(rel_err < 1e-12, "PL relative error too large: {rel_err}");
 }
+
+#[test]
+fn exact_boundary_crossing_nudges_into_outgoing_region_without_duplicates() {
+    let f = Vf2 {
+        p: parse_poly2_exact("1").unwrap().to_f64(),
+        q: Poly2::zero(),
+    };
+    let sep = parse_poly2_exact("x").unwrap().to_f64();
+    let pw = PiecewiseSystem {
+        vector_fields: vec![f.clone(), f.clone()],
+        reduced_fields: vec![f.clone(), f],
+        gcf_factors: vec![Poly2::from_scalar(1.0), Poly2::from_scalar(1.0)],
+        separating_curves: vec![sep],
+        vf_regions: vec![(0, vec![-1]), (1, vec![1])],
+    };
+    let comp = Compactification::Poincare { projection: -1.0 };
+    let sys = CompiledSystem::compile(pw, comp).unwrap();
+    let params = IntParams {
+        h_min: 0.5,
+        h_max: 0.5,
+        step_size: 0.5,
+        max_points: 10,
+        ..IntParams::default()
+    };
+    // First step from (-0.5, 0) with h = 0.5 lands exactly on x = 0 (alpha == 1.0)
+    let orb = integrate_orbit(&sys, r2_to_sphere(-0.5, 0.0, comp), 1, &params).unwrap();
+    assert_eq!(
+        orb.crossings.len(),
+        1,
+        "expected exactly 1 crossing event, got {:?}",
+        orb.crossings
+    );
+    let last_r2 = p4_ode::sphere_to_r2(orb.points.last().unwrap().point, comp).unwrap();
+    assert!(
+        last_r2[0] > 0.5,
+        "expected orbit to continue into x > 0 after exact boundary hit, got {last_r2:?}"
+    );
+}
