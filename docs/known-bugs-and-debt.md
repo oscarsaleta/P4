@@ -37,7 +37,6 @@ None — all audited P0 bugs have been resolved.
 ### Roots & Symbolic Analysis (`crates/p4-roots/`, `crates/p4-analysis/`)
 | File & Line | Bug & Impact | Recommended Fix |
 |---|---|---|
-| `crates/p4-roots/src/bivariate.rs:422-432` | Pure-univariate `p` branch (`p.degree_y() == 0`) with an irrational `x` root where `q`'s leading `y`-coeff vanishes (e.g., `P = x^2 - 2`, `Q = (x^2 - 2)y + 1`) evaluates `q(xm, y) ≈ eps*y + 1` and pushes `y ≈ -1/eps` directly into `out` without residual verification or polishing, fabricating huge spurious solutions. | Verify `|P(x, y)|` and `|Q(x, y)|` residuals and polish candidates before accepting. |
 | `crates/p4-analysis/src/blowup.rs:463-475` | `real_roots_sorted_f64` computes `res_tol = tol.max(1e-8) * max_c.max(1.0)`. On unnormalized vector fields with small coefficients (`max_c < 1e-8`), the `1.0` floor injects spurious real roots from critical points of `t_g(v)` (e.g., `1e-9 * (1 + v^2)^2` at `v = 0`), corrupting blow-up classification. | Scale `res_tol` directly with `max_c` (or normalize `vf` before blow-up). |
 
 ### Engine, Import & Export (`crates/p4-engine/`, `crates/p4-export/`)
