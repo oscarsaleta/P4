@@ -16,6 +16,13 @@
   import { CancelledError, EngineClient } from './lib/engineClient';
   import { triggerDownload } from './lib/exportSvg';
   import {
+    expandOrbitSeeds,
+    removeLastUndoEntry,
+    removeUndoEntriesByKind,
+    type OrbitSeed,
+    type UndoKind,
+  } from './lib/overlayHistory';
+  import {
     adjustVfIndexOnRemove,
     clampVfIndex,
     syncOnAddCurve,
@@ -108,7 +115,7 @@
   let dirFieldDensity = $state(16);
   let showFlowArrows = $state(true);
   let directionField = $state.raw<DirectionArrowDto[]>([]);
-  let orbitSeeds = $state<{ x: number; y: number; mode: 'fwd' | 'bwd' | 'both' }[]>([]);
+  let orbitSeeds = $state<OrbitSeed[]>([]);
   let autoPortraitActive = $state(false);
   let autoSepsActive = $state(false);
   let refreshLimitCyclesOnScrub = $state(false);
@@ -164,7 +171,7 @@
   let dismissedUpdateVersion = $state<string | null>(null);
   let updateCheckTimer: ReturnType<typeof setTimeout> | null = null;
   let hoveredSingularityIndex = $state<number | null>(null);
-  let undoHistory: ('orbit' | 'curve' | 'isocline' | 'limit_cycle')[] = [];
+  let undoHistory: UndoKind[] = [];
 
   const visibleTopBarUpdate = $derived(
     updateResult?.status === 'update_available' &&
@@ -519,15 +526,13 @@
         return;
       }
       const view = $state.snapshot(project.view) as ViewSettings;
+      const newSeeds = expandOrbitSeeds(x, y, mode);
       const added: OrbitDto[] = [];
-      if (mode === 'fwd' || mode === 'both') {
-        added.push(await engine.integrateOrbit(x, y, 1, view));
-      }
-      if (mode === 'bwd' || mode === 'both') {
-        added.push(await engine.integrateOrbit(x, y, -1, view));
+      for (const seed of newSeeds) {
+        added.push(await engine.integrateOrbit(seed.x, seed.y, seed.dir, view));
       }
       orbits = [...orbits, ...added];
-      orbitSeeds = [...orbitSeeds, { x, y, mode }];
+      orbitSeeds = [...orbitSeeds, ...newSeeds];
       for (let i = 0; i < added.length; i += 1) {
         undoHistory.push('orbit');
       }
@@ -626,6 +631,7 @@
       autoPortraitActive = true;
       autoSepsActive = true;
       orbitSeeds = [];
+      undoHistory = removeUndoEntriesByKind(undoHistory, 'orbit');
       overlayKey += 1;
       statusMsg =
         connections.length > 0
@@ -681,6 +687,7 @@
       const snap = await engine.projectFullScene(view);
       arbitraryCurves = snap.arbitrary_curves;
       arbitraryCurveCount = Math.max(0, arbitraryCurveCount - 1);
+      undoHistory = removeLastUndoEntry(undoHistory, 'curve');
       overlayKey += 1;
       statusMsg = 'Removed last curve';
     } catch (err) {
@@ -737,6 +744,7 @@
       const snap = await engine.projectFullScene(view);
       isoclines = snap.isoclines;
       isoclineCount = Math.max(0, isoclineCount - 1);
+      undoHistory = removeLastUndoEntry(undoHistory, 'isocline');
       overlayKey += 1;
       statusMsg = 'Removed last isocline';
     } catch (err) {
@@ -899,13 +907,8 @@
           connections = [];
         }
         const reOrbits: OrbitDto[] = [];
-        for (const seed of orbitSeeds.slice(-16)) {
-          if (seed.mode === 'fwd' || seed.mode === 'both') {
-            reOrbits.push(await engine.integrateOrbit(seed.x, seed.y, 1, view));
-          }
-          if (seed.mode === 'bwd' || seed.mode === 'both') {
-            reOrbits.push(await engine.integrateOrbit(seed.x, seed.y, -1, view));
-          }
+        for (const seed of orbitSeeds.slice(-32)) {
+          reOrbits.push(await engine.integrateOrbit(seed.x, seed.y, seed.dir, view));
         }
         orbits = reOrbits;
       }
@@ -1119,22 +1122,44 @@
   }
 
   async function undoOrbit(): Promise<void> {
-    if (busy || orbits.length === 0) return;
-    await engine.undoOrbit();
-    orbits = orbits.slice(0, -1);
-    orbitSeeds = orbitSeeds.slice(0, -1);
-    const idx = undoHistory.lastIndexOf('orbit');
-    if (idx !== -1) undoHistory.splice(idx, 1);
-    overlayKey += 1;
+    if (!studyResult || busy || orbits.length === 0) return;
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    try {
+      await engine.undoOrbit();
+      orbits = orbits.slice(0, -1);
+      orbitSeeds = orbitSeeds.slice(0, -1);
+      undoHistory = removeLastUndoEntry(undoHistory, 'orbit');
+      overlayKey += 1;
+      statusMsg = 'Removed last orbit';
+    } catch (err) {
+      if (!(err instanceof CancelledError)) {
+        errorMsg = err instanceof Error ? err.message : String(err);
+      }
+    } finally {
+      busy = false;
+    }
   }
 
   async function undoLimitCycle(): Promise<void> {
-    if (busy || limitCycles.length === 0) return;
-    await engine.undoLimitCycle();
-    limitCycles = limitCycles.slice(0, -1);
-    const idx = undoHistory.lastIndexOf('limit_cycle');
-    if (idx !== -1) undoHistory.splice(idx, 1);
-    overlayKey += 1;
+    if (!studyResult || busy || limitCycles.length === 0) return;
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    try {
+      await engine.undoLimitCycle();
+      limitCycles = limitCycles.slice(0, -1);
+      undoHistory = removeLastUndoEntry(undoHistory, 'limit_cycle');
+      overlayKey += 1;
+      statusMsg = 'Removed last limit cycle';
+    } catch (err) {
+      if (!(err instanceof CancelledError)) {
+        errorMsg = err instanceof Error ? err.message : String(err);
+      }
+    } finally {
+      busy = false;
+    }
   }
 
   async function undoLastOverlay(): Promise<void> {
@@ -1143,10 +1168,8 @@
     if (last === 'orbit') {
       await undoOrbit();
     } else if (last === 'curve') {
-      undoHistory.pop();
       await undoArbitraryCurve();
     } else if (last === 'isocline') {
-      undoHistory.pop();
       await undoIsocline();
     } else if (last === 'limit_cycle') {
       await undoLimitCycle();
