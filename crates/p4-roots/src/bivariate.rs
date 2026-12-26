@@ -238,6 +238,36 @@ fn mpf_to_rbig_exact(m: &MpFloat) -> Result<RBig, RootsError> {
         .map_err(|e| RootsError::InvalidInput(format!("failed decimal->rational: {e}")))
 }
 
+/// Evaluate `poly(xm, y)` into a univariate `MpFloat` polynomial in `y`, zeroing
+/// coefficients dominated by cancellation noise relative to the largest term contributing
+/// to that `y`-power (so identically vanishing irrational fibers become `Poly1::zero()`).
+fn eval_poly2_at_x_mpf(
+    poly: &Poly2<RBig>,
+    xm: &MpFloat,
+    work_digits: usize,
+    cancel_tol: &MpFloat,
+) -> Poly1<MpFloat> {
+    let n = poly.degree_y().unwrap_or(0) + 1;
+    let zero = MpFloat::zero(work_digits);
+    let mut coeffs = vec![zero.clone(); n];
+    let mut max_term = vec![zero; n];
+    for (ex, ey, c) in poly.terms() {
+        let cm = MpFloat::from_rbig(c, work_digits);
+        let term = cm.mul_ref(&xm.pow_usize(*ex));
+        let mag = term.abs();
+        if mag > max_term[*ey] {
+            max_term[*ey] = mag;
+        }
+        coeffs[*ey] = coeffs[*ey].add_ref(&term);
+    }
+    for (coeff, scale) in coeffs.iter_mut().zip(&max_term) {
+        if !scale.is_zero() && coeff.abs() <= cancel_tol.mul_ref(scale) {
+            *coeff = MpFloat::zero(work_digits);
+        }
+    }
+    Poly1::from_dense(coeffs)
+}
+
 fn solve_bivariate_with_shear(
     p: &Poly2<RBig>,
     q: &Poly2<RBig>,
@@ -278,6 +308,10 @@ fn solve_bivariate_with_shear(
         &format!("1e-{}", (precision + 4).min(work_digits - 6)),
         work_digits,
     )?;
+    let cancel_digits = (work_digits / 2)
+        .max(precision + 6)
+        .min(work_digits.saturating_sub(6));
+    let cancel_tol = MpFloat::parse_decimal(&format!("1e-{cancel_digits}"), work_digits)?;
     let dedup_tol =
         MpFloat::parse_decimal(&format!("1e-{}", precision.saturating_add(4)), work_digits)?;
     let lam_r = RBig::from(lambda);
@@ -288,27 +322,9 @@ fn solve_bivariate_with_shear(
 
     for ur in u_roots {
         let um = ur.to_mpf(work_digits);
-        // Check if leading coefficient in y of ps and qs vanish simultaneously at u
-        let py_u = ps.eval_at_x(&RBig::ZERO);
-        let _ = py_u;
-        let ps_y = {
-            let mut coeffs = vec![MpFloat::zero(work_digits); ps.degree_y().unwrap_or(0) + 1];
-            for (ex, ey, c) in ps.terms() {
-                let cm = MpFloat::from_rbig(c, work_digits);
-                let term = cm.mul_ref(&um.pow_usize(*ex));
-                coeffs[*ey] = coeffs[*ey].add_ref(&term);
-            }
-            Poly1::from_dense(coeffs)
-        };
-        let qs_y = {
-            let mut coeffs = vec![MpFloat::zero(work_digits); qs.degree_y().unwrap_or(0) + 1];
-            for (ex, ey, c) in qs.terms() {
-                let cm = MpFloat::from_rbig(c, work_digits);
-                let term = cm.mul_ref(&um.pow_usize(*ex));
-                coeffs[*ey] = coeffs[*ey].add_ref(&term);
-            }
-            Poly1::from_dense(coeffs)
-        };
+        // Evaluate both substituted polynomials in y, stripping cancellation noise.
+        let ps_y = eval_poly2_at_x_mpf(&ps, &um, work_digits, &cancel_tol);
+        let qs_y = eval_poly2_at_x_mpf(&qs, &um, work_digits, &cancel_tol);
 
         // Pick non-degenerate polynomial in y to find candidates
         let mut y_candidates = Vec::new();
@@ -341,19 +357,32 @@ fn solve_bivariate_with_shear(
                 need_shear = true;
             }
         } else {
-            // Check degree drop in y (signals possible vertical asymptote -> try shear)
-            if ps_y.degree().unwrap_or(0) < ps.degree_y().unwrap_or(0)
-                && qs_y.degree().unwrap_or(0) < qs.degree_y().unwrap_or(0)
-            {
+            let ps_dropped = ps_y.degree().unwrap_or(0) < ps.degree_y().unwrap_or(0);
+            let qs_dropped = qs_y.degree().unwrap_or(0) < qs.degree_y().unwrap_or(0);
+            if ps_dropped && qs_dropped {
                 need_shear = true;
             }
+            let mut ps_err = None;
             if !ps_y.is_zero() && ps_y.degree().unwrap_or(0) >= 1 {
-                let mut ys = real_roots_aberth_mpf(&ps_y, &tol_im, &dedup_tol)?;
-                y_candidates.append(&mut ys);
+                match real_roots_aberth_mpf(&ps_y, &tol_im, &dedup_tol) {
+                    Ok(mut ys) => y_candidates.append(&mut ys),
+                    Err(RootsError::ConvergenceFailed(msg)) => ps_err = Some(msg),
+                    Err(e) => return Err(e),
+                }
             }
-            if y_candidates.is_empty() && !qs_y.is_zero() && qs_y.degree().unwrap_or(0) >= 1 {
-                let mut ys = real_roots_aberth_mpf(&qs_y, &tol_im, &dedup_tol)?;
-                y_candidates.append(&mut ys);
+            if (y_candidates.is_empty() || ps_dropped)
+                && !qs_y.is_zero()
+                && qs_y.degree().unwrap_or(0) >= 1
+            {
+                match real_roots_aberth_mpf(&qs_y, &tol_im, &dedup_tol) {
+                    Ok(mut ys) => y_candidates.append(&mut ys),
+                    Err(RootsError::ConvergenceFailed(_)) if !y_candidates.is_empty() => {}
+                    Err(e) => return Err(e),
+                }
+            } else if y_candidates.is_empty() {
+                if let Some(msg) = ps_err {
+                    return Err(RootsError::ConvergenceFailed(msg));
+                }
             }
         }
 
@@ -643,5 +672,31 @@ impl ToMpfPoly1 for Poly1<RBig> {
                 .map(|c| MpFloat::from_rbig(c, prec))
                 .collect(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use p4_poly::parser::parse_poly2_exact;
+
+    #[test]
+    fn shear_zero_recovers_roots_on_vanishing_irrational_fiber() {
+        let p = parse_poly2_exact("(x^2 - 2)^2 * (y - 1)").unwrap();
+        let q = parse_poly2_exact("(y^2 - 3)^2 * (x - 1)").unwrap();
+        let (shear_pts, _) = solve_bivariate_with_shear(&p, &q, 0, 12, 48).unwrap();
+        let deduped = dedup_and_sort_points(shear_pts, 12, 48);
+        assert_eq!(
+            deduped.len(),
+            5,
+            "expected 5 real roots on shear=0, got {deduped:?}"
+        );
+
+        let full_pts = solve_bivariate_rbig(&p, &q, 12, 48).unwrap();
+        assert_eq!(
+            full_pts.len(),
+            5,
+            "expected 5 real roots from solve_bivariate_rbig, got {full_pts:?}"
+        );
     }
 }
