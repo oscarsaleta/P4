@@ -200,6 +200,53 @@ export function singularityColor(s: SingularityDto, p: ColorPalette): string {
 }
 
 const MIN_SEG_DIST_SQ = 0.75 * 0.75;
+const ARROW_CLIP_MARGIN = 40;
+const ARROW_SPACING = 120;
+const MAX_ARROWS_PER_SUBPATH = 64;
+
+/** Liang–Barsky clip of a screen-space segment against `[minX, maxX] × [minY, maxY]`. */
+function clipScreenSegment(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  minX: number,
+  maxX: number,
+  minY: number,
+  maxY: number,
+): [number, number, number, number] | null {
+  if (!Number.isFinite(x0) || !Number.isFinite(y0) || !Number.isFinite(x1) || !Number.isFinite(y1)) {
+    return null;
+  }
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+
+  const checks: [number, number][] = [
+    [-dx, x0 - minX],
+    [dx, maxX - x0],
+    [-dy, y0 - minY],
+    [dy, maxY - y0],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const p = checks[i][0];
+    const q = checks[i][1];
+    if (p === 0) {
+      if (q < 0) return null;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return null;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return null;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  return [x0 + t0 * dx, y0 + t0 * dy, x0 + t1 * dx, y0 + t1 * dy];
+}
 
 function collectFlowArrowsForSubPath(
   subPts: number[],
@@ -210,31 +257,56 @@ function collectFlowArrowsForSubPath(
 ): void {
   const numPts = subPts.length / 2;
   if (numPts < 2) return;
+
+  const minX = -ARROW_CLIP_MARGIN;
+  const maxX = width + ARROW_CLIP_MARGIN;
+  const minY = -ARROW_CLIP_MARGIN;
+  const maxY = height + ARROW_CLIP_MARGIN;
+
+  // Store only clipped, visible segments matching `crates/p4-export/src/geometry.rs`.
+  const visSegs: number[] = [];
   let totalLen = 0;
   for (let i = 2; i < subPts.length; i += 2) {
-    totalLen += Math.hypot(subPts[i] - subPts[i - 2], subPts[i + 1] - subPts[i - 1]);
+    const clipped = clipScreenSegment(
+      subPts[i - 2],
+      subPts[i - 1],
+      subPts[i],
+      subPts[i + 1],
+      minX,
+      maxX,
+      minY,
+      maxY,
+    );
+    if (!clipped) continue;
+    const [cx0, cy0, cx1, cy1] = clipped;
+    const segLen = Math.hypot(cx1 - cx0, cy1 - cy0);
+    if (!Number.isFinite(segLen) || segLen < 1e-6) continue;
+    visSegs.push(cx0, cy0, cx1, cy1, segLen);
+    totalLen += segLen;
   }
-  if (totalLen < 36) return;
+  if (visSegs.length === 0 || !Number.isFinite(totalLen) || totalLen < 36) return;
 
-  const spacing = 120;
   const targets: number[] = [];
-  if (totalLen < spacing) {
+  if (totalLen < ARROW_SPACING) {
     targets.push(totalLen * 0.5);
   } else {
-    for (let d = spacing * 0.5; d < totalLen - 20; d += spacing) {
+    for (
+      let d = ARROW_SPACING * 0.5;
+      d < totalLen - 20 && targets.length < MAX_ARROWS_PER_SUBPATH;
+      d += ARROW_SPACING
+    ) {
       targets.push(d);
     }
   }
 
   let tIdx = 0;
   let accum = 0;
-  for (let i = 2; i < subPts.length && tIdx < targets.length; i += 2) {
-    const x0 = subPts[i - 2];
-    const y0 = subPts[i - 1];
-    const x1 = subPts[i];
-    const y1 = subPts[i + 1];
-    const segLen = Math.hypot(x1 - x0, y1 - y0);
-    if (segLen < 1e-6) continue;
+  for (let i = 0; i < visSegs.length && tIdx < targets.length; i += 5) {
+    const x0 = visSegs[i];
+    const y0 = visSegs[i + 1];
+    const x1 = visSegs[i + 2];
+    const y1 = visSegs[i + 3];
+    const segLen = visSegs[i + 4];
     while (tIdx < targets.length && accum + segLen >= targets[tIdx]) {
       const f = (targets[tIdx] - accum) / segLen;
       const ax = x0 + f * (x1 - x0);
