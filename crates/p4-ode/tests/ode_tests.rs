@@ -1184,3 +1184,88 @@ fn sing_inf_antipodal_jump_preserves_dynamics_and_flow_direction() {
         "expected reduced post-jump orbit to enter R2 with -1 < x < 0"
     );
 }
+
+#[test]
+fn separatrix_flips_direction_when_gcf_is_negative() {
+    // Original VF: (x^2 + y^2 - 4) * (x, -y). At (0, 0), G(0, 0) = -4 < 0,
+    // so the reduced unstable x-axis becomes stable in original time and vice versa.
+    let p_orig = parse_poly2_exact("(x^2 + y^2 - 4)*x").unwrap().to_f64();
+    let q_orig = parse_poly2_exact("(x^2 + y^2 - 4)*(-y)").unwrap().to_f64();
+    let p_red = parse_poly2_exact("x").unwrap().to_f64();
+    let q_red = parse_poly2_exact("-y").unwrap().to_f64();
+    let gcf = parse_poly2_exact("x^2 + y^2 - 4").unwrap().to_f64();
+
+    let comp = Compactification::Poincare { projection: -1.0 };
+    let sys = CompiledSystem::compile(
+        PiecewiseSystem::single(
+            Vf2 {
+                p: p_orig,
+                q: q_orig,
+            },
+            Vf2 { p: p_red, q: q_red },
+            gcf,
+        ),
+        comp,
+    )
+    .unwrap();
+
+    let study_res = study_vector_field_rbig(
+        &parse_poly2_exact("(x^2 + y^2 - 4)*x").unwrap(),
+        &parse_poly2_exact("(x^2 + y^2 - 4)*(-y)").unwrap(),
+        None,
+        &StudyType::FiniteOnly,
+        &StudyConfig {
+            epsilon: 0.05,
+            ..StudyConfig::default()
+        },
+    )
+    .unwrap();
+
+    let params_orig = IntParams {
+        use_original_vf: true,
+        max_points: 200,
+        ..IntParams::default()
+    };
+    let mut seps_orig =
+        plot_all_separatrices(&sys, &study_res.finite_singularities, &params_orig).unwrap();
+    assert_eq!(seps_orig.len(), 4);
+    for tr in &mut seps_orig {
+        let max_r = tr
+            .orbit
+            .points
+            .iter()
+            .filter_map(|p| p4_ode::sphere_to_r2(p.point, comp))
+            .map(|[x, y]| x.hypot(y))
+            .fold(0.0_f64, f64::max);
+        assert!(
+            max_r > 0.5,
+            "separatrix failed to integrate outward under G < 0 (max_r = {max_r})"
+        );
+        let last = p4_ode::sphere_to_r2(tr.orbit.points.last().unwrap().point, comp).unwrap();
+        if last[0].abs() > last[1].abs() {
+            assert!(tr.stable, "x-axis branch must be stable when G(0,0) < 0");
+        } else {
+            assert!(!tr.stable, "y-axis branch must be unstable when G(0,0) < 0");
+        }
+        let prev_len = tr.orbit.points.len();
+        p4_ode::continue_separatrix(&sys, tr, &params_orig).unwrap();
+        assert!(tr.orbit.points.len() > prev_len);
+    }
+
+    let params_red = IntParams {
+        use_original_vf: false,
+        max_points: 200,
+        ..IntParams::default()
+    };
+    let seps_red =
+        plot_all_separatrices(&sys, &study_res.finite_singularities, &params_red).unwrap();
+    assert_eq!(seps_red.len(), 4);
+    for tr in &seps_red {
+        let last = p4_ode::sphere_to_r2(tr.orbit.points.last().unwrap().point, comp).unwrap();
+        if last[0].abs() > last[1].abs() {
+            assert!(!tr.stable, "x-axis branch must be unstable on reduced VF");
+        } else {
+            assert!(tr.stable, "y-axis branch must be stable on reduced VF");
+        }
+    }
+}

@@ -78,6 +78,26 @@ fn blow_down_point(traj: &BlowupTrajectory, t: f64) -> [f64; 2] {
     blow_down_xy(traj, t, traj.sep.eval(&t))
 }
 
+fn gcf_is_negative(
+    sys: &CompiledSystem,
+    chart: ChartKind,
+    probe_pt: [f64; 2],
+    origin: [f64; 2],
+    use_original: bool,
+) -> bool {
+    if !use_original {
+        return false;
+    }
+    let vf_idx = sys.vf_index_in_chart(chart, probe_pt);
+    let g_probe = sys.eval_gcf_chart(chart, probe_pt, vf_idx);
+    if g_probe.is_finite() && g_probe.abs() > 1e-12 {
+        return g_probe < 0.0;
+    }
+    let orig_vf = sys.vf_index_in_chart(chart, origin);
+    let g_orig = sys.eval_gcf_chart(chart, origin, orig_vf);
+    g_orig.is_finite() && g_orig < 0.0
+}
+
 /// Integrate all separatrix branches of a single singularity.
 pub fn plot_singularity_separatrices(
     sys: &CompiledSystem,
@@ -96,8 +116,7 @@ pub fn plot_singularity_separatrices(
             ..
         } => {
             for (b_idx, branch) in branches.iter().enumerate() {
-                let stable = branch.stype < 0;
-                let dir = if stable { -1i8 } else { 1i8 };
+                let reduced_stable = branch.stype < 0;
                 let t_exit = find_exit_parameter(&branch.series, *epsilon);
                 for sign in [1.0_f64, -1.0_f64] {
                     let s_exit = branch.series.eval(&(sign * t_exit));
@@ -106,10 +125,23 @@ pub fn plot_singularity_separatrices(
                     } else {
                         (s_exit, sign * t_exit)
                     };
-                    let [_exit_cx, exit_cy] = map_local_to_chart(*x0, *y0, *matrix, ex, ey);
+                    let [exit_cx, exit_cy] = map_local_to_chart(*x0, *y0, *matrix, ex, ey);
                     if *chart != ChartKind::R2 && exit_cy < 0.0 {
                         continue;
                     }
+                    let flip = gcf_is_negative(
+                        sys,
+                        *chart,
+                        [exit_cx, exit_cy],
+                        [*x0, *y0],
+                        params.use_original_vf,
+                    );
+                    let stable = if flip {
+                        !reduced_stable
+                    } else {
+                        reduced_stable
+                    };
+                    let dir = if stable { -1i8 } else { 1i8 };
                     let mut local_pts = Vec::with_capacity(64);
                     let steps = 40usize;
                     let h = sign * t_exit / (steps as f64);
@@ -174,7 +206,7 @@ pub fn plot_singularity_separatrices(
             for (series, fixed_stable, swapped) in branches {
                 let t_exit = find_exit_parameter(series, *epsilon);
                 for sign in [1.0_f64, -1.0_f64] {
-                    let stable = if swapped {
+                    let reduced_stable = if swapped {
                         fixed_stable
                     } else {
                         match *stype1 {
@@ -185,17 +217,29 @@ pub fn plot_singularity_separatrices(
                             _ => fixed_stable,
                         }
                     };
-                    let dir = if stable { -1i8 } else { 1i8 };
                     let s_exit = series.eval(&(sign * t_exit));
                     let (ex, ey) = if swapped {
                         (s_exit, sign * t_exit)
                     } else {
                         (sign * t_exit, s_exit)
                     };
-                    let [_exit_cx, exit_cy] = map_local_to_chart(*x0, *y0, *matrix, ex, ey);
+                    let [exit_cx, exit_cy] = map_local_to_chart(*x0, *y0, *matrix, ex, ey);
                     if *chart != ChartKind::R2 && exit_cy < 0.0 {
                         continue;
                     }
+                    let flip = gcf_is_negative(
+                        sys,
+                        *chart,
+                        [exit_cx, exit_cy],
+                        [*x0, *y0],
+                        params.use_original_vf,
+                    );
+                    let stable = if flip {
+                        !reduced_stable
+                    } else {
+                        reduced_stable
+                    };
+                    let dir = if stable { -1i8 } else { 1i8 };
                     let mut local_pts = Vec::with_capacity(64);
                     let steps = 40usize;
                     let h = sign * t_exit / (steps as f64);
@@ -242,8 +286,8 @@ pub fn plot_singularity_separatrices(
             ..
         } => {
             for traj in trajectories {
-                let stable = matches!(traj.stype, 2 | 4 | 6 | 8 | 11 | 12 | 15 | 16);
-                let dir = if stable { -1i8 } else { 1i8 };
+                let reduced_stable = matches!(traj.stype, 2 | 4 | 6 | 8 | 11 | 12 | 15 | 16);
+                let reduced_dir = if reduced_stable { -1i8 } else { 1i8 };
                 let target_eps = (*epsilon).max(1e-6);
 
                 // Check physical half-space sign for infinite charts
@@ -260,14 +304,15 @@ pub fn plot_singularity_separatrices(
                     point: origin_sp,
                     chart: *chart,
                     connected: false,
-                    dir,
+                    dir: reduced_dir,
                 });
 
                 // Integrate in the desingularized blow-up vector field until reaching physical distance >= epsilon
                 let t0 = 1e-4_f64;
                 let mut state = [t0, traj.sep.eval(&t0)];
-                let mut hh = 1e-3_f64 * (dir as f64);
+                let mut hh = 1e-3_f64 * (reduced_dir as f64);
                 let mut stepper = Dop853Stepper::new();
+                let mut exit_xy = [*x0, *y0];
                 let max_blow_steps = 500usize;
                 for _ in 0..max_blow_steps {
                     let [cx, cy] = blow_down_xy(traj, state[0], state[1]);
@@ -275,12 +320,13 @@ pub fn plot_singularity_separatrices(
                         if *chart != ChartKind::R2 && cy < 0.0 {
                             break;
                         }
+                        exit_xy = [cx, cy];
                         let sp = chart_to_sphere(cx, cy, *chart, sys.comp)?;
                         local_pts.push(OrbitPoint {
                             point: sp,
                             chart: *chart,
                             connected: true,
-                            dir,
+                            dir: reduced_dir,
                         });
                         if (cx - *x0).hypot(cy - *y0) >= target_eps
                             || state[0].hypot(state[1]) >= 1.0
@@ -307,6 +353,20 @@ pub fn plot_singularity_separatrices(
                         || !state[1].is_finite()
                     {
                         break;
+                    }
+                }
+
+                let flip =
+                    gcf_is_negative(sys, *chart, exit_xy, [*x0, *y0], params.use_original_vf);
+                let stable = if flip {
+                    !reduced_stable
+                } else {
+                    reduced_stable
+                };
+                let dir = if stable { -1i8 } else { 1i8 };
+                if flip {
+                    for pt in &mut local_pts {
+                        pt.dir = dir;
                     }
                 }
 
@@ -380,7 +440,7 @@ pub fn continue_separatrix(
     let Some(last) = trace.orbit.points.last().copied() else {
         return Ok(());
     };
-    let dir = if trace.stable { -1i8 } else { 1i8 };
+    let dir = if last.dir < 0 { -1i8 } else { 1i8 };
     let mut ext = integrate_orbit(sys, last.point, dir, params)?;
     if let Some(first) = ext.points.first_mut() {
         first.connected = true;
