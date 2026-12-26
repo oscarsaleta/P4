@@ -7,9 +7,14 @@ use p4_engine::{PolylineDto, SingularityDto, ViewKind};
 use crate::geometry::{
     direction_arrow_len, flow_arrow_triangles, format_tick, legend_entries, nice_axis_ticks,
     singularity_color, singularity_shape, split_screen_runs, world_to_screen, ExportCamera,
-    LegendGlyph, SingularityShape, PL_ANNULUS_RADIUS,
+    LegendGlyph, Rgb, SingularityShape, PL_ANNULUS_RADIUS,
 };
 use crate::{ExportError, ExportOptions, ExportScene};
+
+fn validate_hex(s: &str) -> Result<String, ExportError> {
+    Rgb::from_hex(s)?;
+    Ok(esc(s))
+}
 
 fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -61,9 +66,10 @@ fn emit_line(
     color: &str,
     sw: f64,
     dash: Option<&str>,
-) {
+) -> Result<(), ExportError> {
+    let c = validate_hex(color)?;
     let Some(d) = polyline_d(line, width, height, cam) else {
-        return;
+        return Ok(());
     };
     let dash_attr = match dash {
         Some(da) => format!(" stroke-dasharray=\"{da}\""),
@@ -71,9 +77,9 @@ fn emit_line(
     };
     let _ = writeln!(
         out,
-        "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{sw:.2}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"{dash_attr} />",
-        esc(color)
+        "<path d=\"{d}\" fill=\"none\" stroke=\"{c}\" stroke-width=\"{sw:.2}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"{dash_attr} />",
     );
+    Ok(())
 }
 
 fn emit_flow_arrows(
@@ -84,13 +90,13 @@ fn emit_flow_arrows(
     cam: ExportCamera,
     color: &str,
     line_scale: f64,
-) {
+) -> Result<(), ExportError> {
+    let c = validate_hex(color)?;
     let size = 5.5 * (0.6 + 0.4 * line_scale);
     let tris = flow_arrow_triangles(line, width, height, cam, size);
     if tris.is_empty() {
-        return;
+        return Ok(());
     }
-    let c = esc(color);
     for [p1, p2, p3] in tris {
         let _ = writeln!(
             out,
@@ -103,6 +109,7 @@ fn emit_flow_arrows(
             fmt(p3[1]),
         );
     }
+    Ok(())
 }
 
 fn emit_singularity(
@@ -113,15 +120,15 @@ fn emit_singularity(
     cam: ExportCamera,
     scene: &ExportScene,
     line_scale: f64,
-) {
+) -> Result<(), ExportError> {
     let Some([u, v]) = s.view_pos else {
-        return;
+        return Ok(());
     };
     if !u.is_finite() || !v.is_finite() {
-        return;
+        return Ok(());
     }
     let [x, y] = world_to_screen(u, v, width, height, cam);
-    let color = esc(singularity_color(s, &scene.palette));
+    let color = validate_hex(singularity_color(s, &scene.palette))?;
     let r = 5.0 * (0.7 + 0.3 * line_scale);
     let sw = 2.0 * line_scale;
 
@@ -207,6 +214,7 @@ fn emit_singularity(
             );
         }
     }
+    Ok(())
 }
 
 pub(crate) fn render_svg(
@@ -220,8 +228,8 @@ pub(crate) fn render_svg(
     let cam = layout.cam;
     let ls = layout.line_scale;
     let pal = &scene.palette;
-    let bg = esc(&pal.background);
-    let fg = esc(&pal.foreground);
+    let bg = validate_hex(&pal.background)?;
+    let fg = validate_hex(&pal.foreground)?;
 
     let mut out = String::with_capacity(4096);
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -372,7 +380,7 @@ pub(crate) fn render_svg(
 
     if let Some(ref st) = scene.study {
         for c in &st.gcf_curves {
-            emit_line(&mut out, c, w, h, cam, &pal.gcf, 1.5 * ls, Some("6 4"));
+            emit_line(&mut out, c, w, h, cam, &pal.gcf, 1.5 * ls, Some("6 4"))?;
         }
         for c in &st.separating_curves {
             match c.filippov_mode.as_deref() {
@@ -385,7 +393,7 @@ pub(crate) fn render_svg(
                     &pal.filippov_sliding,
                     3.0 * ls,
                     None,
-                ),
+                )?,
                 Some("escaping") => emit_line(
                     &mut out,
                     c,
@@ -395,7 +403,7 @@ pub(crate) fn render_svg(
                     &pal.filippov_escaping,
                     2.6 * ls,
                     Some("2 4"),
-                ),
+                )?,
                 _ => emit_line(
                     &mut out,
                     c,
@@ -405,23 +413,23 @@ pub(crate) fn render_svg(
                     &pal.separating_curve,
                     1.8 * ls,
                     Some("6 4"),
-                ),
+                )?,
             }
         }
     }
 
     for c in &scene.arbitrary_curves {
-        emit_line(&mut out, c, w, h, cam, &pal.arbitrary_curve, 1.5 * ls, None);
+        emit_line(&mut out, c, w, h, cam, &pal.arbitrary_curve, 1.5 * ls, None)?;
     }
     for c in &scene.isoclines {
-        emit_line(&mut out, c, w, h, cam, &pal.isocline, 1.2 * ls, Some("3 3"));
+        emit_line(&mut out, c, w, h, cam, &pal.isocline, 1.2 * ls, Some("3 3"))?;
     }
 
     for orb in &scene.orbits {
         for seg in &orb.segments {
-            emit_line(&mut out, seg, w, h, cam, &pal.orbit, 1.5 * ls, None);
+            emit_line(&mut out, seg, w, h, cam, &pal.orbit, 1.5 * ls, None)?;
             if options.show_flow_arrows {
-                emit_flow_arrows(&mut out, seg, w, h, cam, &pal.orbit, ls);
+                emit_flow_arrows(&mut out, seg, w, h, cam, &pal.orbit, ls)?;
             }
         }
     }
@@ -432,9 +440,9 @@ pub(crate) fn render_svg(
             } else {
                 &pal.sep_stable
             };
-            emit_line(&mut out, seg, w, h, cam, col, 1.8 * ls, None);
+            emit_line(&mut out, seg, w, h, cam, col, 1.8 * ls, None)?;
             if options.show_flow_arrows {
-                emit_flow_arrows(&mut out, seg, w, h, cam, col, ls);
+                emit_flow_arrows(&mut out, seg, w, h, cam, col, ls)?;
             }
         }
     }
@@ -445,9 +453,9 @@ pub(crate) fn render_svg(
             &pal.limit_cycle_stable
         };
         for seg in &lc.orbit.segments {
-            emit_line(&mut out, seg, w, h, cam, col, 2.4 * ls, None);
+            emit_line(&mut out, seg, w, h, cam, col, 2.4 * ls, None)?;
             if options.show_flow_arrows {
-                emit_flow_arrows(&mut out, seg, w, h, cam, col, ls);
+                emit_flow_arrows(&mut out, seg, w, h, cam, col, ls)?;
             }
         }
     }
@@ -474,7 +482,7 @@ pub(crate) fn render_svg(
 
     if let Some(ref st) = scene.study {
         for s in &st.singularities {
-            emit_singularity(&mut out, s, w, h, cam, scene, ls);
+            emit_singularity(&mut out, s, w, h, cam, scene, ls)?;
         }
     }
 
@@ -504,7 +512,7 @@ pub(crate) fn render_svg(
         );
         let mut x = 14.0;
         for entry in legend_entries(pal, scene.is_piecewise()) {
-            let c = esc(&entry.color);
+            let c = validate_hex(&entry.color)?;
             match entry.glyph {
                 LegendGlyph::Square => {
                     let _ = writeln!(
