@@ -835,3 +835,70 @@ fn session_view_override_updates_projection_in_limit_cycles_and_auto_portrait() 
         .unwrap();
     assert!(!ap.orbits.is_empty());
 }
+
+#[test]
+fn piecewise_auto_portrait_preserves_original_singularity_indices() {
+    // VF 0 (active on x < -5) has a virtual singularity at (0, 0), so index 0 is virtual.
+    // VF 1 (active on x > -5) is a Hamiltonian Duffing system with a real homoclinic saddle at (0, 0).
+    let proj = Project {
+        vector_fields: vec![
+            p4_engine::VectorFieldSpec {
+                xdot: "x".into(),
+                ydot: "-y".into(),
+                gcf: "0".into(),
+                params: vec![],
+            },
+            p4_engine::VectorFieldSpec {
+                xdot: "y".into(),
+                ydot: "x - x^3".into(),
+                gcf: "0".into(),
+                params: vec![],
+            },
+        ],
+        separating_curves: vec![p4_engine::SeparatingCurveSpec {
+            expr: "x + 5".into(),
+            num_points: 100,
+        }],
+        vf_regions: vec![
+            p4_engine::RegionAssignment {
+                index: 0,
+                signs: vec![-1],
+            },
+            p4_engine::RegionAssignment {
+                index: 1,
+                signs: vec![1],
+            },
+        ],
+        ..Project::default()
+    };
+
+    let mut session = Session::new(proj).unwrap();
+    let study = session.study(&mut |_, _| {}, &|| false).unwrap();
+    let virt_idx = study
+        .singularities
+        .iter()
+        .find(|s| s.is_virtual)
+        .expect("expected virtual singularity from VF 0")
+        .index;
+    let real_saddle = study
+        .singularities
+        .iter()
+        .find(|s| !s.is_infinite && !s.is_virtual && s.kind == "saddle")
+        .expect("expected real Duffing saddle from VF 1");
+    assert!(
+        real_saddle.index > virt_idx,
+        "expected real saddle index {} > virtual index {virt_idx}",
+        real_saddle.index
+    );
+
+    let ap = session.auto_portrait(Some(0.25), None).unwrap();
+    assert!(
+        !ap.connections.is_empty(),
+        "expected homoclinic saddle connection on Duffing system"
+    );
+    for conn in &ap.connections {
+        assert_eq!(conn.from_sing, real_saddle.index);
+        assert_eq!(conn.to_sing, real_saddle.index);
+        assert_ne!(conn.from_sing, virt_idx);
+    }
+}
