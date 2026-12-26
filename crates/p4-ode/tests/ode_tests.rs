@@ -1657,3 +1657,45 @@ fn exact_boundary_crossing_nudges_into_outgoing_region_without_duplicates() {
         "expected orbit to continue into x > 0 after exact boundary hit, got {last_r2:?}"
     );
 }
+
+#[test]
+fn tightly_curved_sliding_manifold_does_not_falsely_hit_pseudo_equilibrium() {
+    // Circle r = 0.1 with attracting sliding flow f_S = (-y, x) (constant speed 0.1, no pseudo-eq).
+    let f_pos = Vf2 {
+        p: parse_poly2_exact("-x - y").unwrap().to_f64(),
+        q: parse_poly2_exact("-y + x").unwrap().to_f64(),
+    };
+    let f_neg = Vf2 {
+        p: parse_poly2_exact("x - y").unwrap().to_f64(),
+        q: parse_poly2_exact("y + x").unwrap().to_f64(),
+    };
+    let circle = parse_poly2_exact("x^2 + y^2 - 1/100").unwrap().to_f64();
+    let pw = PiecewiseSystem {
+        vector_fields: vec![f_neg.clone(), f_pos.clone()],
+        reduced_fields: vec![f_neg, f_pos],
+        gcf_factors: vec![Poly2::from_scalar(1.0), Poly2::from_scalar(1.0)],
+        separating_curves: vec![circle],
+        vf_regions: vec![(0, vec![-1]), (1, vec![1])],
+    };
+    let comp = Compactification::Poincare { projection: -1.0 };
+    let sys = CompiledSystem::compile(pw, comp).unwrap();
+    let params = IntParams {
+        h_min: 1e-4,
+        h_max: 0.5,
+        step_size: 0.5,
+        tolerance: 1e-6,
+        max_points: 40,
+        ..IntParams::default()
+    };
+    let orb = integrate_orbit(&sys, r2_to_sphere(0.12, 0.0, comp), 1, &params).unwrap();
+    assert_ne!(
+        orb.stop_reason,
+        StopReason::HitPseudoEquilibrium,
+        "regular circular sliding manifold falsely halted as pseudo-equilibrium"
+    );
+    assert!(
+        orb.points.len() >= 10,
+        "expected orbit to circulate smoothly around the manifold, got {} points",
+        orb.points.len()
+    );
+}

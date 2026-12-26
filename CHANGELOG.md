@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Tangential Filippov pseudo-equilibrium detection** (`p4-ode`): sliding-mode pseudo-equilibrium detection now checks the sign of the tangential speed `v · T` (with `T = (-h_y, h_x) / |∇h|`) instead of `v_cur · v_next <= 0`, preventing false stops on tightly curved sliding manifolds when a step bends `>= 90°`.
 - **Exact piecewise boundary crossing nudge** (`p4-ode`): `integrate_orbit` now falls back to the normalized outgoing vector field direction (and then the incoming step direction) when a step lands exactly on a separating curve (`alpha == 1.0`, `ev.point == next_y`), avoiding zero-length nudges and duplicate crossing events.
 - **Sphere projection overflow and PL radius relative precision** (`p4-ode`): `r2_to_psphere` and chart-to-sphere projections now normalize with `hypot` instead of squaring coordinates (preventing overflow past `1.34e154`), and `solve_pl_radius` uses an overflow-safe analytic bracket with a relative stopping criterion so large Poincaré–Lyapunov coordinates stay accurate.
 - **Numeric `MpFloat` partial-mode charts and Hamiltonian consistency** (`p4-poly`, `p4-analysis`): `study_vector_field_mpf` now computes Poincaré and Poincaré–Lyapunov charts in `FiniteOnly`/`OnePoint` modes (matching `study_vector_field_rbig`), and uses `Poly2::<f64>::hamiltonian_approx` with the same divergence tolerance as `analyze_bendixson_dulac_f64` so `is_hamiltonian` and `hamiltonian_expr` agree.
