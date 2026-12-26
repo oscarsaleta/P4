@@ -1,24 +1,33 @@
 <script lang="ts">
   import MathFormula from './MathFormula.svelte';
   import { exprToLatex } from '../lib/mathLatex';
+  import { parseRegionSigns } from '../lib/piecewiseRegions';
   import type { RegionAssignment, SeparatingCurveSpec } from '../lib/types';
 
   interface Props {
     separatingCurves: SeparatingCurveSpec[];
     vfRegions: RegionAssignment[];
+    curveRegions: RegionAssignment[];
+    vfCount: number;
     onaddcurve: () => void;
     onremovecurve: (i: number) => void;
     onaddregion: () => void;
     onremoveregion: (i: number) => void;
+    onaddcurveregion: () => void;
+    onremovecurveregion: (i: number) => void;
   }
 
   let {
     separatingCurves = $bindable(),
     vfRegions = $bindable(),
+    curveRegions = $bindable(),
+    vfCount,
     onaddcurve,
     onremovecurve,
     onaddregion,
     onremoveregion,
+    onaddcurveregion,
+    onremovecurveregion,
   }: Props = $props();
 </script>
 
@@ -48,7 +57,7 @@
   </div>
   {#each vfRegions as r, i}
     <div class="row-3">
-      <label>VF #<input type="number" min="0" bind:value={r.index} /></label>
+      <label>VF #<input type="number" min="0" max={Math.max(0, vfCount - 1)} bind:value={r.index} /></label>
       <label>
         Signs (comma)
         <input
@@ -56,9 +65,7 @@
           class="mono"
           value={r.signs.join(',')}
           onchange={(e) => {
-            r.signs = (e.currentTarget as HTMLInputElement).value
-              .split(',')
-              .map((s) => (s.trim().startsWith('-') ? -1 : 1));
+            r.signs = parseRegionSigns((e.currentTarget as HTMLInputElement).value, false);
           }}
         />
       </label>
@@ -66,6 +73,40 @@
     </div>
   {/each}
 </section>
+
+{#if separatingCurves.length > 0 || curveRegions.length > 0}
+  <section class="card">
+    <div class="sub-header">
+      <strong>Curve Region Sign Assignments</strong>
+      <button type="button" class="small" onclick={onaddcurveregion}>+ Curve Region</button>
+    </div>
+    {#each curveRegions as r, i}
+      <div class="row-3">
+        <label>
+          Curve #
+          <input
+            type="number"
+            min="0"
+            max={Math.max(0, separatingCurves.length - 1)}
+            bind:value={r.index}
+          />
+        </label>
+        <label>
+          Signs (-1/0/1)
+          <input
+            type="text"
+            class="mono"
+            value={r.signs.join(',')}
+            onchange={(e) => {
+              r.signs = parseRegionSigns((e.currentTarget as HTMLInputElement).value, true);
+            }}
+          />
+        </label>
+        <button type="button" class="small danger" onclick={() => onremovecurveregion(i)}>×</button>
+      </div>
+    {/each}
+  </section>
+{/if}
 
 <style>
   .curve-preview {

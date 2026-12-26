@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Piecewise region synchronization in web UI** (`web`): adding/removing separating curves or removing vector fields now synchronizes `vf_regions` and `curve_regions` sign columns and indices (resolving the persisting `deleteSeparatingCurve` bug class), parses empty sign strings to `[]`, clamps VF/curve index inputs, and adds a **Curve Region Sign Assignments** editor.
 - **Default export camera validation** (`p4-export`): `ExportOptions::resolve` now validates non-disc `view` bounds and validates the resolved camera identically for both explicit and default cameras (with overflow-safe midpoints in `ExportCamera::default_for`), preventing `NaN`/`inf` output in SVG, PDF, TikZ, and PNG exports.
 - **PNG rasterizer off-screen `i32` overflow** (`p4-export`): `Canvas::fill_circle`, `draw_text`, `fill_rect`, and `fill_poly` now guard finiteness and clip bounding boxes in `f64` before casting to `i32` (with checked pixel offsets in `draw_text`), eliminating panics and coordinate wrap under deep zoom/pan.
 - **Multi-line P5 `.inp` parameter expression parsing** (`p4-engine`): `read_expr_items` now rejects operator-containing token lists and uses structural lookahead (`ParamLabels` vs. `VfParams`) so spaced multi-line expressions like `"1 / 2"` followed by `"3"` or `"sqrt(2)"` are no longer mis-split.
