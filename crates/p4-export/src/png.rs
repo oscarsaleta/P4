@@ -295,16 +295,27 @@ impl Canvas {
     }
 
     fn fill_circle(&mut self, cx: f64, cy: f64, r: f64, color: Rgb, alpha: f64, clipped: bool) {
-        let pad = (r + 1.5).ceil() as i32;
-        let min_x = (cx.floor() as i32 - pad).max(0);
-        let max_x = (cx.ceil() as i32 + pad).min(self.width as i32 - 1);
-        let min_y = (cy.floor() as i32 - pad).max(0);
+        if !cx.is_finite() || !cy.is_finite() || !r.is_finite() || r <= 0.0 {
+            return;
+        }
+        let max_x_lim = (self.width.saturating_sub(1)) as f64;
         let max_y_lim = if clipped {
-            self.clip_h as i32 - 1
+            self.clip_h.saturating_sub(1)
         } else {
-            self.height as i32 - 1
-        };
-        let max_y = (cy.ceil() as i32 + pad).min(max_y_lim);
+            self.height.saturating_sub(1)
+        } as f64;
+        let margin = r + 1.5;
+        let min_xf = (cx - margin).floor();
+        let max_xf = (cx + margin).ceil();
+        let min_yf = (cy - margin).floor();
+        let max_yf = (cy + margin).ceil();
+        if max_xf < 0.0 || min_xf > max_x_lim || max_yf < 0.0 || min_yf > max_y_lim {
+            return;
+        }
+        let min_x = min_xf.max(0.0).min(max_x_lim) as i32;
+        let max_x = max_xf.max(0.0).min(max_x_lim) as i32;
+        let min_y = min_yf.max(0.0).min(max_y_lim) as i32;
+        let max_y = max_yf.max(0.0).min(max_y_lim) as i32;
         for y in min_y..=max_y {
             let py = y as f64 + 0.5;
             for x in min_x..=max_x {
@@ -329,15 +340,29 @@ impl Canvas {
         alpha: f64,
         clipped: bool,
     ) {
-        let min_x = (x0.floor() as i32).max(0);
-        let max_x = ((x0 + w).ceil() as i32).min(self.width as i32 - 1);
-        let min_y = (y0.floor() as i32).max(0);
+        if !x0.is_finite() || !y0.is_finite() || !w.is_finite() || !h.is_finite() {
+            return;
+        }
+        if w <= 0.0 || h <= 0.0 {
+            return;
+        }
+        let max_x_lim = (self.width.saturating_sub(1)) as f64;
         let max_y_lim = if clipped {
-            self.clip_h as i32 - 1
+            self.clip_h.saturating_sub(1)
         } else {
-            self.height as i32 - 1
-        };
-        let max_y = ((y0 + h).ceil() as i32).min(max_y_lim);
+            self.height.saturating_sub(1)
+        } as f64;
+        let min_xf = x0.floor();
+        let max_xf = (x0 + w).ceil();
+        let min_yf = y0.floor();
+        let max_yf = (y0 + h).ceil();
+        if max_xf < 0.0 || min_xf > max_x_lim || max_yf < 0.0 || min_yf > max_y_lim {
+            return;
+        }
+        let min_x = min_xf.max(0.0).min(max_x_lim) as i32;
+        let max_x = max_xf.max(0.0).min(max_x_lim) as i32;
+        let min_y = min_yf.max(0.0).min(max_y_lim) as i32;
+        let max_y = max_yf.max(0.0).min(max_y_lim) as i32;
         for y in min_y..=max_y {
             for x in min_x..=max_x {
                 self.blend_px(x, y, color, alpha, clipped);
@@ -354,20 +379,31 @@ impl Canvas {
         let mut min_y = f64::INFINITY;
         let mut max_y = f64::NEG_INFINITY;
         for &[vx, vy] in verts {
+            if !vx.is_finite() || !vy.is_finite() {
+                return;
+            }
             min_x = min_x.min(vx);
             max_x = max_x.max(vx);
             min_y = min_y.min(vy);
             max_y = max_y.max(vy);
         }
-        let x_start = (min_x.floor() as i32).max(0);
-        let x_end = (max_x.ceil() as i32).min(self.width as i32 - 1);
-        let y_start = (min_y.floor() as i32).max(0);
+        let max_x_lim = (self.width.saturating_sub(1)) as f64;
         let max_y_lim = if clipped {
-            self.clip_h as i32 - 1
+            self.clip_h.saturating_sub(1)
         } else {
-            self.height as i32 - 1
-        };
-        let y_end = (max_y.ceil() as i32).min(max_y_lim);
+            self.height.saturating_sub(1)
+        } as f64;
+        let min_xf = min_x.floor();
+        let max_xf = max_x.ceil();
+        let min_yf = min_y.floor();
+        let max_yf = max_y.ceil();
+        if max_xf < 0.0 || min_xf > max_x_lim || max_yf < 0.0 || min_yf > max_y_lim {
+            return;
+        }
+        let x_start = min_xf.max(0.0).min(max_x_lim) as i32;
+        let x_end = max_xf.max(0.0).min(max_x_lim) as i32;
+        let y_start = min_yf.max(0.0).min(max_y_lim) as i32;
+        let y_end = max_yf.max(0.0).min(max_y_lim) as i32;
 
         let n = verts.len();
         for y in y_start..=y_end {
@@ -402,29 +438,51 @@ impl Canvas {
         px_scale: usize,
         clipped: bool,
     ) {
-        let mut cursor = x0.round() as i32;
+        if text.is_empty() || !x0.is_finite() || !y0.is_finite() {
+            return;
+        }
+        let s = px_scale.max(1);
+        let max_x_lim = self.width as f64;
+        let max_y_lim = if clipped { self.clip_h } else { self.height } as f64;
+        let glyph_w = (6 * s) as f64;
+        let glyph_h = (7 * s) as f64;
+        let total_w = (text.chars().count() as f64) * glyph_w;
+        if y0 + glyph_h < 0.0 || y0 >= max_y_lim || x0 + total_w < 0.0 || x0 >= max_x_lim {
+            return;
+        }
         let top = y0.round() as i32;
-        let s = px_scale.max(1) as i32;
-        for ch in text.chars() {
+        let si = s as i32;
+        for (idx, ch) in text.chars().enumerate() {
+            let cx_f = (x0 + (idx as f64) * glyph_w).round();
+            if cx_f + glyph_w < 0.0 || cx_f >= max_x_lim {
+                continue;
+            }
+            let cursor = cx_f as i32;
             let rows = glyph_5x7(ch);
             for (ry, &bits) in rows.iter().enumerate() {
-                for rx in 0..5 {
+                let Some(py_base) = (ry as i32).checked_mul(si).and_then(|o| top.checked_add(o))
+                else {
+                    continue;
+                };
+                for rx in 0_i32..5 {
                     if (bits >> (4 - rx)) & 1 == 1 {
-                        for dy in 0..s {
-                            for dx in 0..s {
-                                self.blend_px(
-                                    cursor + rx * s + dx,
-                                    top + ry as i32 * s + dy,
-                                    color,
-                                    alpha,
-                                    clipped,
-                                );
+                        let Some(px_base) = rx.checked_mul(si).and_then(|o| cursor.checked_add(o))
+                        else {
+                            continue;
+                        };
+                        for dy in 0..si {
+                            let Some(py) = py_base.checked_add(dy) else {
+                                continue;
+                            };
+                            for dx in 0..si {
+                                if let Some(px) = px_base.checked_add(dx) {
+                                    self.blend_px(px, py, color, alpha, clipped);
+                                }
                             }
                         }
                     }
                 }
             }
-            cursor += 6 * s;
         }
     }
 }

@@ -206,3 +206,37 @@ fn invalid_options_and_colors_return_typed_errors() {
         Err(ExportError::InvalidColor(_))
     ));
 }
+
+#[test]
+fn png_handles_extreme_offscreen_coords_without_overflow_panic() {
+    let mut scene = build_scene("Linear Saddle", None);
+    if let Some(study) = scene.study.as_mut() {
+        if let Some(s) = study.singularities.first_mut() {
+            s.view_pos = Some([1e12, -1e12]);
+        }
+    }
+    scene.orbits.push(p4_engine::OrbitDto {
+        segments: vec![p4_engine::PolylineDto {
+            points: vec![[-1e12, 1e12], [0.0, 0.0], [1e12, -1e12]],
+            stable: None,
+            label: None,
+            filippov_mode: None,
+            flow_dir: 1,
+        }],
+        crossings: Vec::new(),
+        stop_reason: "max_points".into(),
+    });
+    let opts = ExportOptions {
+        width: 400,
+        height: 300,
+        include_legend: true,
+        camera: Some(p4_export::ExportCamera {
+            cx: 0.0,
+            cy: 0.0,
+            scale: 1e6,
+        }),
+        ..ExportOptions::default()
+    };
+    let png = render(&scene, &opts, ExportFormat::Png).unwrap();
+    assert_eq!(&png[0..8], b"\x89PNG\r\n\x1a\n");
+}

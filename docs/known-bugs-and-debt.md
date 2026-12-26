@@ -27,7 +27,6 @@ None — all audited P0 bugs have been resolved.
 ### Engine, Import & Export (`crates/p4-engine/`, `crates/p4-export/`)
 | File & Line | Bug & Impact | Recommended Fix |
 |---|---|---|
-| `crates/p4-export/src/png.rs:285-296, 382-400` | `Canvas::fill_circle` and `Canvas::draw_text` add `pad` / `ry * s` after saturating `f64 as i32` casts. Far off-screen coordinates (`>= 2.15e9 px` under deep zoom/pan) panic with `i32` overflow in debug builds and wrap in release builds. | Guard off-screen coordinates or use saturating `i32` arithmetic. |
 | `crates/p4-export/src/lib.rs:199-215`, `crates/p4-export/src/geometry.rs:22-38` | When `options.camera` is `None`, `ExportOptions::resolve` constructs `ExportCamera::default_for` without validating `view` bounds or the resulting camera; non-finite or overflowing bounds (`x_max - x_min = +inf` → `scale = 0.0`) emit literal `NaN`/`inf` into PDF/TikZ output. | Validate the resolved camera identically for both `Some` and `None`. |
 
 ### Web Frontend (`web/`)
