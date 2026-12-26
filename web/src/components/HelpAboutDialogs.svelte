@@ -117,7 +117,7 @@
         <li><kbd>A</kbd> — run Auto Portrait</li>
         <li><kbd>F</kbd> — toggle direction field quiver</li>
         <li><kbd>?</kbd> — open this help dialog</li>
-        <li><kbd>Esc</kbd> — return to Pan mode / cancel draft limit-cycle point / close dialogs</li>
+        <li><kbd>Esc</kbd> — return to Pan mode / cancel draft limit-cycle point / close dialogs / restore expanded panels</li>
       </ul>
     </section>
     <p class="note">Full guide: <code>docs/user-guide.md</code> in the repository.</p>

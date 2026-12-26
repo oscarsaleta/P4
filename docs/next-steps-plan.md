@@ -1,6 +1,6 @@
 # Next Steps Plan (Post-v9.0.0)
 
-> **Status:** Complete — all modernization items (Section 1) and post-v9.0 feature tracks (Tracks A–D) have been implemented. Track A and Track B shipped in **v9.1.0**; Section 1 and Tracks C–D are implemented on the post-v9.1.0 stack.
+> **Status:** Complete — all modernization items (Section 1) and post-v9.0 feature tracks (Tracks A–D) have been implemented. Tracks A–B shipped in **v9.1.0**; Section 1 and Tracks C–D shipped in **v9.2.0**.
 
 > **Read this when:** choosing, scoping, or implementing the next P4 feature, numerical upgrade, or frontend improvement.
 
