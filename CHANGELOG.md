@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **SVG palette color validation** (`p4-export`): `render_svg` now validates palette hex strings via `Rgb::from_hex` consistently with PDF, TikZ, and PNG exporters.
 - **Flow arrow placement across non-finite gaps** (`p4-export`): `flow_arrow_triangles` now splits polylines at non-finite vertices (matching `split_screen_runs`) and shares the 64-arrow cap across runs, preventing arrows from bridging across `NaN`/`Inf` breaks.
 - **Limit-cycle backward Floquet fallback** (`p4-ode`): `inspect_limit_cycles` now runs the backward Poincaré-return Floquet fallback on both `dir = +1` and `dir = -1` passes whenever forward perturbations escape, preventing strongly repelling limit cycles from being misclassified as stable.
 - **Tangential Filippov pseudo-equilibrium detection** (`p4-ode`): sliding-mode pseudo-equilibrium detection now checks the sign of the tangential speed `v · T` (with `T = (-h_y, h_x) / |∇h|`) instead of `v_cur · v_next <= 0`, preventing false stops on tightly curved sliding manifolds when a step bends `>= 90°`.

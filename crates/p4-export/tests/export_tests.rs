@@ -327,3 +327,26 @@ fn flow_arrows_split_across_nan_gaps_without_bridging() {
         );
     }
 }
+
+#[test]
+fn svg_validates_hex_palette_colors() {
+    let base = build_scene("Linear Saddle", None);
+    let opts = ExportOptions {
+        include_legend: true,
+        ..ExportOptions::default()
+    };
+    for field in ["background", "foreground", "orbit", "saddle"] {
+        let mut scene = base.clone();
+        match field {
+            "background" => scene.palette.background = "not-a-color".to_owned(),
+            "foreground" => scene.palette.foreground = "#12345".to_owned(),
+            "orbit" => scene.palette.orbit = "rgb(1,2,3)".to_owned(),
+            "saddle" => scene.palette.saddle = "#zzz".to_owned(),
+            _ => unreachable!(),
+        }
+        assert!(
+            matches!(render_svg(&scene, &opts), Err(ExportError::InvalidColor(_))),
+            "expected InvalidColor for {field}"
+        );
+    }
+}
