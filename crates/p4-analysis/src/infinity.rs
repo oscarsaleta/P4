@@ -121,6 +121,12 @@ fn classify_inf_point(
         sdegree,
         pair_antipodal,
     } = spec;
+    if !x0.is_finite() || !l1.is_finite() || !b.is_finite() || !l2.is_finite() {
+        return Err(AnalysisError::NonFinite(format!(
+            "infinite point classification on {} received non-finite data (x0={x0}, l1={l1}, b={b}, l2={l2})",
+            chart.label()
+        )));
+    }
     let tol = config.tol_f64().max(1e-10);
     let flow_sign = if sdegree == 0 { 1.0 } else { -1.0 };
 
@@ -269,6 +275,12 @@ fn classify_inf_point(
         } else {
             (1.0, l2 / l1)
         };
+        if !ratio.1.is_finite() {
+            return Err(AnalysisError::NonFinite(format!(
+                "non-finite saddle eigenvalue ratio on {} (l1={l1}, l2={l2})",
+                chart.label()
+            )));
+        }
         let s1 = Singularity::Saddle {
             x0,
             y0: 0.0,
@@ -317,6 +329,12 @@ fn classify_inf_point(
         } else {
             (1.0, l2 / l1)
         };
+        if !ratio.1.is_finite() {
+            return Err(AnalysisError::NonFinite(format!(
+                "non-finite node eigenvalue ratio on {} (l1={l1}, l2={l2})",
+                chart.label()
+            )));
+        }
         let s1 = Singularity::Node {
             x0,
             y0: 0.0,
@@ -923,5 +941,56 @@ impl EvalMpf for Poly1<RBig> {
                 .collect(),
         );
         m.eval(x)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_inf_point_rejects_non_finite_data() {
+        let vf = Vf2 {
+            p: Poly2::zero(),
+            q: Poly2::zero(),
+        };
+        let cfg = StudyConfig::default();
+        let cases = [
+            (f64::NAN, 1.0, 0.0, 1.0),
+            (0.0, f64::NAN, 0.0, 1.0),
+            (0.0, 1.0, f64::NAN, 1.0),
+            (0.0, 1.0, 0.0, f64::NAN),
+            (f64::INFINITY, 1.0, 0.0, 1.0),
+            (0.0, f64::NEG_INFINITY, 0.0, 1.0),
+            (0.0, 1.0, f64::INFINITY, 1.0),
+            (0.0, 1.0, 0.0, f64::NEG_INFINITY),
+            (0.0, 1e308, 0.0, 1e-5),
+            (0.0, -1e308, 0.0, 1e-5),
+        ];
+        for (x0, l1, b, l2) in cases {
+            let mut out = Vec::new();
+            let mut log = String::new();
+            let res = classify_inf_point(
+                InfPointSpec {
+                    vf_chart: &vf,
+                    vf_antipodal: None,
+                    chart: ChartKind::U1,
+                    x0,
+                    l1,
+                    b,
+                    l2,
+                    sdegree: 0,
+                    pair_antipodal: false,
+                },
+                &cfg,
+                &mut out,
+                &mut log,
+            );
+            assert!(
+                matches!(res, Err(AnalysisError::NonFinite(_))),
+                "expected NonFinite for ({x0}, {l1}, {b}, {l2}), got {res:?}"
+            );
+            assert!(out.is_empty());
+        }
     }
 }

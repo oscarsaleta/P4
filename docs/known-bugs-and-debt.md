@@ -30,7 +30,6 @@ None — all audited P1 bugs have been resolved.
 ## 4. P2 — Medium-Severity Bugs
 
 - **Analysis & polynomials (`crates/p4-analysis/`, `crates/p4-poly/`):**
-  - `crates/p4-analysis/src/infinity.rs:110-125, 297-318`: `classify_inf_point` lacks finiteness guards on `x0, l1, b, l2`; `NaN` falls through to the `else` branch and misclassifies as `Singularity::Node { stability: Stable }`.
   - `crates/p4-poly/src/charts.rs:180-277`, `crates/p4-analysis/src/infinity.rs:588-653, 829-890`: Poincaré–Lyapunov `(p, q)` charts do not detect or factor out a line of singularities at infinity (`sing_inf` hardcoded `false`), silently skipping `p_z20.is_zero()`.
   - `crates/p4-analysis/src/study.rs:345-349, 394-403`: `study_vector_field_mpf` omits compactification charts in `FiniteOnly`/`OnePoint` modes (diverging from `study_vector_field_rbig`), and can report `is_hamiltonian == true` (tolerance-based) with `hamiltonian_expr == None` (exact `0.0` divergence check in `Poly2::hamiltonian`).
 - **ODE & integration (`crates/p4-ode/`):**
