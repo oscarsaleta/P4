@@ -29,14 +29,7 @@ None — all audited P1 bugs have been resolved.
 
 ## 4. P2 — Medium-Severity Bugs
 
-- **Analysis & polynomials (`crates/p4-analysis/`, `crates/p4-poly/`):**
-  - None — all audited P2 bugs in this group have been resolved.
-- **ODE & integration (`crates/p4-ode/`):**
-  - None — all audited P2 bugs in this group have been resolved.
-- **Engine, export & desktop (`crates/p4-engine/`, `crates/p4-export/`, `crates/p4-wasm/`, `src-tauri/`):**
-  - None — all audited P2 bugs in this group have been resolved.
-- **Web frontend (`web/`):**
-  - `web/src/App.svelte:861-944`: Parameter scrubbing (`refreshAfterParamChange`) does not coordinate with `busy` (racing with active studies/separatrices) and fails to clear `arbitraryCurves`, `isoclines`, and `undoHistory` after replacing the backend `Session`.
+None — all audited P2 bugs have been resolved.
 
 ---
 

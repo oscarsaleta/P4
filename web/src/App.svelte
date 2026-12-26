@@ -121,7 +121,7 @@
   let refreshLimitCyclesOnScrub = $state(false);
   let paramRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   let paramRefreshRunning = $state(false);
-  let paramRefreshPending = false;
+  let paramRefreshPending = $state(false);
 
   let busy = $state(false);
   let progress = $state<number | null>(null);
@@ -453,8 +453,17 @@
     return true;
   }
 
+  function cancelPendingParamRefresh(): void {
+    if (paramRefreshTimer !== null) {
+      clearTimeout(paramRefreshTimer);
+      paramRefreshTimer = null;
+    }
+    paramRefreshPending = false;
+  }
+
   async function runStudy(): Promise<void> {
     if (busy) return;
+    cancelPendingParamRefresh();
     busy = true;
     errorMsg = null;
     progress = 0;
@@ -490,6 +499,7 @@
   }
 
   function cancelStudy(): void {
+    cancelPendingParamRefresh();
     engine.cancel();
     busy = false;
     studyResult = null;
@@ -509,6 +519,7 @@
     if (busy) return;
     const ex = examples[idx];
     if (!ex) return;
+    cancelPendingParamRefresh();
     project = applyThemePaletteToProject(structuredClone($state.snapshot(ex)) as Project);
     isoVfIndex = 0;
     await runStudy();
@@ -880,18 +891,29 @@
   }
 
   async function refreshAfterParamChange(): Promise<void> {
-    if (paramRefreshRunning) {
+    if (busy || paramRefreshRunning) {
       paramRefreshPending = true;
       return;
     }
+    busy = true;
     paramRefreshRunning = true;
     errorMsg = null;
     try {
+      project.view = sanitizeViewSettings($state.snapshot(project.view) as ViewSettings);
       const snapshot = $state.snapshot(project) as Project;
       const view = $state.snapshot(project.view) as ViewSettings;
       const res = await engine.study(snapshot);
       studyResult = res;
       studyKey += 1;
+      // Replacing the backend Session drops curves, isoclines, drafts, and prior undo entries.
+      arbitraryCurves = [];
+      arbitraryCurveCount = 0;
+      isoclines = [];
+      isoclineCount = 0;
+      lcDraftPoint = null;
+      lcPendingR2 = null;
+      hoveredSingularityIndex = null;
+      const nextUndo: UndoKind[] = [];
       if (autoPortraitActive) {
         const ap = await engine.autoPortrait(undefined, view);
         separatrices = ap.separatrices;
@@ -906,11 +928,14 @@
           separatrices = [];
           connections = [];
         }
+        const activeSeeds = orbitSeeds.slice(-32);
         const reOrbits: OrbitDto[] = [];
-        for (const seed of orbitSeeds.slice(-32)) {
+        for (const seed of activeSeeds) {
           reOrbits.push(await engine.integrateOrbit(seed.x, seed.y, seed.dir, view));
+          nextUndo.push('orbit');
         }
         orbits = reOrbits;
+        orbitSeeds = activeSeeds;
       }
       if (showDirectionField) {
         directionField = await engine.computeDirectionField(dirFieldDensity, view);
@@ -927,9 +952,13 @@
         );
         lastLcSearch = lcRes;
         limitCycles = lcRes.cycles;
+        for (let i = 0; i < lcRes.cycles.length; i += 1) {
+          nextUndo.push('limit_cycle');
+        }
       } else {
         limitCycles = [];
       }
+      undoHistory = nextUndo;
       overlayKey += 1;
       statusMsg = `Updated — ${res.singularities.length} singularities`;
     } catch (err) {
@@ -937,13 +966,17 @@
         errorMsg = err instanceof Error ? err.message : String(err);
       }
     } finally {
+      busy = false;
       paramRefreshRunning = false;
-      if (paramRefreshPending) {
-        paramRefreshPending = false;
-        void refreshAfterParamChange();
-      }
     }
   }
+
+  $effect(() => {
+    if (!busy && !paramRefreshRunning && paramRefreshPending) {
+      paramRefreshPending = false;
+      void refreshAfterParamChange();
+    }
+  });
 
   function onParamSliderChange(vfIndex: number, paramIndex: number, nextValue: string): void {
     const vf = project.vector_fields[vfIndex];
@@ -1052,6 +1085,7 @@
 
   async function handleFileImport(file: File): Promise<void> {
     if (busy) return;
+    cancelPendingParamRefresh();
     errorMsg = null;
     try {
       const text = await file.text();
