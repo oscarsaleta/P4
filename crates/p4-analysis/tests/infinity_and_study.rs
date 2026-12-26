@@ -322,6 +322,42 @@ fn pl_sing_inf_detects_and_classifies_equator_singularities() {
 }
 
 #[test]
+fn study_mpf_populates_charts_in_partial_modes_and_matches_hamiltonian_tolerance() {
+    let cfg = StudyConfig::default();
+    let work = cfg.working_digits();
+    // Nearly-Hamiltonian system: div = 1e-15 <= tol (1e-12)
+    let p = parse_poly2_exact("y + (1/1000000000000000)*x")
+        .unwrap()
+        .to_mpf(work);
+    let q = parse_poly2_exact("-x").unwrap().to_mpf(work);
+
+    let fin = p4_analysis::study_vector_field_mpf(&p, &q, &StudyType::FiniteOnly, &cfg).unwrap();
+    assert!(fin.poincare_charts.is_some());
+    assert!(fin.pl_charts.is_none());
+    assert!(fin.gcf.is_hamiltonian);
+    assert!(fin.hamiltonian_expr.is_some());
+
+    let one_pt = StudyType::OnePoint {
+        x0: 0.0,
+        y0: 0.0,
+        x_min: -1.0,
+        x_max: 1.0,
+        y_min: -1.0,
+        y_max: 1.0,
+    };
+    let pl_cfg = StudyConfig {
+        p_weight: 1,
+        q_weight: 2,
+        ..cfg
+    };
+    let op = p4_analysis::study_vector_field_mpf(&p, &q, &one_pt, &pl_cfg).unwrap();
+    assert!(op.pl_charts.is_some());
+    assert!(op.poincare_charts.is_none());
+    assert!(op.gcf.is_hamiltonian);
+    assert!(op.hamiltonian_expr.is_some());
+}
+
+#[test]
 fn poincare_hopf_index_sum_holds_on_canonical_systems() {
     let cfg = StudyConfig::default();
 

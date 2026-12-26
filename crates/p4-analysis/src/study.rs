@@ -343,12 +343,15 @@ pub fn study_vector_field_mpf(
     let zero = MpFloat::zero(work);
     let p_f = p.to_f64();
     let q_f = q.to_f64();
-    let bendixson_dulac = analyze_bendixson_dulac_f64(&p_f, &q_f, config.tol_f64().max(1e-12));
-    let is_hamiltonian = bendixson_dulac.sign == crate::diagnostics::DivergenceSign::Zero;
-    let hamiltonian_expr = is_hamiltonian
-        .then(|| Poly2::hamiltonian(&p_f, &q_f))
-        .flatten()
-        .map(|h| format_poly2_f64(&h));
+    let div_tol = config.tol_f64().max(1e-12);
+    let bendixson_dulac = analyze_bendixson_dulac_f64(&p_f, &q_f, div_tol);
+    let hamiltonian_poly = if bendixson_dulac.sign == crate::diagnostics::DivergenceSign::Zero {
+        Poly2::hamiltonian_approx(&p_f, &q_f, div_tol)
+    } else {
+        None
+    };
+    let is_hamiltonian = hamiltonian_poly.is_some();
+    let hamiltonian_expr = hamiltonian_poly.map(|h| format_poly2_f64(&h));
     let gcf_info = GcfInfo {
         orig: Vf2 {
             p: p_f.clone(),
@@ -401,11 +404,78 @@ pub fn study_vector_field_mpf(
             (Some(inf), pc, pl, il)
         }
         StudyType::FiniteOnly | StudyType::OnePoint { .. } => {
-            let _ = zero;
+            let mut pc = None;
+            let mut pl = None;
+            if config.p_weight == 1 && config.q_weight == 1 {
+                let raw = p4_poly::poincare_charts(p, q, &zero);
+                pc = Some(PoincareCharts {
+                    degree: raw.degree,
+                    u1: Vf2 {
+                        p: raw.u1.p.to_f64(),
+                        q: raw.u1.q.to_f64(),
+                    },
+                    v1: Vf2 {
+                        p: raw.v1.p.to_f64(),
+                        q: raw.v1.q.to_f64(),
+                    },
+                    u2: Vf2 {
+                        p: raw.u2.p.to_f64(),
+                        q: raw.u2.q.to_f64(),
+                    },
+                    v2: Vf2 {
+                        p: raw.v2.p.to_f64(),
+                        q: raw.v2.q.to_f64(),
+                    },
+                    sing_inf: raw.sing_inf,
+                    dir_vec_field: raw.dir_vec_field,
+                });
+            } else {
+                let raw = p4_poly::pl_charts(p, q, config.p_weight, config.q_weight, &zero)?;
+                pl = Some(PlCharts {
+                    p_weight: raw.p_weight,
+                    q_weight: raw.q_weight,
+                    quasi_degree: raw.quasi_degree,
+                    u1: Vf2 {
+                        p: raw.u1.p.to_f64(),
+                        q: raw.u1.q.to_f64(),
+                    },
+                    v1: Vf2 {
+                        p: raw.v1.p.to_f64(),
+                        q: raw.v1.q.to_f64(),
+                    },
+                    u2: Vf2 {
+                        p: raw.u2.p.to_f64(),
+                        q: raw.u2.q.to_f64(),
+                    },
+                    v2: Vf2 {
+                        p: raw.v2.p.to_f64(),
+                        q: raw.v2.q.to_f64(),
+                    },
+                    cylinder: (
+                        p4_poly::Poly3::from_terms(
+                            raw.cylinder
+                                .0
+                                .terms()
+                                .iter()
+                                .map(|(a, b, c, v)| (*a, *b, *c, v.to_f64_lossy()))
+                                .collect(),
+                        ),
+                        p4_poly::Poly3::from_terms(
+                            raw.cylinder
+                                .1
+                                .terms()
+                                .iter()
+                                .map(|(a, b, c, v)| (*a, *b, *c, v.to_f64_lossy()))
+                                .collect(),
+                        ),
+                    ),
+                    sing_inf: raw.sing_inf,
+                });
+            }
             (
                 None,
-                None,
-                None,
+                pc,
+                pl,
                 "Singularities at infinity are not determined.\n".to_owned(),
             )
         }

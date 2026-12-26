@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Numeric `MpFloat` partial-mode charts and Hamiltonian consistency** (`p4-poly`, `p4-analysis`): `study_vector_field_mpf` now computes Poincaré and Poincaré–Lyapunov charts in `FiniteOnly`/`OnePoint` modes (matching `study_vector_field_rbig`), and uses `Poly2::<f64>::hamiltonian_approx` with the same divergence tolerance as `analyze_bendixson_dulac_f64` so `is_hamiltonian` and `hamiltonian_expr` agree.
 - **Poincaré–Lyapunov `sing_inf` detection and factoring** (`p4-poly`, `p4-analysis`): `pl_charts` now detects a line of singularities at infinity (`z2 = 0`) across all four charts, factors out `z2` (and `r` in cylinder coordinates when divisible), exposes `PlCharts::sing_inf`, and classifies desingularized equator singularities in both exact `RBig` and numeric `MpFloat` infinite studies.
 - **Infinite singularity classification finiteness guard** (`p4-analysis`): `classify_inf_point` now rejects non-finite `x0`, `l1`, `b`, `l2`, and overflowing saddle/node eigenvalue ratios with `AnalysisError::NonFinite` instead of falling through to a stable node.
 - **Expression parser unary and power depth limit** (`p4-poly`): `Parser::parse_unary` now parses unary `+`/`-` chains iteratively while enforcing `MAX_DEPTH` alongside `Parser::parse_power`, preventing stack overflows on deeply nested expressions like `----...1` or `2^2^...1`.
