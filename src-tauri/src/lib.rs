@@ -68,7 +68,11 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn save_file(app: tauri::AppHandle, filename: String, bytes: Vec<u8>) -> Result<bool, String> {
+async fn save_file(
+    app: tauri::AppHandle,
+    filename: String,
+    bytes: Vec<u8>,
+) -> Result<bool, String> {
     let mut dialog = app.dialog().file().set_file_name(&filename);
 
     if let Some(ext) = Path::new(&filename)
@@ -90,14 +94,22 @@ fn save_file(app: tauri::AppHandle, filename: String, bytes: Vec<u8>) -> Result<
         }
     }
 
-    let Some(file_path) = dialog.blocking_save_file() else {
+    let (tx, mut rx) = tauri::async_runtime::channel(1);
+    dialog.save_file(move |file_path| {
+        let _ = tx.try_send(file_path);
+    });
+
+    let Some(file_path) = rx.recv().await.flatten() else {
         return Ok(false);
     };
 
     let path = file_path
         .into_path()
         .map_err(|e| format!("Invalid save path: {e}"))?;
-    std::fs::write(&path, bytes).map_err(|e| format!("Failed to save file: {e}"))?;
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, bytes))
+        .await
+        .map_err(|e| format!("Save task failed: {e}"))?
+        .map_err(|e| format!("Failed to save file: {e}"))?;
     Ok(true)
 }
 
@@ -124,6 +136,17 @@ mod tests {
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert!(!info.os.is_empty());
         assert!(!info.arch.is_empty());
+    }
+
+    #[test]
+    fn save_file_command_is_async_and_send() {
+        fn assert_async_send<F, Fut>(_: F)
+        where
+            F: Fn(tauri::AppHandle, String, Vec<u8>) -> Fut,
+            Fut: std::future::Future<Output = Result<bool, String>> + Send,
+        {
+        }
+        assert_async_send(save_file);
     }
 
     #[test]
