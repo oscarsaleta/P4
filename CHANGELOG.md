@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Multi-row export legend layout** (`p4-export`): SVG, PDF, TikZ, and PNG exports now wrap legend entries across multiple rows via `layout_legend` and expand the footer height automatically, preventing right-margin overflow on 11-entry piecewise scenes and narrow exports.
 - **TikZ title comment escaping** (`p4-export`): `render_tikz` now strips `\r` and `\r\n` alongside `\n` in title comments so carriage returns cannot terminate TeX `%` comments.
 - **SVG palette color validation** (`p4-export`): `render_svg` now validates palette hex strings via `Rgb::from_hex` consistently with PDF, TikZ, and PNG exporters.
 - **Flow arrow placement across non-finite gaps** (`p4-export`): `flow_arrow_triangles` now splits polylines at non-finite vertices (matching `split_screen_runs`) and shares the 64-arrow cap across runs, preventing arrows from bridging across `NaN`/`Inf` breaks.

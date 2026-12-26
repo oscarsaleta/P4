@@ -6,9 +6,9 @@ use std::fmt::Write as _;
 use p4_engine::{PolylineDto, SingularityDto, ViewKind};
 
 use crate::geometry::{
-    direction_arrow_len, flow_arrow_triangles, format_tick, legend_entries, nice_axis_ticks,
-    singularity_color, singularity_shape, split_screen_runs, world_to_screen, ExportCamera,
-    LegendGlyph, Rgb, SingularityShape, PL_ANNULUS_RADIUS,
+    direction_arrow_len, flow_arrow_triangles, format_tick, nice_axis_ticks, singularity_color,
+    singularity_shape, split_screen_runs, world_to_screen, ExportCamera, LegendGlyph, Rgb,
+    SingularityShape, PL_ANNULUS_RADIUS,
 };
 use crate::{ExportError, ExportOptions, ExportScene};
 
@@ -238,7 +238,7 @@ pub(crate) fn render_tikz(
     scene: &ExportScene,
     options: &ExportOptions,
 ) -> Result<String, ExportError> {
-    let layout = options.resolve(&scene.view)?;
+    let layout = options.resolve(scene)?;
     let w = layout.width;
     let h = layout.height;
     let total_h = layout.total_height;
@@ -603,15 +603,16 @@ pub(crate) fn render_tikz(
         );
     }
 
-    if options.include_legend {
+    if let Some(ref legend) = layout.legend {
         let sep_y = (total_h - h) * cm_scale;
         let _ = writeln!(
             body,
             "  \\draw[{fg}, opacity=0.18, line width=0.5pt] (0,{sep_y:.3}) -- ({max_x:.3},{sep_y:.3});"
         );
-        let ly = sep_y * 0.5;
-        let mut x = 14.0 * cm_scale;
-        for entry in legend_entries(pal, scene.is_piecewise()) {
+        for item in &legend.items {
+            let entry = &item.entry;
+            let x = item.x * cm_scale;
+            let ly = (total_h - h - item.y_offset) * cm_scale;
             let cname = colors.intern(&entry.color)?;
             let r = 4.0 * cm_scale;
             match entry.glyph {
@@ -708,7 +709,6 @@ pub(crate) fn render_tikz(
                 x + 14.0 * cm_scale,
                 tex_escape(entry.label),
             );
-            x += (18.0 + (entry.label.len() as f64) * 6.5 + 10.0) * cm_scale;
         }
     }
 

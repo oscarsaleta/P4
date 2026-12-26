@@ -9,9 +9,9 @@ use std::fmt::Write as _;
 use p4_engine::{PolylineDto, SingularityDto, ViewKind};
 
 use crate::geometry::{
-    direction_arrow_len, flow_arrow_triangles, format_tick, legend_entries, nice_axis_ticks,
-    singularity_color, singularity_shape, split_screen_runs, world_to_screen, ExportCamera,
-    LegendGlyph, Rgb, SingularityShape, PL_ANNULUS_RADIUS,
+    direction_arrow_len, flow_arrow_triangles, format_tick, nice_axis_ticks, singularity_color,
+    singularity_shape, split_screen_runs, world_to_screen, ExportCamera, LegendGlyph, Rgb,
+    SingularityShape, PL_ANNULUS_RADIUS,
 };
 use crate::{ExportError, ExportOptions, ExportScene};
 
@@ -283,7 +283,7 @@ pub(crate) fn render_pdf(
     scene: &ExportScene,
     options: &ExportOptions,
 ) -> Result<Vec<u8>, ExportError> {
-    let layout = options.resolve(&scene.view)?;
+    let layout = options.resolve(scene)?;
     let w = layout.width;
     let h = layout.height;
     let total_h = layout.total_height;
@@ -561,16 +561,17 @@ pub(crate) fn render_pdf(
         content.push_str("Q\n");
     }
 
-    if options.include_legend {
+    if let Some(ref legend) = layout.legend {
         let sep_y = total_h - h;
         content.push_str("q /GS20 gs\n");
         set_stroke(&mut content, &pal.foreground)?;
         let _ = writeln!(content, "1 w [] 0 d 0 {sep_y:.2} m {w:.2} {sep_y:.2} l S");
         content.push_str("Q\n");
 
-        let ly = sep_y - 22.0;
-        let mut x = 14.0;
-        for entry in legend_entries(pal, scene.is_piecewise()) {
+        for item in &legend.items {
+            let entry = &item.entry;
+            let x = item.x;
+            let ly = sep_y - item.y_offset - 4.0;
             match entry.glyph {
                 LegendGlyph::Square => {
                     set_fill(&mut content, &entry.color)?;
@@ -659,7 +660,6 @@ pub(crate) fn render_pdf(
             }
             set_fill(&mut content, &pal.foreground)?;
             draw_text(&mut content, x + 14.0, ly, 10.0, entry.label);
-            x += 18.0 + (entry.label.len() as f64) * 6.2 + 10.0;
         }
     }
 

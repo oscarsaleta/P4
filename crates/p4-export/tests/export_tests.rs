@@ -74,9 +74,13 @@ fn svg_pdf_tikz_png_export_across_views() {
 
         // SVG
         let svg = render_svg(&scene, &opts).unwrap();
+        let expected_h = 360
+            + p4_export::geometry::layout_legend(&scene.palette, false, 480.0)
+                .height
+                .round() as u32;
         assert!(svg.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
         assert!(svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\""));
-        assert!(svg.contains("width=\"480\" height=\"398\""));
+        assert!(svg.contains(&format!("width=\"480\" height=\"{expected_h}\"")));
         assert!(svg.contains("<title>Saddle ("));
         assert!(svg.contains("Saddle</text>"));
         assert!(svg.ends_with("</svg>\n"));
@@ -140,7 +144,7 @@ fn svg_pdf_tikz_png_export_across_views() {
                     let w = u32::from_be_bytes(data[0..4].try_into().unwrap());
                     let h = u32::from_be_bytes(data[4..8].try_into().unwrap());
                     assert_eq!(w, 960);
-                    assert_eq!(h, 796); // (360 + 38) * 2
+                    assert_eq!(h, expected_h * 2);
                 }
                 b"IDAT" => saw_idat = true,
                 b"IEND" => saw_iend = true,
@@ -368,4 +372,60 @@ fn tikz_strips_carriage_returns_from_title_comment() {
         comment.starts_with("% ") && comment.contains("\\write18{bad}"),
         "injected command escaped title comment: {comment}"
     );
+}
+
+#[test]
+fn legend_wraps_across_multiple_rows_for_piecewise_and_narrow_exports() {
+    let pal = p4_engine::ColorPalette::default();
+    let single = p4_export::geometry::layout_legend(&pal, false, 800.0);
+    assert_eq!(single.height, 38.0);
+    assert!(single
+        .items
+        .iter()
+        .all(|it| (it.y_offset - 19.0).abs() < 1e-9));
+
+    let pw = p4_export::geometry::layout_legend(&pal, true, 800.0);
+    assert_eq!(pw.height, 60.0);
+    for it in &pw.items {
+        let right = it.x + 18.0 + (it.entry.label.len() as f64) * 6.5;
+        assert!(
+            right <= 800.0 - 14.0 + 1e-9,
+            "legend item '{}' overflowed width 800: right={right}",
+            it.entry.label
+        );
+    }
+
+    let narrow = p4_export::geometry::layout_legend(&pal, false, 300.0);
+    assert!(narrow.height > 60.0);
+
+    // Ensure all four renderers succeed with wrapped piecewise & narrow legends
+    let mut scene = build_scene("Linear Saddle", None);
+    if let Some(st) = scene.study.as_mut() {
+        st.singularities.push(p4_engine::SingularityDto {
+            kind: "fold_point".to_owned(),
+            ..st.singularities[0].clone()
+        });
+    }
+    let opts = ExportOptions {
+        width: 300,
+        height: 240,
+        include_legend: true,
+        png_scale: 1,
+        ..ExportOptions::default()
+    };
+    let svg = render_svg(&scene, &opts).unwrap();
+    let expected_h = 240 + narrow_piecewise_height(&scene.palette);
+    assert!(svg.contains(&format!("height=\"{expected_h}\"")));
+    assert!(!render_pdf(&scene, &opts).unwrap().is_empty());
+    assert!(!render_tikz(&scene, &opts).unwrap().is_empty());
+    assert_eq!(
+        &render(&scene, &opts, ExportFormat::Png).unwrap()[0..8],
+        b"\x89PNG\r\n\x1a\n"
+    );
+}
+
+fn narrow_piecewise_height(pal: &p4_engine::ColorPalette) -> u32 {
+    p4_export::geometry::layout_legend(pal, true, 300.0)
+        .height
+        .round() as u32
 }
