@@ -24,11 +24,6 @@ None — all audited P0 bugs have been resolved.
 
 ## 3. P1 — High-Severity Bugs (Wrong Math, Panics, UI Corruption, Freezes)
 
-### Engine, Import & Export (`crates/p4-engine/`, `crates/p4-export/`)
-| File & Line | Bug & Impact | Recommended Fix |
-|---|---|---|
-| `crates/p4-export/src/lib.rs:199-215`, `crates/p4-export/src/geometry.rs:22-38` | When `options.camera` is `None`, `ExportOptions::resolve` constructs `ExportCamera::default_for` without validating `view` bounds or the resulting camera; non-finite or overflowing bounds (`x_max - x_min = +inf` → `scale = 0.0`) emit literal `NaN`/`inf` into PDF/TikZ output. | Validate the resolved camera identically for both `Some` and `None`. |
-
 ### Web Frontend (`web/`)
 | File & Line | Bug & Impact | Recommended Fix |
 |---|---|---|

@@ -31,8 +31,8 @@ impl ExportCamera {
             let dx = (view.x_max - view.x_min).max(1e-6);
             let dy = (view.y_max - view.y_min).max(1e-6);
             Self {
-                cx: (view.x_min + view.x_max) / 2.0,
-                cy: (view.y_min + view.y_max) / 2.0,
+                cx: view.x_min * 0.5 + view.x_max * 0.5,
+                cy: view.y_min * 0.5 + view.y_max * 0.5,
                 scale: (width / dx).min(height / dy) * pad,
             }
         }
