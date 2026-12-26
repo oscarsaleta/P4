@@ -37,7 +37,6 @@ None — all audited P1 bugs have been resolved.
   - None — all audited P2 bugs in this group have been resolved.
 - **Web frontend (`web/`):**
   - `web/src/App.svelte:861-944`: Parameter scrubbing (`refreshAfterParamChange`) does not coordinate with `busy` (racing with active studies/separatrices) and fails to clear `arbitraryCurves`, `isoclines`, and `undoHistory` after replacing the backend `Session`.
-  - `web/src/App.svelte:511-521, 614-621, 662-682, 716-736, 1109-1141`: `undoHistory` and `orbitSeeds` desynchronize (`'both'` pushes 2 orbits / 1 seed; sidebar Undo for curves/isoclines leaves stale `undoHistory` entries; `runAutoPortrait` leaves stale `'orbit'` undo entries; `undoOrbit`/`undoLimitCycle` lack `busy` and `try/catch` guards).
 
 ---
 
