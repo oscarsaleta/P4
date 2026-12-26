@@ -267,4 +267,4 @@ Deleted immediately by Maple after running `separatrice "<sepfile>"`. Result is 
 - [`docs/standalone-tools.md`](standalone-tools.md) — pure-Rust `p4-tools` CLIs and archived legacy tool notes.
 - [`docs/architecture.md`](architecture.md) — *(archived)* legacy `P4InputVF` script generation & `QProcess` lifecycle.
 - [`docs/symbolic-maple.md`](symbolic-maple.md) — *(archived)* legacy `writelog.mpl` & `p4gcf.mpl`.
-- [`docs/known-bugs-and-debt.md`](known-bugs-and-debt.md) — *(archived)* legacy serialization & IPC bugs.
+- [`docs/known-bugs-and-debt.md`](known-bugs-and-debt.md) — current `.inp`/JSON/export bugs and technical debt audit.
