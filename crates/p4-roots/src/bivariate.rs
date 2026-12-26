@@ -224,20 +224,6 @@ fn try_exact_rational_from_mpf(x: &MpFloat) -> Option<RBig> {
     None
 }
 
-/// Convert an `MpFloat` into an exact rational `RBig` (decimal `m * 10^e` is exact!).
-fn mpf_to_rbig_exact(m: &MpFloat) -> Result<RBig, RootsError> {
-    if !m.is_finite() {
-        return Err(RootsError::InvalidInput(
-            "non-finite MpFloat coefficient".into(),
-        ));
-    }
-    if m.is_zero() {
-        return Ok(RBig::ZERO);
-    }
-    p4_poly::parser::parse_decimal_exact(&m.to_scientific_string())
-        .map_err(|e| RootsError::InvalidInput(format!("failed decimal->rational: {e}")))
-}
-
 /// Evaluate `poly(xm, y)` into a univariate `MpFloat` polynomial in `y`, zeroing
 /// coefficients dominated by cancellation noise relative to the largest term contributing
 /// to that `y`-power (so identically vanishing irrational fibers become `Poly1::zero()`).
@@ -471,14 +457,48 @@ pub fn solve_bivariate_rbig(
                 }
             } else {
                 let xm = xr.to_mpf(work);
-                let qy = q.eval_at_x(&mpf_to_rbig_exact(&xm)?).to_mpf_poly1(work);
+                let cancel_digits = (work / 2).max(prec + 6).min(work.saturating_sub(6));
+                let cancel_tol = MpFloat::parse_decimal(&format!("1e-{cancel_digits}"), work)?;
+                let qy = eval_poly2_at_x_mpf(q, &xm, work, &cancel_tol);
+                if qy.is_zero() || qy.degree().unwrap_or(0) == 0 {
+                    continue;
+                }
                 let tol_im = MpFloat::parse_decimal(&format!("1e-{}", prec + 4), work)?;
                 let dedup = MpFloat::parse_decimal(&format!("1e-{}", prec + 4), work)?;
-                for ym in real_roots_aberth_mpf(&qy, &tol_im, &dedup)? {
-                    out.push(RealPoint::Numeric {
-                        x: xm.clone(),
-                        y: ym,
-                    });
+                let candidates = match real_roots_aberth_mpf(&qy, &tol_im, &dedup) {
+                    Ok(ys) => ys,
+                    Err(RootsError::ConvergenceFailed(_)) => continue,
+                    Err(e) => return Err(e),
+                };
+                if candidates.is_empty() {
+                    continue;
+                }
+                let p_m = p.to_mpf(work);
+                let q_m = q.to_mpf(work);
+                let px_m = p_m.partial_x();
+                let py_m = p_m.partial_y();
+                let qx_m = q_m.partial_x();
+                let qy_m = q_m.partial_y();
+                let tol_match = MpFloat::parse_decimal(&format!("1e-{}", prec.max(6)), work)?;
+                let sys = SystemWithJac {
+                    p: &p_m,
+                    q: &q_m,
+                    px: &px_m,
+                    py: &py_m,
+                    qx: &qx_m,
+                    qy: &qy_m,
+                };
+                for ym in candidates {
+                    let (xm_p, ym_p) = polish_2d_newton(&sys, xm.clone(), ym, work);
+                    let rp = p_m.eval(&xm_p, &ym_p).abs();
+                    let rq = q_m.eval(&xm_p, &ym_p).abs();
+                    if rp <= tol_match && rq <= tol_match {
+                        if let Some((rx, ry)) = try_exact_point(p, q, &xm_p, &ym_p) {
+                            out.push(RealPoint::Exact { x: rx, y: ry });
+                        } else {
+                            out.push(RealPoint::Numeric { x: xm_p, y: ym_p });
+                        }
+                    }
                 }
             }
         }
@@ -660,21 +680,6 @@ fn dedup_and_sort_points(
     out
 }
 
-trait ToMpfPoly1 {
-    fn to_mpf_poly1(&self, prec: usize) -> Poly1<MpFloat>;
-}
-
-impl ToMpfPoly1 for Poly1<RBig> {
-    fn to_mpf_poly1(&self, prec: usize) -> Poly1<MpFloat> {
-        Poly1::from_dense(
-            self.coeffs()
-                .iter()
-                .map(|c| MpFloat::from_rbig(c, prec))
-                .collect(),
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -698,5 +703,24 @@ mod tests {
             5,
             "expected 5 real roots from solve_bivariate_rbig, got {full_pts:?}"
         );
+    }
+
+    #[test]
+    fn univariate_p_branch_rejects_spurious_asymptote_and_keeps_true_roots() {
+        // Leading y-coeff of Q vanishes at x = ±sqrt(2), leaving Q = 1 != 0 (no real roots).
+        let p_empty = parse_poly2_exact("x^2 - 2").unwrap();
+        let q_empty = parse_poly2_exact("(x^2 - 2)*y + 1").unwrap();
+        let empty = solve_bivariate_rbig(&p_empty, &q_empty, 12, 48).unwrap();
+        assert!(empty.is_empty(), "expected no roots, got {empty:?}");
+
+        // Leading y^2-coeff of Q vanishes at x = ±sqrt(2), leaving Q = y - 1 => (±sqrt(2), 1).
+        let q_true = parse_poly2_exact("(x^2 - 2)*y^2 + y - 1").unwrap();
+        let found = solve_bivariate_rbig(&p_empty, &q_true, 12, 48).unwrap();
+        assert_eq!(found.len(), 2, "expected 2 roots, got {found:?}");
+        for pt in &found {
+            let (x, y) = pt.to_f64();
+            assert!((x * x - 2.0).abs() < 1e-10);
+            assert!((y - 1.0).abs() < 1e-10);
+        }
     }
 }
