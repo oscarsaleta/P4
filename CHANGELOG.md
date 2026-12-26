@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Separatrix GCF sign orientation** (`p4-ode`): `plot_singularity_separatrices` now flips separatrix stability and integration direction when `use_original_vf = true` and `G < 0`, preventing separatrices from integrating back into the singularity, and `continue_separatrix` now honors `last.dir`.
 - **Blow-up divisor root tolerance scaling** (`p4-analysis`): `real_roots_sorted_f64` now scales `res_tol` directly with `max_c` instead of `max_c.max(1.0)`, preventing spurious real roots on unnormalized vector fields with small coefficients (`< 1e-8`).
 - **Univariate-`P` bivariate residual verification** (`p4-roots`): the `p.degree_y() == 0` irrational-root branch in `solve_bivariate_rbig` now strips cancellation noise, polishes candidates via 2D Newton, and checks `|P|`/`|Q|` residuals before accepting, eliminating spurious huge solutions when `Q`'s leading `y`-coefficient vanishes at an irrational `x` root.
 - **Bivariate irrational fiber recovery** (`p4-roots`): `solve_bivariate_with_shear` now strips cancellation noise when evaluating substituted polynomials at irrational `u` roots and gathers candidates from `qs_y` when `ps_y` drops degree, recovering all roots on vanishing fibers such as `(x^2 - 2)^2 (y - 1) = 0, (y^2 - 3)^2 (x - 1) = 0`.
