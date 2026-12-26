@@ -27,7 +27,6 @@ None — all audited P0 bugs have been resolved.
 ### Engine, Import & Export (`crates/p4-engine/`, `crates/p4-export/`)
 | File & Line | Bug & Impact | Recommended Fix |
 |---|---|---|
-| `crates/p4-engine/src/inp.rs:169-189` | `read_expr_items` splits the first line on whitespace whenever `toks.len() == count` and the next line parses as `usize` or contains `'('`. In multi-line P5 `.inp` files, a multi-token expression like `"1 / 2"` followed by `"3"` or `"sqrt(2)"` is mis-split into 3 parameter values, corrupting the rest of the file. | Only use single-line tokenization when `lines.len()` cannot satisfy the multi-line count or via stricter structural lookahead. |
 | `crates/p4-export/src/png.rs:285-296, 382-400` | `Canvas::fill_circle` and `Canvas::draw_text` add `pad` / `ry * s` after saturating `f64 as i32` casts. Far off-screen coordinates (`>= 2.15e9 px` under deep zoom/pan) panic with `i32` overflow in debug builds and wrap in release builds. | Guard off-screen coordinates or use saturating `i32` arithmetic. |
 | `crates/p4-export/src/lib.rs:199-215`, `crates/p4-export/src/geometry.rs:22-38` | When `options.camera` is `None`, `ExportOptions::resolve` constructs `ExportCamera::default_for` without validating `view` bounds or the resulting camera; non-finite or overflowing bounds (`x_max - x_min = +inf` → `scale = 0.0`) emit literal `NaN`/`inf` into PDF/TikZ output. | Validate the resolved camera identically for both `Some` and `None`. |
 

@@ -902,3 +902,117 @@ fn piecewise_auto_portrait_preserves_original_singularity_indices() {
         assert_ne!(conn.from_sing, virt_idx);
     }
 }
+
+#[test]
+fn p5_multiline_param_values_preserve_spaced_expressions() {
+    let p5_ml = "\
+P5
+0
+1
+1
+2
+1
+x
+400
+3
+a
+b
+c
+2
+0 -1
+1 1
+0
+1
+8
+0.01
+0
+10
+10
+10
+5
+a*x - y
+b*y + c
+0
+1 / 2
+3
+sqrt(2)
+1
+8
+0.01
+0
+10
+10
+10
+5
+-x
+-y
+0
+1 / 3
+4
+sqrt(3)
+0
+";
+    let proj = import_inp(p5_ml).unwrap();
+    assert_eq!(proj.vector_fields.len(), 2);
+    assert_eq!(
+        proj.vector_fields[0]
+            .params
+            .iter()
+            .map(|p| (p.label.as_str(), p.value.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("a", "1 / 2"), ("b", "3"), ("c", "sqrt(2)")]
+    );
+    assert_eq!(
+        proj.vector_fields[1]
+            .params
+            .iter()
+            .map(|p| (p.label.as_str(), p.value.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("a", "1 / 3"), ("b", "4"), ("c", "sqrt(3)")]
+    );
+
+    // Compact single-line param lists still work.
+    let p5_compact = "\
+P5
+0
+1 1
+2 1
+x 100
+2
+a b
+2
+0 -1
+1 1
+0
+1 8 0.01 0
+10 10 10 5
+a*x
+b*y
+0
+1 2
+1 8 0.01 0
+10 10 10 5
+-a*x
+-b*y
+0
+3 4
+0
+";
+    let proj_c = import_inp(p5_compact).unwrap();
+    assert_eq!(
+        proj_c.vector_fields[0]
+            .params
+            .iter()
+            .map(|p| (p.label.as_str(), p.value.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("a", "1"), ("b", "2")]
+    );
+    assert_eq!(
+        proj_c.vector_fields[1]
+            .params
+            .iter()
+            .map(|p| (p.label.as_str(), p.value.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("a", "3"), ("b", "4")]
+    );
+}

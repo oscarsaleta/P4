@@ -169,23 +169,66 @@ fn parse_float_or_null(tok: &str, default: f64, name: &str) -> Result<f64, Engin
         .map_err(|_| EngineError::InpParse(format!("invalid {name}: '{tok}'")))
 }
 
+fn is_splittable_expr_list(toks: &[&str], count: usize) -> bool {
+    if count <= 1 || toks.len() != count {
+        return false;
+    }
+    toks.iter().all(|tok| {
+        !matches!(*tok, "+" | "-" | "*" | "/" | "^")
+            && !tok.starts_with(['+', '*', '/', '^'])
+            && !tok.ends_with(['+', '*', '/', '^'])
+    })
+}
+
+fn looks_like_vf_settings_header(line: &str) -> bool {
+    let toks: Vec<&str> = line.split_whitespace().collect();
+    toks.len() == 4
+        && toks[0].parse::<i32>().is_ok()
+        && toks[1].parse::<usize>().is_ok()
+        && (toks[2] == "(null)" || toks[2].parse::<f64>().is_ok())
+        && toks[3].parse::<i32>().is_ok()
+}
+
+#[derive(Clone, Copy)]
+enum ExprListContext {
+    ParamLabels,
+    VfParams { has_more_vfs: bool },
+}
+
 fn read_expr_items(
     lines: &[&str],
     idx: &mut usize,
     count: usize,
     name: &str,
+    ctx: ExprListContext,
 ) -> Result<Vec<String>, EngineError> {
     if count == 0 {
         return Ok(Vec::new());
     }
     let first = next_line(lines, idx, name)?;
+    if count == 1 {
+        return Ok(vec![clean_null(first)]);
+    }
     let toks: Vec<&str> = first.split_whitespace().collect();
-    // Support compact single-line format when `first` holds `count` tokens and
-    // is NOT a multi-line file where each item sits on its own line.
-    let next_looks_like_region_or_count = lines
-        .get(*idx)
-        .is_some_and(|l| l.parse::<usize>().is_ok() || l.contains('('));
-    if toks.len() == count && (count == 1 || next_looks_like_region_or_count) {
+    let allow_single_line = is_splittable_expr_list(&toks, count)
+        && match ctx {
+            ExprListContext::ParamLabels => {
+                lines.get(*idx).is_some_and(|l| l.parse::<usize>().is_ok())
+            }
+            ExprListContext::VfParams { has_more_vfs } => {
+                let remaining = lines.len().saturating_sub(*idx);
+                remaining < count - 1
+                    || (has_more_vfs
+                        && lines
+                            .get(*idx)
+                            .copied()
+                            .is_some_and(looks_like_vf_settings_header))
+                    || (!has_more_vfs
+                        && remaining == 1
+                        && lines.get(*idx).is_some_and(|l| l.parse::<usize>().is_ok()))
+            }
+        };
+    if allow_single_line {
         return Ok(toks.into_iter().map(clean_null).collect());
     }
     let mut out = Vec::with_capacity(count);
@@ -363,7 +406,13 @@ fn import_p5(lines: &[&str]) -> Result<Project, EngineError> {
     let num_params: usize = next_line(lines, &mut i, "numParams")?
         .parse()
         .map_err(|_| EngineError::InpParse("invalid numParams".into()))?;
-    let param_labels = read_expr_items(lines, &mut i, num_params, "param labels")?;
+    let param_labels = read_expr_items(
+        lines,
+        &mut i,
+        num_params,
+        "param labels",
+        ExprListContext::ParamLabels,
+    )?;
 
     let num_vf_regions: usize = next_line(lines, &mut i, "numVFRegions")?
         .parse()
@@ -449,6 +498,9 @@ fn import_p5(lines: &[&str]) -> Result<Project, EngineError> {
             &mut i,
             num_params,
             &format!("vf[{v_idx}] param values"),
+            ExprListContext::VfParams {
+                has_more_vfs: v_idx + 1 < num_vf,
+            },
         )?;
         let params: Vec<ParamSpec> = param_labels
             .iter()
