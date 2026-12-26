@@ -193,19 +193,33 @@ impl ExportOptions {
         let width = self.width as f64;
         let height = self.height as f64;
         let cam = match self.camera {
-            Some(c) => {
-                if !c.cx.is_finite() || !c.cy.is_finite() || !c.scale.is_finite() || c.scale <= 0.0
+            Some(c) => c,
+            None => {
+                if view.kind != p4_engine::ViewKind::Disc
+                    && (!view.x_min.is_finite()
+                        || !view.x_max.is_finite()
+                        || !view.y_min.is_finite()
+                        || !view.y_max.is_finite()
+                        || view.x_max <= view.x_min
+                        || view.y_max <= view.y_min)
                 {
                     return Err(ExportError::InvalidCamera {
-                        cx: c.cx,
-                        cy: c.cy,
-                        scale: c.scale,
+                        cx: view.x_min * 0.5 + view.x_max * 0.5,
+                        cy: view.y_min * 0.5 + view.y_max * 0.5,
+                        scale: 0.0,
                     });
                 }
-                c
+                ExportCamera::default_for(width, height, view)
             }
-            None => ExportCamera::default_for(width, height, view),
         };
+        if !cam.cx.is_finite() || !cam.cy.is_finite() || !cam.scale.is_finite() || cam.scale <= 0.0
+        {
+            return Err(ExportError::InvalidCamera {
+                cx: cam.cx,
+                cy: cam.cy,
+                scale: cam.scale,
+            });
+        }
         let legend_height = if self.include_legend { 38.0 } else { 0.0 };
         let png_scale = u32::from(self.png_scale.clamp(1, 4));
         Ok(ResolvedLayout {

@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Default export camera validation** (`p4-export`): `ExportOptions::resolve` now validates non-disc `view` bounds and validates the resolved camera identically for both explicit and default cameras (with overflow-safe midpoints in `ExportCamera::default_for`), preventing `NaN`/`inf` output in SVG, PDF, TikZ, and PNG exports.
 - **PNG rasterizer off-screen `i32` overflow** (`p4-export`): `Canvas::fill_circle`, `draw_text`, `fill_rect`, and `fill_poly` now guard finiteness and clip bounding boxes in `f64` before casting to `i32` (with checked pixel offsets in `draw_text`), eliminating panics and coordinate wrap under deep zoom/pan.
 - **Multi-line P5 `.inp` parameter expression parsing** (`p4-engine`): `read_expr_items` now rejects operator-containing token lists and uses structural lookahead (`ParamLabels` vs. `VfParams`) so spaced multi-line expressions like `"1 / 2"` followed by `"3"` or `"sqrt(2)"` are no longer mis-split.
 - **Singularity index preservation in piecewise systems** (`p4-engine`): `plot_all_separatrices` and `auto_portrait` now remap `sing_index` and `SaddleConnection::{from_sing, to_sing}` back to original `self.singularities` indices after filtering virtual singularities, and `plot_singularity_separatrices` stamps `sing_index` consistently.

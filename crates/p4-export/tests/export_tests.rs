@@ -240,3 +240,58 @@ fn png_handles_extreme_offscreen_coords_without_overflow_panic() {
     let png = render(&scene, &opts, ExportFormat::Png).unwrap();
     assert_eq!(&png[0..8], b"\x89PNG\r\n\x1a\n");
 }
+
+#[test]
+fn default_camera_rejects_nan_overflowing_and_inverted_view_bounds() {
+    let base = build_scene("Linear Saddle", None);
+    let bad_views = [
+        p4_engine::ViewSettings {
+            kind: p4_engine::ViewKind::Plane,
+            x_min: f64::NAN,
+            x_max: 1.0,
+            y_min: -1.0,
+            y_max: 1.0,
+            ..p4_engine::ViewSettings::default()
+        },
+        p4_engine::ViewSettings {
+            kind: p4_engine::ViewKind::Plane,
+            x_min: -1e308,
+            x_max: 1e308,
+            y_min: -1.0,
+            y_max: 1.0,
+            ..p4_engine::ViewSettings::default()
+        },
+        p4_engine::ViewSettings {
+            kind: p4_engine::ViewKind::Plane,
+            x_min: 5.0,
+            x_max: -5.0,
+            y_min: -1.0,
+            y_max: 1.0,
+            ..p4_engine::ViewSettings::default()
+        },
+    ];
+    let opts = ExportOptions {
+        camera: None,
+        ..ExportOptions::default()
+    };
+    for view in bad_views {
+        let mut scene = base.clone();
+        scene.view = view;
+        assert!(matches!(
+            render_svg(&scene, &opts),
+            Err(ExportError::InvalidCamera { .. })
+        ));
+        assert!(matches!(
+            render_pdf(&scene, &opts),
+            Err(ExportError::InvalidCamera { .. })
+        ));
+        assert!(matches!(
+            render_tikz(&scene, &opts),
+            Err(ExportError::InvalidCamera { .. })
+        ));
+        assert!(matches!(
+            render(&scene, &opts, ExportFormat::Png),
+            Err(ExportError::InvalidCamera { .. })
+        ));
+    }
+}
