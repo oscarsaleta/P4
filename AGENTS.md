@@ -38,7 +38,8 @@ Read **only** the docs relevant to your task before editing code:
 | Numerical rigor, perf rules, Rust hygiene, canonical ODE benchmark suite, PR workflow | [`docs/engineering-standards.md`](docs/engineering-standards.md) |
 | Roadmap & modernization record | [`docs/modernization-and-rust-roadmap.md`](docs/modernization-and-rust-roadmap.md) |
 | Post-v9.0 roadmap, deferred items, and proposed enhancements | [`docs/next-steps-plan.md`](docs/next-steps-plan.md) |
-| `p4-tools` CLIs & archived legacy C++/Qt/Maple reference | [`docs/standalone-tools.md`](docs/standalone-tools.md), `docs/architecture.md`, `docs/numerical-core.md`, `docs/symbolic-maple.md`, `docs/build-and-macos-porting.md`, `docs/known-bugs-and-debt.md` |
+| Active bugs, edge cases, and technical debt audit | [`docs/known-bugs-and-debt.md`](docs/known-bugs-and-debt.md) |
+| `p4-tools` CLIs & archived legacy C++/Qt/Maple reference | [`docs/standalone-tools.md`](docs/standalone-tools.md), `docs/architecture.md`, `docs/numerical-core.md`, `docs/symbolic-maple.md`, `docs/build-and-macos-porting.md` |
 
 ---
 
