@@ -67,6 +67,21 @@ fn open_external_url(url: String) -> Result<(), String> {
         .map_err(|e| format!("Failed to open browser: {e}"))
 }
 
+fn file_filter_for_filename(filename: &str) -> Option<(&'static str, &'static [&'static str])> {
+    let ext = Path::new(filename)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)?;
+    match ext.as_str() {
+        "json" => Some(("P4 Project", &["json"])),
+        "svg" => Some(("SVG Vector Image", &["svg"])),
+        "pdf" => Some(("PDF Document", &["pdf"])),
+        "tex" => Some(("LaTeX / TikZ Source", &["tex"])),
+        "png" => Some(("PNG Image", &["png"])),
+        _ => None,
+    }
+}
+
 #[tauri::command]
 async fn save_file(
     app: tauri::AppHandle,
@@ -75,23 +90,8 @@ async fn save_file(
 ) -> Result<bool, String> {
     let mut dialog = app.dialog().file().set_file_name(&filename);
 
-    if let Some(ext) = Path::new(&filename)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase)
-    {
-        match ext.as_str() {
-            "json" => {
-                dialog = dialog.add_filter("P4 Project", &["json"]);
-            }
-            "svg" => {
-                dialog = dialog.add_filter("SVG Vector Image", &["svg"]);
-            }
-            "png" => {
-                dialog = dialog.add_filter("PNG Image", &["png"]);
-            }
-            _ => {}
-        }
+    if let Some((label, exts)) = file_filter_for_filename(&filename) {
+        dialog = dialog.add_filter(label, exts);
     }
 
     let (tx, mut rx) = tauri::async_runtime::channel(1);
@@ -195,5 +195,31 @@ mod tests {
             "a".repeat(MAX_EXTERNAL_URL_LEN)
         );
         assert!(validate_external_url(&too_long).is_err());
+    }
+
+    #[test]
+    fn file_filter_covers_all_export_extensions() {
+        assert_eq!(
+            file_filter_for_filename("portrait.json"),
+            Some(("P4 Project", &["json"][..]))
+        );
+        assert_eq!(
+            file_filter_for_filename("portrait.svg"),
+            Some(("SVG Vector Image", &["svg"][..]))
+        );
+        assert_eq!(
+            file_filter_for_filename("portrait.PDF"),
+            Some(("PDF Document", &["pdf"][..]))
+        );
+        assert_eq!(
+            file_filter_for_filename("portrait.TEX"),
+            Some(("LaTeX / TikZ Source", &["tex"][..]))
+        );
+        assert_eq!(
+            file_filter_for_filename("portrait@2x.png"),
+            Some(("PNG Image", &["png"][..]))
+        );
+        assert_eq!(file_filter_for_filename("README"), None);
+        assert_eq!(file_filter_for_filename("archive.zip"), None);
     }
 }

@@ -34,7 +34,7 @@ None — all audited P1 bugs have been resolved.
 - **ODE & integration (`crates/p4-ode/`):**
   - None — all audited P2 bugs in this group have been resolved.
 - **Engine, export & desktop (`crates/p4-engine/`, `crates/p4-export/`, `crates/p4-wasm/`, `src-tauri/`):**
-  - `src-tauri/src/lib.rs:79-89`: Desktop `save_file` dialog registers filters for `.json`, `.svg`, and `.png` but omits `.pdf` and `.tex`.
+  - None — all audited P2 bugs in this group have been resolved.
 - **Web frontend (`web/`):**
   - `web/src/App.svelte:861-944`: Parameter scrubbing (`refreshAfterParamChange`) does not coordinate with `busy` (racing with active studies/separatrices) and fails to clear `arbitraryCurves`, `isoclines`, and `undoHistory` after replacing the backend `Session`.
   - `web/src/App.svelte:511-521, 614-621, 662-682, 716-736, 1109-1141`: `undoHistory` and `orbitSeeds` desynchronize (`'both'` pushes 2 orbits / 1 seed; sidebar Undo for curves/isoclines leaves stale `undoHistory` entries; `runAutoPortrait` leaves stale `'orbit'` undo entries; `undoOrbit`/`undoLimitCycle` lack `busy` and `try/catch` guards).

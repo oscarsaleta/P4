@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Desktop save dialog filters for PDF and LaTeX/TikZ** (`src-tauri`): `save_file` now registers file-extension filters for `.pdf` and `.tex` alongside `.json`, `.svg`, and `.png`.
 - **View-bound validation and arbitrary-curve study guard** (`p4-engine`): `validate_view` now rejects inverted or degenerate bounds (`x_min >= x_max` or `y_min >= y_max`), and `Session::compute_arbitrary_curve` now returns `EngineError::NotStudied` before `study()` instead of evaluating against empty parameters.
 - **Legacy `.inp` validation and final curve `numPoints` lookahead** (`p4-engine`, `p4-wasm`, `p4-tools`): `import_inp` now rejects zero `p`/`q` weights, `num_vf == 0`, and non-finite floats (`NaN`/`inf`), avoids misreading `numParams` as `num_points` when the final P5 separating curve omits `numPoints`, and validates imported projects through `Session::new` in `import_inp_json` and `p4 convert`.
 - **PNG pixel budget guard** (`p4-export`): `render_png` now enforces `MAX_PNG_PIXELS` (`33,554,432` px) with checked multiplication before allocating the canvas buffer, returning `ExportError::InvalidDimensions` instead of OOM-aborting on `wasm32` at extreme `width × height × png_scale` settings.
