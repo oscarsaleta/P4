@@ -1582,3 +1582,40 @@ fn ode_validation_rejects_invalid_inputs_without_panicking() {
         Err(OdeError::InvalidInput(_))
     ));
 }
+
+#[test]
+fn chart_projections_avoid_overflow_and_preserve_pl_relative_accuracy() {
+    let inv_sqrt2 = std::f64::consts::FRAC_1_SQRT_2;
+
+    let p = p4_ode::r2_to_psphere(1e200, 1e200);
+    assert!(p.iter().all(|v| v.is_finite()));
+    assert!((p[0] - inv_sqrt2).abs() < 1e-12);
+    assert!((p[1] - inv_sqrt2).abs() < 1e-12);
+    assert_eq!(p[2], 1.0 / 1.0_f64.hypot(1e200_f64.hypot(1e200)));
+
+    for proj in [
+        p4_ode::charts::u1_to_psphere(1e200, 1e200),
+        p4_ode::charts::v1_to_psphere(1e200, 1e200),
+        p4_ode::charts::u2_to_psphere(1e200, 1e200),
+        p4_ode::charts::v2_to_psphere(1e200, 1e200),
+    ] {
+        assert!(proj.iter().all(|v| v.is_finite()));
+        let n = (proj[0] * proj[0] + proj[1] * proj[1] + proj[2] * proj[2]).sqrt();
+        assert!((n - 1.0).abs() < 1e-12, "unit norm violated: {n}");
+    }
+
+    // Extreme PL (1, 2) point where absolute 1e-14 tol fails completely
+    let (x, y) = (1e20_f64, 1e40_f64);
+    let p4_ode::SpherePoint::PlCylinder { r, .. } = r2_to_plsphere(x, y, 1, 2) else {
+        panic!("expected PlCylinder");
+    };
+    assert!(r.is_finite() && r > 0.0);
+    let res = (x * r).powi(2) + (y * r * r).powi(2) - 1.0;
+    assert!(res.abs() < 1e-12, "PL residual too large: {res}");
+
+    let p4_ode::SpherePoint::PlCylinder { r: r_axis, .. } = r2_to_plsphere(1e16, 0.0, 1, 2) else {
+        panic!("expected PlCylinder on x-axis");
+    };
+    let rel_err = (r_axis - 1e-16).abs() / 1e-16;
+    assert!(rel_err < 1e-12, "PL relative error too large: {rel_err}");
+}
