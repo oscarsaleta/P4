@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Aberth–Ehrlich overflow detection** (`p4-roots`): `real_roots_aberth_f64` and `real_roots_aberth_mpf` now detect monic normalization overflow and skipped/non-finite root updates, returning `Err(RootsError::ConvergenceFailed)` instead of silently exiting with `Ok(vec![])`.
+
 ## [9.2.0] - 2026-12-26
 
 Minor feature release completing the post-v9.0 modernization roadmap: pure-Rust publication exports (`p4-export`), expanded `p4` CLI (`render`/`batch`), DOP853 integrator with FSAL & dense output, full Filippov sliding-mode integration, Krawczyk/RUR bivariate root solvers, singular-point curve branch following, Criterion benchmarks & optional `rayon` parallelism, KaTeX typesetting, shareable URLs, desktop update checker, UI refinements, and P0 stability fixes.

@@ -333,3 +333,40 @@ fn rur_exact_algebraic_identity_and_solver_parity() {
         );
     }
 }
+
+#[test]
+fn aberth_overflow_returns_convergence_error_and_handles_multiple_roots() {
+    // x^20 - 1e30 overflows f64 evaluation on the initial Cauchy circle.
+    let mut coeffs = vec![0.0_f64; 21];
+    coeffs[0] = -1e30;
+    coeffs[20] = 1.0;
+    let overflow_poly = Poly1::from_dense(coeffs);
+    assert!(matches!(
+        real_roots_aberth_f64(&overflow_poly, 1e-6, 1e-6),
+        Err(RootsError::ConvergenceFailed(_))
+    ));
+
+    // Monic normalization overflow: leading coefficient tiny relative to constant term.
+    let monic_overflow = Poly1::from_dense(vec![1.0, 0.0, 1e-308]);
+    assert!(matches!(
+        real_roots_aberth_f64(&monic_overflow, 1e-6, 1e-6),
+        Err(RootsError::ConvergenceFailed(_))
+    ));
+
+    // Exact multiple root (x - 1)^2 must still succeed in both f64 and MpFloat.
+    let mult_f64 = Poly1::from_dense(vec![1.0, -2.0, 1.0]);
+    let r_f64 = real_roots_aberth_f64(&mult_f64, 1e-4, 1e-4).unwrap();
+    assert_eq!(r_f64.len(), 1);
+    assert!((r_f64[0] - 1.0).abs() < 1e-6);
+
+    let digits = 40;
+    let mult_mpf = Poly1::from_dense(vec![
+        MpFloat::from_i64(1, digits),
+        MpFloat::from_i64(-2, digits),
+        MpFloat::from_i64(1, digits),
+    ]);
+    let tol = MpFloat::parse_decimal("1e-10", digits).unwrap();
+    let r_mpf = real_roots_aberth_mpf(&mult_mpf, &tol, &tol).unwrap();
+    assert_eq!(r_mpf.len(), 1);
+    assert!((r_mpf[0].to_f64_lossy() - 1.0).abs() < 1e-10);
+}

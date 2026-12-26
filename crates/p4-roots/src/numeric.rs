@@ -67,6 +67,11 @@ pub fn real_roots_aberth_f64(
         reals.push(0.0);
     }
     let reduced = Poly1::from_dense(poly.coeffs()[first_nz..].to_vec()).monic();
+    if !reduced.all_finite() {
+        return Err(RootsError::ConvergenceFailed(
+            "monic normalization overflowed".into(),
+        ));
+    }
     let deg = reduced.degree().unwrap_or(0);
     if deg == 0 {
         return Ok(reals);
@@ -93,13 +98,25 @@ pub fn real_roots_aberth_f64(
         })
         .collect();
 
+    let mut converged = false;
+    let mut last_had_skipped = false;
     for _ in 0..MAX_ABERTH_ITERS {
         let mut max_step = 0.0_f64;
+        let mut had_skipped = false;
+        let mut any_updated = false;
         for i in 0..deg {
             let zi = z[i].clone();
             let p_val = reduced.eval_complex(&zi, &0.0);
             let dp_val = reduced.eval_deriv_complex(&zi, &0.0);
+            if !p_val.is_finite() || !dp_val.is_finite() {
+                had_skipped = true;
+                continue;
+            }
+            if p_val.re == 0.0 && p_val.im == 0.0 {
+                continue;
+            }
             let Some(ratio) = complex_div_f64(&p_val, &dp_val) else {
+                had_skipped = true;
                 continue;
             };
             let mut sum = Complex::new(0.0, 0.0);
@@ -114,19 +131,35 @@ pub fn real_roots_aberth_f64(
             }
             let denom = Complex::new(1.0, 0.0).sub_ref(&ratio.mul_ref(&sum));
             let Some(step) = complex_div_f64(&ratio, &denom) else {
+                had_skipped = true;
                 continue;
             };
             if step.is_finite() {
                 z[i] = zi.sub_ref(&step);
+                any_updated = true;
                 let mag = step.re.hypot(step.im);
                 if mag > max_step {
                     max_step = mag;
                 }
+            } else {
+                had_skipped = true;
             }
         }
-        if max_step <= 1e-14 * (1.0 + radius) {
+        last_had_skipped = had_skipped;
+        if had_skipped && !any_updated {
+            return Err(RootsError::ConvergenceFailed(
+                "Aberth-Ehrlich evaluation overflowed or produced non-finite updates".into(),
+            ));
+        }
+        if !had_skipped && max_step <= 1e-14 * (1.0 + radius) {
+            converged = true;
             break;
         }
+    }
+    if !converged && (last_had_skipped || z.iter().any(|zi| !zi.is_finite())) {
+        return Err(RootsError::ConvergenceFailed(
+            "Aberth-Ehrlich failed to converge due to non-finite iterates".into(),
+        ));
     }
 
     for zi in z {
@@ -185,6 +218,11 @@ pub fn real_roots_aberth_mpf(
         reals.push(zero.clone());
     }
     let reduced = Poly1::from_dense(poly.coeffs()[first_nz..].to_vec()).monic();
+    if !reduced.all_finite() {
+        return Err(RootsError::ConvergenceFailed(
+            "monic normalization overflowed".into(),
+        ));
+    }
     let deg = reduced.degree().unwrap_or(0);
     if deg == 0 {
         return Ok(reals);
@@ -224,13 +262,25 @@ pub fn real_roots_aberth_mpf(
     let conv_tol = MpFloat::parse_decimal(&format!("1e-{}", prec.saturating_sub(6).max(10)), prec)?;
     let one_c = Complex::from_real(one.clone());
 
+    let mut converged = false;
+    let mut last_had_skipped = false;
     for _ in 0..MAX_ABERTH_ITERS {
         let mut max_step = zero.clone();
+        let mut had_skipped = false;
+        let mut any_updated = false;
         for i in 0..deg {
             let zi = z[i].clone();
             let p_val = reduced.eval_complex(&zi, &zero);
             let dp_val = reduced.eval_deriv_complex(&zi, &zero);
+            if !p_val.is_finite() || !dp_val.is_finite() {
+                had_skipped = true;
+                continue;
+            }
+            if p_val.re.is_zero() && p_val.im.is_zero() {
+                continue;
+            }
             let Some(ratio) = complex_div_mpf(&p_val, &dp_val) else {
+                had_skipped = true;
                 continue;
             };
             let mut sum = Complex::zero_like(&zero);
@@ -245,20 +295,36 @@ pub fn real_roots_aberth_mpf(
             }
             let denom = one_c.sub_ref(&ratio.mul_ref(&sum));
             let Some(step) = complex_div_mpf(&ratio, &denom) else {
+                had_skipped = true;
                 continue;
             };
             if step.is_finite() {
                 z[i] = zi.sub_ref(&step);
+                any_updated = true;
                 let step_linf = step.re.abs().add_ref(&step.im.abs());
                 if step_linf > max_step {
                     max_step = step_linf;
                 }
+            } else {
+                had_skipped = true;
             }
         }
+        last_had_skipped = had_skipped;
+        if had_skipped && !any_updated {
+            return Err(RootsError::ConvergenceFailed(
+                "Aberth-Ehrlich evaluation overflowed or produced non-finite updates".into(),
+            ));
+        }
         let scale = one.add_ref(&radius);
-        if max_step <= conv_tol.mul_ref(&scale) {
+        if !had_skipped && max_step <= conv_tol.mul_ref(&scale) {
+            converged = true;
             break;
         }
+    }
+    if !converged && (last_had_skipped || z.iter().any(|zi| !zi.is_finite())) {
+        return Err(RootsError::ConvergenceFailed(
+            "Aberth-Ehrlich failed to converge due to non-finite iterates".into(),
+        ));
     }
 
     let polish_tol =
