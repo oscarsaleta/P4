@@ -301,6 +301,7 @@ pub fn study_vector_field_rbig(
                         q: raw.v2.q.to_f64(),
                     },
                     cylinder: (raw.cylinder.0.to_f64(), raw.cylinder.1.to_f64()),
+                    sing_inf: raw.sing_inf,
                 });
             }
             (

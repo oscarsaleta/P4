@@ -286,6 +286,42 @@ fn v1_antipodal_coordinates_and_sing_inf_coverage() {
 }
 
 #[test]
+fn pl_sing_inf_detects_and_classifies_equator_singularities() {
+    let cfg = StudyConfig {
+        p_weight: 1,
+        q_weight: 2,
+        ..StudyConfig::default()
+    };
+    let p = parse_poly2_exact("x^3 + x*y + x^2").unwrap();
+    let q = parse_poly2_exact("2*x^2*y + 2*y^2 + 3*x*y + x^3").unwrap();
+
+    let inf_r = p4_analysis::analyze_infinite_rbig(&p, &q, &cfg).unwrap();
+    assert!(inf_r.sing_inf);
+    assert!(inf_r.log.contains("Infinity is a line of singularities."));
+    assert!(inf_r
+        .u1_v1_sings
+        .iter()
+        .any(|s| s.chart() == ChartKind::U1 && (s.position().0 + 1.0).abs() < 1e-10));
+    assert!(inf_r
+        .u1_v1_sings
+        .iter()
+        .any(|s| s.chart() == ChartKind::V1 && (s.position().0 + 1.0).abs() < 1e-10));
+
+    let work = cfg.working_digits();
+    let inf_m = p4_analysis::analyze_infinite_mpf(&p.to_mpf(work), &q.to_mpf(work), &cfg).unwrap();
+    assert!(inf_m.sing_inf);
+    assert!(inf_m.log.contains("Infinity is a line of singularities."));
+    assert!(inf_m
+        .u1_v1_sings
+        .iter()
+        .any(|s| s.chart() == ChartKind::U1 && (s.position().0 + 1.0).abs() < 1e-10));
+    assert!(inf_m
+        .u1_v1_sings
+        .iter()
+        .any(|s| s.chart() == ChartKind::V1 && (s.position().0 + 1.0).abs() < 1e-10));
+}
+
+#[test]
 fn poincare_hopf_index_sum_holds_on_canonical_systems() {
     let cfg = StudyConfig::default();
 

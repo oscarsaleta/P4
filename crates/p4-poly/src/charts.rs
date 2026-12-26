@@ -38,6 +38,8 @@ pub struct PlCharts<T> {
     pub v2: Vf2<T>,
     /// Cylinder chart `(r', theta')` in `(r, cos θ, sin θ)`.
     pub cylinder: (Poly3<T>, Poly3<T>),
+    /// `true` if infinity is a line of singularities (all charts already divided by `z2` / `r`).
+    pub sing_inf: bool,
 }
 
 /// A scalar polynomial (GCF, curve, isocline) expressed across all compactification charts.
@@ -89,6 +91,21 @@ fn div_by_z2<T: RealScalar>(f: &Poly2<T>) -> Poly2<T> {
                     None
                 } else {
                     Some((*z1, z2 - 1, c.clone()))
+                }
+            })
+            .collect(),
+    )
+}
+
+fn div_poly3_by_r<T: RealScalar>(f: &Poly3<T>) -> Poly3<T> {
+    Poly3::from_terms(
+        f.terms()
+            .iter()
+            .filter_map(|(er, eco, esi, c)| {
+                if *er == 0 {
+                    None
+                } else {
+                    Some((er - 1, *eco, *esi, c.clone()))
                 }
             })
             .collect(),
@@ -264,15 +281,56 @@ pub fn pl_charts<T: RealScalar>(
         th_terms.push((base_exp.max(0) as usize, i + 1, *j, coeff.mul_ref(&p_rat)));
     }
 
+    let mut u1 = build_u1v1(1);
+    let mut v1 = build_u1v1(-1);
+    let mut u2 = build_u2v2(1);
+    let mut v2 = build_u2v2(-1);
+    let mut cylinder = (Poly3::from_terms(r_terms), Poly3::from_terms(th_terms));
+
+    let zero = proto.zero_like();
+    let sing_inf = (!p.is_zero() || !q.is_zero())
+        && u1.p.eval_at_y(&zero).is_zero()
+        && u1.q.eval_at_y(&zero).is_zero()
+        && v1.p.eval_at_y(&zero).is_zero()
+        && v1.q.eval_at_y(&zero).is_zero()
+        && u2.p.eval_at_y(&zero).is_zero()
+        && u2.q.eval_at_y(&zero).is_zero()
+        && v2.p.eval_at_y(&zero).is_zero()
+        && v2.q.eval_at_y(&zero).is_zero();
+    if sing_inf {
+        u1 = Vf2 {
+            p: div_by_z2(&u1.p),
+            q: div_by_z2(&u1.q),
+        };
+        v1 = Vf2 {
+            p: div_by_z2(&v1.p),
+            q: div_by_z2(&v1.q),
+        };
+        u2 = Vf2 {
+            p: div_by_z2(&u2.p),
+            q: div_by_z2(&u2.q),
+        };
+        v2 = Vf2 {
+            p: div_by_z2(&v2.p),
+            q: div_by_z2(&v2.q),
+        };
+        if cylinder.0.terms().iter().all(|(er, _, _, _)| *er > 0)
+            && cylinder.1.terms().iter().all(|(er, _, _, _)| *er > 0)
+        {
+            cylinder = (div_poly3_by_r(&cylinder.0), div_poly3_by_r(&cylinder.1));
+        }
+    }
+
     Ok(PlCharts {
         p_weight,
         q_weight,
         quasi_degree: c,
-        u1: build_u1v1(1),
-        v1: build_u1v1(-1),
-        u2: build_u2v2(1),
-        v2: build_u2v2(-1),
-        cylinder: (Poly3::from_terms(r_terms), Poly3::from_terms(th_terms)),
+        u1,
+        v1,
+        u2,
+        v2,
+        cylinder,
+        sing_inf,
     })
 }
 
