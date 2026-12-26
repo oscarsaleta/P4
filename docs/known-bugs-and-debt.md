@@ -18,9 +18,7 @@ All legacy C++/Qt5/Maple modules (`src-gui/`, `src-mpl/`, `compile_install_p4`, 
 
 ## 2. P0 — Critical Bugs (Deadlocks, Wrong Dynamics, Numerical Divergence)
 
-| File & Line | Bug & Impact | Recommended Fix |
-|---|---|---|
-| `crates/p4-ode/src/orbits.rs:1310-1326` | Antipodal jump across a line of singularities at infinity (`c.sing_inf == true`) multiplies `hh *= c.dir_vec_field as f64`, where `dir_vec_field = (-1)^(d - 1)` (`crates/p4-poly/src/charts.rs:164`). Because `poincare_charts` already divided out one factor of `z2`, the actual sign flip across `z2 = 0` is `(-1)^(d - 2) = -dir_vec_field`. Orbits immediately step back into `z2 < 0` and ping-pong infinitely between antipodal charts (e.g., `d = 1` `P = x, Q = y` and `d = 2` `P = x^2 + 1, Q = x*y`). Also, `dir_i8` is never negated when `hh` flips sign (reversing downstream flow arrows), and odd-degree GCF factors under `use_original_vf = true` are unaccounted for. | Multiply by `-c.dir_vec_field` (factoring in odd-degree GCF sign when `use_original_vf` is true) and negate `dir_i8` whenever `hh` flips sign. |
+None — all audited P0 bugs have been resolved.
 
 ---
 

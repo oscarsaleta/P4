@@ -709,8 +709,8 @@ pub fn integrate_orbit(
     dir: i8,
     params: &IntParams,
 ) -> Result<Orbit, OdeError> {
-    let dir_sign = if dir < 0 { -1.0 } else { 1.0 };
-    let dir_i8 = if dir < 0 { -1 } else { 1 };
+    let mut dir_sign = if dir < 0 { -1.0 } else { 1.0 };
+    let mut dir_i8 = if dir < 0 { -1 } else { 1 };
     let mut points = Vec::with_capacity(params.max_points.min(4096));
     let mut crossings = Vec::new();
     let mut stop_reason = StopReason::MaxPoints;
@@ -1311,13 +1311,35 @@ pub fn integrate_orbit(
                     let idx = vf_idx.min(sys.poincare_charts.len() - 1);
                     let c = &sys.poincare_charts[idx];
                     if c.sing_inf {
-                        // Antipodal jump across line of singularities at infinity
+                        // Antipodal jump across a line of singularities at infinity.
+                        // Because `poincare_charts` already divided out one factor of `z2`,
+                        // the desingularized time rescaling across `z2 = 0` flips by
+                        // (-1)^(d - 2 + g_eff) = -c.dir_vec_field * (-1)^g_eff, where g_eff is
+                        // the GCF degree when `use_original_vf` is enabled (and 0 otherwise).
                         let anti = [-xyz[0], -xyz[1], -xyz[2]];
                         let next_chart = select_poincare_chart(anti);
                         if let Some(ny) = psphere_to_chart(anti, next_chart) {
+                            let gcf_sign: i8 = if params.use_original_vf {
+                                let g_deg = sys
+                                    .gcf_bundles
+                                    .get(vf_idx.min(sys.gcf_bundles.len().saturating_sub(1)))
+                                    .map_or(0, |b| b.degree);
+                                if g_deg % 2 == 1 {
+                                    -1
+                                } else {
+                                    1
+                                }
+                            } else {
+                                1
+                            };
+                            let flip = -c.dir_vec_field * gcf_sign;
                             cur_chart = next_chart;
                             y = ny;
-                            hh *= c.dir_vec_field as f64;
+                            if flip < 0 {
+                                hh = -hh;
+                                dir_i8 = -dir_i8;
+                                dir_sign = -dir_sign;
+                            }
                             pending_jump = true;
                             vf_idx = sys.vf_index_in_chart(cur_chart, y);
                             stepper.reset();

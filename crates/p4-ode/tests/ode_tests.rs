@@ -1024,3 +1024,163 @@ fn dop853_vs_rk78_energy_and_eval_counts() {
         &|s| s[0] - s[0].ln() + s[1] - s[1].ln(),
     );
 }
+
+#[test]
+fn sing_inf_antipodal_jump_preserves_dynamics_and_flow_direction() {
+    let comp = Compactification::default();
+    let base_params = IntParams {
+        max_points: 300,
+        h_max: 0.05,
+        ..IntParams::default()
+    };
+
+    // 1. d = 1, sing_inf = true, no GCF: x' = x, y' = y
+    let f1 = vf("x", "y");
+    let sys1 = CompiledSystem::compile(
+        PiecewiseSystem::single(f1.clone(), f1, Poly2::from_scalar(1.0)),
+        comp,
+    )
+    .unwrap();
+    assert!(sys1.poincare_charts[0].sing_inf);
+    let orb1 = integrate_orbit(&sys1, r2_to_sphere(2.0, 0.0, comp), 1, &base_params).unwrap();
+    let jumps1: Vec<usize> = orb1
+        .points
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter_map(|(i, p)| (!p.connected).then_some(i))
+        .collect();
+    assert_eq!(jumps1.len(), 1, "expected exactly 1 antipodal jump for d=1");
+    let post1 = &orb1.points[jumps1[0]..];
+    assert!(
+        post1.iter().all(|p| p.dir == -1),
+        "expected flow dir = -1 after jump for d=1"
+    );
+    assert!(
+        post1.iter().any(|p| {
+            p4_ode::sphere_to_r2(p.point, comp).is_some_and(|[x, _]| x > -1.0 && x < 0.0)
+        }),
+        "expected post-jump orbit to enter R2 with -1 < x < 0 for d=1"
+    );
+
+    // 2. d = 2, sing_inf = true, no GCF: x' = x^2 + 1, y' = x*y
+    let f2 = vf("x^2 + 1", "x*y");
+    let sys2 = CompiledSystem::compile(
+        PiecewiseSystem::single(f2.clone(), f2, Poly2::from_scalar(1.0)),
+        comp,
+    )
+    .unwrap();
+    assert!(sys2.poincare_charts[0].sing_inf);
+    let orb2 = integrate_orbit(&sys2, r2_to_sphere(2.0, 1.0, comp), 1, &base_params).unwrap();
+    let jumps2: Vec<usize> = orb2
+        .points
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter_map(|(i, p)| (!p.connected).then_some(i))
+        .collect();
+    assert!(!jumps2.is_empty(), "expected antipodal jump for d=2");
+    // No ping-pong: consecutive jumps must be separated by many points.
+    assert!(
+        jumps2.windows(2).all(|w| w[1] - w[0] > 10),
+        "detected antipodal ping-pong for d=2: jumps at {jumps2:?}"
+    );
+    let post2 = &orb2.points[jumps2[0]..];
+    assert!(
+        post2.iter().all(|p| p.dir == 1),
+        "expected flow dir = +1 after jump for d=2"
+    );
+    let r2_xs: Vec<f64> = post2
+        .iter()
+        .enumerate()
+        .take_while(|(i, p)| *i == 0 || p.connected)
+        .filter_map(|(_, p)| p4_ode::sphere_to_r2(p.point, comp).map(|[x, _]| x))
+        .collect();
+    assert!(
+        r2_xs.iter().any(|&x| x < 0.0) && r2_xs.iter().any(|&x| x > 0.0),
+        "expected d=2 orbit to cross R2 from x < 0 to x > 0 without ping-pong"
+    );
+    assert!(
+        r2_xs.windows(2).all(|w| w[1] > w[0]),
+        "expected x strictly increasing under x' = x^2 + 1"
+    );
+
+    // 3 & 4. Reduced (x, y) with odd-degree GCF G = x (original (x^2, x*y))
+    let orig = vf("x^2", "x*y");
+    let red = vf("x", "y");
+    let gcf = parse_poly2_exact("x").unwrap().to_f64();
+    let sys_gcf = CompiledSystem::compile(PiecewiseSystem::single(orig, red, gcf), comp).unwrap();
+    assert!(sys_gcf.poincare_charts[0].sing_inf);
+
+    // 3. use_original_vf = true -> odd-degree GCF flips sign, so dir stays +1 (x' = x^2 > 0)
+    let orb_orig = integrate_orbit(
+        &sys_gcf,
+        r2_to_sphere(2.0, 0.0, comp),
+        1,
+        &IntParams {
+            use_original_vf: true,
+            ..base_params
+        },
+    )
+    .unwrap();
+    let jumps_orig: Vec<usize> = orb_orig
+        .points
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter_map(|(i, p)| (!p.connected).then_some(i))
+        .collect();
+    assert_eq!(
+        jumps_orig.len(),
+        1,
+        "expected 1 jump for GCF use_original_vf=true"
+    );
+    let post_orig = &orb_orig.points[jumps_orig[0]..];
+    assert!(
+        post_orig.iter().all(|p| p.dir == 1),
+        "expected flow dir = +1 after jump for original (x^2, x*y)"
+    );
+    let orig_xs: Vec<f64> = post_orig
+        .iter()
+        .filter_map(|p| p4_ode::sphere_to_r2(p.point, comp).map(|[x, _]| x))
+        .collect();
+    assert!(
+        orig_xs.len() >= 2 && orig_xs[0] < 0.0 && orig_xs.last().unwrap() > &orig_xs[0],
+        "expected orbit on x < 0 to move toward 0^- under x' = x^2"
+    );
+
+    // 4. use_original_vf = false -> ignores GCF, so dir flips to -1 (reduced x' = x < 0 on x < 0)
+    let orb_red = integrate_orbit(
+        &sys_gcf,
+        r2_to_sphere(2.0, 0.0, comp),
+        1,
+        &IntParams {
+            use_original_vf: false,
+            ..base_params
+        },
+    )
+    .unwrap();
+    let jumps_red: Vec<usize> = orb_red
+        .points
+        .iter()
+        .enumerate()
+        .skip(1)
+        .filter_map(|(i, p)| (!p.connected).then_some(i))
+        .collect();
+    assert_eq!(
+        jumps_red.len(),
+        1,
+        "expected 1 jump for GCF use_original_vf=false"
+    );
+    let post_red = &orb_red.points[jumps_red[0]..];
+    assert!(
+        post_red.iter().all(|p| p.dir == -1),
+        "expected flow dir = -1 after jump for reduced (x, y)"
+    );
+    assert!(
+        post_red.iter().any(|p| {
+            p4_ode::sphere_to_r2(p.point, comp).is_some_and(|[x, _]| x > -1.0 && x < 0.0)
+        }),
+        "expected reduced post-jump orbit to enter R2 with -1 < x < 0"
+    );
+}
