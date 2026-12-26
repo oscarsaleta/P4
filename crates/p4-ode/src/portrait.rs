@@ -10,6 +10,7 @@ use crate::charts::{
 };
 use crate::integrator::IntParams;
 use crate::orbits::{integrate_orbit, CompiledSystem, Orbit, OrbitPoint, StopReason};
+use crate::piecewise::CrossingEvent;
 use crate::separatrices::plot_all_separatrices;
 use crate::separatrices::SeparatrixTrace;
 use crate::OdeError;
@@ -379,6 +380,57 @@ fn trim_orbit_against_grid(
     (kept_pts, kept_uv)
 }
 
+/// Assemble backward-then-forward orbit segments into chronological forward order,
+/// negating `dir` on reversed backward points, preserving jump `connected` flags,
+/// and merging reversed backward crossings with swapped `from_region`/`to_region`.
+fn assemble_bidirectional_orbit(
+    bwd_pts: Vec<OrbitPoint>,
+    fwd_pts: Vec<OrbitPoint>,
+    bwd_crossings: &[CrossingEvent],
+    fwd_crossings: &[CrossingEvent],
+) -> (Vec<OrbitPoint>, Vec<CrossingEvent>) {
+    let mut combined_pts = Vec::with_capacity(bwd_pts.len() + fwd_pts.len());
+    let bwd_len = bwd_pts.len();
+    for rev_idx in 0..bwd_len {
+        let orig_idx = bwd_len - 1 - rev_idx;
+        let pt = bwd_pts[orig_idx];
+        let connected = if rev_idx == 0 {
+            false
+        } else {
+            bwd_pts[orig_idx + 1].connected
+        };
+        combined_pts.push(OrbitPoint {
+            connected,
+            dir: -pt.dir,
+            ..pt
+        });
+    }
+    for (idx, pt) in fwd_pts.into_iter().enumerate() {
+        if idx == 0 && !combined_pts.is_empty() {
+            continue;
+        }
+        let connected = if combined_pts.is_empty() {
+            false
+        } else {
+            pt.connected
+        };
+        combined_pts.push(OrbitPoint { connected, ..pt });
+    }
+
+    let mut crossings = Vec::with_capacity(bwd_crossings.len() + fwd_crossings.len());
+    for c in bwd_crossings.iter().rev() {
+        crossings.push(CrossingEvent {
+            from_region: c.to_region,
+            to_region: c.from_region,
+            alpha: (1.0 - c.alpha).clamp(0.0, 1.0),
+            ..*c
+        });
+    }
+    crossings.extend_from_slice(fwd_crossings);
+
+    (combined_pts, crossings)
+}
+
 /// Generate a balanced phase portrait with all separatrices, detected saddle
 /// connections, and Jobard–Lefer style evenly-spaced orbits.
 pub fn compute_auto_portrait(
@@ -467,26 +519,13 @@ pub fn compute_auto_portrait(
             continue;
         }
 
-        // Assemble backward (reversed, keeping dir = -1) -> forward (dir = +1)
-        let mut combined_pts = Vec::with_capacity(bwd_pts.len() + fwd_pts.len());
+        // Assemble backward (chronologically reversed with negated dir) -> forward.
+        let bwd_was_empty = bwd_uv.is_empty();
+        let (combined_pts, crossings) =
+            assemble_bidirectional_orbit(bwd_pts, fwd_pts, &bwd_raw.crossings, &fwd_raw.crossings);
         let mut all_uv = Vec::with_capacity(bwd_uv.len() + fwd_uv.len());
-        for (idx, pt) in bwd_pts.into_iter().rev().enumerate() {
-            combined_pts.push(OrbitPoint {
-                connected: idx > 0,
-                ..pt
-            });
-        }
         all_uv.extend(bwd_uv.into_iter().rev());
-        for (idx, pt) in fwd_pts.into_iter().enumerate() {
-            if idx == 0 && !combined_pts.is_empty() {
-                continue;
-            }
-            combined_pts.push(OrbitPoint {
-                connected: !combined_pts.is_empty(),
-                ..pt
-            });
-        }
-        all_uv.extend(fwd_uv.into_iter().skip(1));
+        all_uv.extend(fwd_uv.into_iter().skip(usize::from(!bwd_was_empty)));
 
         for uv in &all_uv {
             grid.insert(*uv);
@@ -496,7 +535,7 @@ pub fn compute_auto_portrait(
         orbits.push(Orbit {
             seed: seed_sp,
             points: combined_pts,
-            crossings: fwd_raw.crossings,
+            crossings,
             stop_reason: StopReason::MaxPoints,
         });
     }
@@ -506,4 +545,130 @@ pub fn compute_auto_portrait(
         orbits,
         connections,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::piecewise::FilippovMode;
+    use p4_analysis::ChartKind;
+    use p4_poly::parser::parse_poly2_exact;
+    use p4_poly::Vf2;
+
+    #[test]
+    fn assemble_bidirectional_orbit_flips_dir_preserves_jumps_and_merges_crossings() {
+        let sp = |x: f64| SpherePoint::Poincare([x, 0.0, 1.0]);
+        let bwd = vec![
+            OrbitPoint {
+                point: sp(0.0),
+                chart: ChartKind::R2,
+                connected: false,
+                dir: -1,
+            },
+            OrbitPoint {
+                point: sp(-1.0),
+                chart: ChartKind::R2,
+                connected: true,
+                dir: -1,
+            },
+            OrbitPoint {
+                point: sp(-2.0),
+                chart: ChartKind::R2,
+                connected: false, // jump break
+                dir: 1,           // post-antipodal flipped dir
+            },
+            OrbitPoint {
+                point: sp(-3.0),
+                chart: ChartKind::R2,
+                connected: true,
+                dir: 1,
+            },
+        ];
+        let fwd = vec![
+            OrbitPoint {
+                point: sp(0.0),
+                chart: ChartKind::R2,
+                connected: false,
+                dir: 1,
+            },
+            OrbitPoint {
+                point: sp(1.0),
+                chart: ChartKind::R2,
+                connected: true,
+                dir: 1,
+            },
+            OrbitPoint {
+                point: sp(2.0),
+                chart: ChartKind::R2,
+                connected: false, // forward jump break
+                dir: -1,
+            },
+        ];
+        let bwd_cross = vec![CrossingEvent {
+            curve_index: 0,
+            point: [-0.5, 0.0],
+            from_region: 1,
+            to_region: 0,
+            mode: FilippovMode::Crossing,
+            alpha: 0.25,
+        }];
+        let fwd_cross = vec![CrossingEvent {
+            curve_index: 0,
+            point: [0.5, 0.0],
+            from_region: 1,
+            to_region: 2,
+            mode: FilippovMode::Crossing,
+            alpha: 0.75,
+        }];
+
+        let (pts, crossings) = assemble_bidirectional_orbit(bwd, fwd, &bwd_cross, &fwd_cross);
+        assert_eq!(pts.len(), 6);
+        assert_eq!(
+            pts.iter().map(|p| p.connected).collect::<Vec<_>>(),
+            vec![false, true, false, true, true, false]
+        );
+        assert_eq!(
+            pts.iter().map(|p| p.dir).collect::<Vec<_>>(),
+            vec![-1, -1, 1, 1, 1, -1]
+        );
+        assert_eq!(crossings.len(), 2);
+        assert_eq!(crossings[0].from_region, 0);
+        assert_eq!(crossings[0].to_region, 1);
+        assert!((crossings[0].alpha - 0.75).abs() < 1e-12);
+        assert_eq!(crossings[1].from_region, 1);
+        assert_eq!(crossings[1].to_region, 2);
+    }
+
+    #[test]
+    fn auto_portrait_smooth_orbits_have_uniform_forward_dir() {
+        let p = parse_poly2_exact("-y").unwrap().to_f64();
+        let q = parse_poly2_exact("x").unwrap().to_f64();
+        let gcf = parse_poly2_exact("1").unwrap().to_f64();
+        let comp = Compactification::Poincare { projection: -1.0 };
+        let sys = CompiledSystem::compile(
+            crate::piecewise::PiecewiseSystem::single(
+                Vf2 {
+                    p: p.clone(),
+                    q: q.clone(),
+                },
+                Vf2 { p, q },
+                gcf,
+            ),
+            comp,
+        )
+        .unwrap();
+        let cfg = AutoPortraitConfig {
+            max_orbits: 4,
+            ..AutoPortraitConfig::for_view(ViewMode::Disc, Some(0.15))
+        };
+        let res =
+            compute_auto_portrait(&sys, &[], ViewMode::Disc, &IntParams::default(), &cfg).unwrap();
+        assert!(!res.orbits.is_empty());
+        for orb in &res.orbits {
+            assert!(
+                orb.points.iter().all(|pt| pt.dir == 1),
+                "expected uniform dir == +1 on smooth auto-portrait orbit"
+            );
+        }
+    }
 }
