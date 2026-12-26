@@ -365,34 +365,65 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_unary(&mut self) -> Result<ParsedPoly, PolyError> {
-        match self.peek().kind {
-            TokenKind::Plus => {
-                self.bump();
-                self.parse_unary()
+        let mut unary_depth = 0usize;
+        let mut negate = false;
+        loop {
+            match self.peek().kind {
+                TokenKind::Plus => {
+                    let span = self.bump().span;
+                    unary_depth += 1;
+                    if self.depth + unary_depth > MAX_DEPTH {
+                        return Err(PolyError::ExprParse {
+                            message: "expression nesting depth exceeded".into(),
+                            span,
+                        });
+                    }
+                }
+                TokenKind::Minus => {
+                    let span = self.bump().span;
+                    unary_depth += 1;
+                    if self.depth + unary_depth > MAX_DEPTH {
+                        return Err(PolyError::ExprParse {
+                            message: "expression nesting depth exceeded".into(),
+                            span,
+                        });
+                    }
+                    negate = !negate;
+                }
+                _ => break,
             }
-            TokenKind::Minus => {
-                self.bump();
-                let inner = self.parse_unary()?;
-                Ok(match inner {
-                    ParsedPoly::Exact(p) => ParsedPoly::Exact(p.neg_val()),
-                    ParsedPoly::Numeric {
-                        poly,
-                        used_numeric_constants,
-                    } => ParsedPoly::Numeric {
-                        poly: poly.neg_val(),
-                        used_numeric_constants,
-                    },
-                })
-            }
-            _ => self.parse_power(),
         }
+        let inner = self.parse_power()?;
+        if !negate {
+            return Ok(inner);
+        }
+        Ok(match inner {
+            ParsedPoly::Exact(p) => ParsedPoly::Exact(p.neg_val()),
+            ParsedPoly::Numeric {
+                poly,
+                used_numeric_constants,
+            } => ParsedPoly::Numeric {
+                poly: poly.neg_val(),
+                used_numeric_constants,
+            },
+        })
     }
 
     fn parse_power(&mut self) -> Result<ParsedPoly, PolyError> {
         let base = self.parse_primary()?;
         if matches!(self.peek().kind, TokenKind::Caret) {
             let caret_span = self.bump().span;
-            let exp_val = self.parse_unary()?;
+            self.depth += 1;
+            if self.depth > MAX_DEPTH {
+                self.depth -= 1;
+                return Err(PolyError::ExprParse {
+                    message: "expression nesting depth exceeded".into(),
+                    span: caret_span,
+                });
+            }
+            let exp_val = self.parse_unary();
+            self.depth -= 1;
+            let exp_val = exp_val?;
             let exp_int = self.extract_nonneg_int(&exp_val, caret_span)?;
             if exp_int > MAX_EXPONENT {
                 return Err(PolyError::ExprParse {
@@ -742,5 +773,44 @@ pub fn parse_poly2_exact(src: &str) -> Result<Poly2<RBig>, PolyError> {
             message: "expression requires numeric mode".into(),
             span: Span::new(0, src.len()),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parser_enforces_depth_limit_on_unary_and_power_chains() {
+        let deep_neg = format!("{}1", "-".repeat(MAX_DEPTH + 1));
+        assert!(matches!(
+            parse_poly2_exact(&deep_neg),
+            Err(PolyError::ExprParse { .. })
+        ));
+
+        let deep_pos = format!("{}x", "+".repeat(200));
+        assert!(matches!(
+            parse_poly2_exact(&deep_pos),
+            Err(PolyError::ExprParse { .. })
+        ));
+
+        let deep_pow = format!("{}1", "2^".repeat(MAX_DEPTH + 6));
+        assert!(matches!(
+            parse_poly2_exact(&deep_pow),
+            Err(PolyError::ExprParse { .. })
+        ));
+
+        assert_eq!(
+            parse_poly2_exact("--x").unwrap(),
+            parse_poly2_exact("x").unwrap()
+        );
+        assert_eq!(
+            parse_poly2_exact("+-3").unwrap(),
+            parse_poly2_exact("-3").unwrap()
+        );
+        assert_eq!(
+            parse_poly2_exact("-x^2").unwrap(),
+            parse_poly2_exact("0 - x^2").unwrap()
+        );
     }
 }
