@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Auto Portrait backward orbit orientation, jumps, and crossings** (`p4-ode`): `compute_auto_portrait` now negates `dir` on reversed backward points so flow arrows stay chronologically consistent, preserves `connected = false` jump breaks across reversal, and merges reversed backward piecewise crossings with swapped regions.
 - **Separatrix GCF sign orientation** (`p4-ode`): `plot_singularity_separatrices` now flips separatrix stability and integration direction when `use_original_vf = true` and `G < 0`, preventing separatrices from integrating back into the singularity, and `continue_separatrix` now honors `last.dir`.
 - **Blow-up divisor root tolerance scaling** (`p4-analysis`): `real_roots_sorted_f64` now scales `res_tol` directly with `max_c` instead of `max_c.max(1.0)`, preventing spurious real roots on unnormalized vector fields with small coefficients (`< 1e-8`).
 - **Univariate-`P` bivariate residual verification** (`p4-roots`): the `p.degree_y() == 0` irrational-root branch in `solve_bivariate_rbig` now strips cancellation noise, polishes candidates via 2D Newton, and checks `|P|`/`|Q|` residuals before accepting, eliminating spurious huge solutions when `Q`'s leading `y`-coefficient vanishes at an irrational `x` root.
