@@ -55,7 +55,7 @@ Canonical schema defined in [`crates/p4-engine/src/project.rs`](../crates/p4-eng
     "y_min": -5.0,
     "y_max": 5.0
   },
-  "colors": { "background": "#ffffff", "foreground": "#111827", "...": "..." }
+  "colors": { "background": "#ffffff", "foreground": "#0f172a", "...": "..." }
 }
 ```
 
@@ -65,10 +65,10 @@ Canonical schema defined in [`crates/p4-engine/src/project.rs`](../crates/p4-eng
 - Scene output DTOs (`StudyResult`, `SingularityDto`, `PoincareHopfDto`, `BendixsonDulacDto`, `OrbitDto`, `PolylineDto`, `CrossingDto`, `LimitCycleDto`, `LimitCycleSearchDto`, `ReturnMapSampleDto`, `DirectionArrowDto`, `SaddleConnectionDto`, `AutoPortraitDto`) are defined in [`crates/p4-engine/src/scene.rs`](../crates/p4-engine/src/scene.rs).
   - `StudyResult` includes optional default-backed diagnostics: `poincare_hopf`, `hamiltonian`, and `bendixson_dulac`.
   - `SingularityDto` includes `poincare_index` and supports `kind: "pseudo_equilibrium" | "fold_point"` for piecewise Filippov boundaries.
-  - `PolylineDto` includes optional `filippov_mode` (`"crossing" | "sliding" | "escaping" | "tangent"`) and `flow_dir` (`1 | -1`, default `1`).
+  - `PolylineDto` includes optional `filippov_mode` (`"crossing" | "sliding" | "escaping" | "tangent"`), `sep_kind` (`"stable" | "unstable" | "center_stable" | "center_unstable"`), and `flow_dir` (`1 | -1`, default `1`).
   - `LimitCycleDto` includes `seed_view` and physical `period`.
   - `SceneSnapshot` includes `connections: Vec<SaddleConnectionDto>`.
-  - `ColorPalette` includes default-backed Filippov styling keys: `filippov_sliding`, `filippov_escaping`, `pseudo_equilibrium`, and `fold_point`.
+  - `ColorPalette` uses the 28-key High-Contrast P4 Classic Light defaults (`foreground: "#0f172a"`), adds default-backed keys `selected_sep`, `weak_focus_unknown`, `degenerate_inf`, and Filippov keys `filippov_sliding`, `filippov_escaping`, `pseudo_equilibrium`, `fold_point`, and accepts `#[serde(alias = "saddle_node")]` for `semi_elementary`.
 
 ---
 

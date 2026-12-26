@@ -4,9 +4,10 @@
   interface Props {
     palette: ColorPalette;
     isPiecewise?: boolean;
+    singInf?: boolean;
   }
 
-  let { palette, isPiecewise = false }: Props = $props();
+  let { palette, isPiecewise = false, singInf = false }: Props = $props();
 
   const items = $derived([
     { label: 'Saddle', shape: 'square', color: palette.saddle },
@@ -14,15 +15,25 @@
     { label: 'Unstable node', shape: 'square', color: palette.node_unstable },
     { label: 'Stable focus', shape: 'diamond', color: palette.focus_stable },
     { label: 'Unstable focus', shape: 'diamond', color: palette.focus_unstable },
+    { label: 'Weak focus (?)', shape: 'diamond', color: palette.weak_focus_unknown ?? palette.foreground },
     { label: 'Center', shape: 'diamond', color: palette.center },
-    { label: 'Semi-elementary', shape: 'triangle', color: palette.semi_elementary },
+    { label: 'Saddle-node', shape: 'triangle', color: palette.semi_elementary },
+    { label: 'Semi-elem. saddle', shape: 'triangle', color: palette.saddle },
+    { label: 'Semi-elem. node (-)', shape: 'triangle', color: palette.node_stable },
+    { label: 'Semi-elem. node (+)', shape: 'triangle', color: palette.node_unstable },
     { label: 'Non-elementary', shape: 'cross', color: palette.non_elementary },
     { label: 'Stable sep.', shape: 'line', color: palette.sep_stable },
     { label: 'Unstable sep.', shape: 'line', color: palette.sep_unstable },
+    { label: 'Center-stable sep.', shape: 'line', color: palette.sep_center_stable },
+    { label: 'Center-unstable sep.', shape: 'line', color: palette.sep_center_unstable },
     { label: 'Orbit', shape: 'line', color: palette.orbit },
-    { label: 'GCF / Crossing', shape: 'dash', color: palette.gcf },
+    { label: 'GCF', shape: 'dash', color: palette.gcf },
+    ...(singInf
+      ? [{ label: 'Line of sing. at ∞', shape: 'line', color: palette.degenerate_inf ?? palette.gcf }]
+      : []),
     ...(isPiecewise
       ? [
+          { label: 'Crossing', shape: 'dash', color: palette.separating_curve },
           { label: 'Sliding', shape: 'line', color: palette.filippov_sliding ?? '#d97706' },
           { label: 'Escaping', shape: 'dot', color: palette.filippov_escaping ?? '#be185d' },
           { label: 'Pseudo-eq.', shape: 'ring_dot', color: palette.pseudo_equilibrium ?? '#059669' },

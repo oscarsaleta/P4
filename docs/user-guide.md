@@ -28,12 +28,14 @@ Click **Run Study** to run the analysis in the background Web Worker. Use **Canc
 
 | Symbol | Singularity Type |
 |---|---|
-| Filled square | Elementary saddle (red), stable node (blue), unstable node (orange) |
-| Filled diamond | Strong/weak focus (teal/amber) or center (violet) |
-| Filled upward triangle | Semi-elementary singularity |
+| Filled square | Elementary saddle (green), stable node (blue), unstable node (red) |
+| Filled diamond | Strong/weak focus (sky blue stable, orange unstable), undetermined weak focus (foreground), or center (green) |
+| Filled upward triangle | Semi-elementary singularity: saddle-node (magenta), saddle (green), stable node (blue), unstable node (red) |
 | Ringed dot | Filippov pseudo-equilibrium (piecewise systems) |
 | Hollow diamond | Filippov fold / tangency point (piecewise systems) |
-| `×` cross | Non-elementary (degenerate) singularity |
+| `×` cross | Non-elementary (degenerate) singularity (foreground) |
+
+Orbits use forest green on light backgrounds and yellow on dark backgrounds so they never collide with royal-blue stable separatrices or crimson unstable separatrices; center-manifold separatrices use cyan (center-stable) and amber (center-unstable). When a system has a degenerate line of singularities at infinity (`sing_inf`), the Poincaré disc boundary is stroked in solid emerald (`degenerate_inf`) and noted in the legend.
 
 Use the **Singularities** (including each point's Poincaré index), **Finite Log**, and **Infinite Log** tabs below the plot for exact classification details and Poincaré–Bendixson indices. For smooth Poincaré studies, the diagnostics strip automatically reports:
 
@@ -68,6 +70,6 @@ Select a click mode above the canvas or use the **Tools** tab:
 
 ## 6. Appearance, Updates & Build Info
 
-- **Theme toggle**: click the square icon button at the right end of the top bar to cycle through **Auto** (follows system preference, shown as a half-light/half-dark icon), **Dark**, and **Light** modes. Your preference is saved to `localStorage` and automatically adapts the default plot palette when switching themes.
+- **Theme toggle & custom palettes**: click the square icon button at the right end of the top bar to cycle through **Auto** (follows system preference, shown as a half-light/half-dark icon), **Dark**, and **Light** modes. Your preference is saved to `localStorage` and automatically adapts unmodified **P4 Classic Light** / **P4 Classic Dark** plot palette colors when switching themes. In the **View** tab you can customize all 28 palette keys, save/load standalone palette `.json` files, and keep your custom palette persisted in `localStorage` across built-in examples and `.inp` imports.
 - **Desktop updates** (installed desktop app only): P4 checks GitHub Releases for a newer stable version in the background at most once every 24 hours (silently when offline). You can also run a check manually via **About → Check for Updates**. When an update is available, clicking the **Update** badge opens release notes and a direct download link for your operating system (`.dmg`, `.exe`/`.msi`, or `.AppImage`/`.deb`), with an option to skip that version.
 - **Version tooltip**: hover over the version badge to view the deployed commit SHA and build timestamp (when built with release metadata).

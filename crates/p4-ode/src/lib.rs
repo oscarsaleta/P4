@@ -36,5 +36,5 @@ pub use portrait::{
 };
 pub use separatrices::{
     continue_separatrix, find_exit_parameter, plot_all_separatrices, plot_singularity_separatrices,
-    SeparatrixTrace,
+    SeparatrixKind, SeparatrixTrace,
 };

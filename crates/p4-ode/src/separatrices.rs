@@ -11,6 +11,35 @@ use crate::integrator::IntParams;
 use crate::orbits::{integrate_orbit, CompiledSystem, Orbit, OrbitPoint};
 use crate::OdeError;
 
+/// Semantic kind of a separatrix branch (matching classic P4 `OT_*` constants).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeparatrixKind {
+    Stable,
+    Unstable,
+    CenterStable,
+    CenterUnstable,
+}
+
+impl SeparatrixKind {
+    pub fn from_flags(stable: bool, is_center: bool) -> Self {
+        match (stable, is_center) {
+            (true, false) => Self::Stable,
+            (false, false) => Self::Unstable,
+            (true, true) => Self::CenterStable,
+            (false, true) => Self::CenterUnstable,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Unstable => "unstable",
+            Self::CenterStable => "center_stable",
+            Self::CenterUnstable => "center_unstable",
+        }
+    }
+}
+
 /// A computed separatrix branch ready for plotting/continuation.
 #[derive(Clone, Debug)]
 pub struct SeparatrixTrace {
@@ -18,9 +47,18 @@ pub struct SeparatrixTrace {
     pub chart: ChartKind,
     /// `true` if stable (integrated backward), `false` if unstable (integrated forward).
     pub stable: bool,
+    /// `true` for center-manifold separatrices of semi-elementary singularities.
+    pub is_center: bool,
     /// Optional index of the owning singularity in the study result.
     pub sing_index: Option<usize>,
     pub orbit: Orbit,
+}
+
+impl SeparatrixTrace {
+    /// Semantic separatrix classification combining stability and center-manifold origin.
+    pub fn kind(&self) -> SeparatrixKind {
+        SeparatrixKind::from_flags(self.stable, self.is_center)
+    }
 }
 
 /// Find exit parameter `t_exit > 0` where `t^2 + g(t)^2 ≈ epsilon^2`.
@@ -215,6 +253,7 @@ pub fn plot_singularity_separatrices(
                         origin: [*x0, *y0],
                         chart: *chart,
                         stable,
+                        is_center: false,
                         sing_index: None,
                         orbit,
                     });
@@ -313,6 +352,7 @@ pub fn plot_singularity_separatrices(
                         origin: [*x0, *y0],
                         chart: *chart,
                         stable,
+                        is_center: !swapped,
                         sing_index: None,
                         orbit,
                     });
@@ -391,6 +431,7 @@ pub fn plot_singularity_separatrices(
                     origin: [*x0, *y0],
                     chart: *chart,
                     stable,
+                    is_center: false,
                     sing_index: None,
                     orbit,
                 });

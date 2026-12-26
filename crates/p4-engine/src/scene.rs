@@ -179,6 +179,8 @@ pub struct PolylineDto {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filippov_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sep_kind: Option<String>,
     #[serde(default = "default_flow_dir")]
     pub flow_dir: i8,
 }
@@ -230,6 +232,7 @@ impl OrbitDto {
                         stable,
                         label: label.clone(),
                         filippov_mode: None,
+                        sep_kind: None,
                         flow_dir: cur_dir,
                     });
                 } else {
@@ -244,6 +247,7 @@ impl OrbitDto {
                         stable,
                         label: label.clone(),
                         filippov_mode: None,
+                        sep_kind: None,
                         flow_dir: cur_dir,
                     });
                 } else {
@@ -258,6 +262,7 @@ impl OrbitDto {
                         stable,
                         label: label.clone(),
                         filippov_mode: None,
+                        sep_kind: None,
                         flow_dir: cur_dir,
                     });
                 } else {
@@ -278,6 +283,7 @@ impl OrbitDto {
                 stable,
                 label,
                 filippov_mode: None,
+                sep_kind: None,
                 flow_dir: cur_dir,
             });
         }
@@ -378,7 +384,12 @@ impl LimitCycleDto {
 
 /// Serializable separatrix trace DTO.
 pub fn separatrix_to_dto(tr: &SeparatrixTrace, comp: Compactification, view: ViewMode) -> OrbitDto {
-    OrbitDto::from_orbit(&tr.orbit, comp, view, Some(tr.stable), None)
+    let mut dto = OrbitDto::from_orbit(&tr.orbit, comp, view, Some(tr.stable), None);
+    let kind = tr.kind().as_str().to_owned();
+    for seg in &mut dto.segments {
+        seg.sep_kind = Some(kind.clone());
+    }
+    dto
 }
 
 /// Project a chart trace polyline list into the target `ViewMode`,
@@ -405,6 +416,7 @@ pub fn project_chart_polylines(
                     stable: None,
                     label: None,
                     filippov_mode: None,
+                    sep_kind: None,
                     flow_dir: 1,
                 });
             } else {
@@ -417,6 +429,7 @@ pub fn project_chart_polylines(
                 stable: None,
                 label: None,
                 filippov_mode: None,
+                sep_kind: None,
                 flow_dir: 1,
             });
         }
@@ -451,6 +464,7 @@ pub fn project_cylinder_polylines(
                     stable: None,
                     label: None,
                     filippov_mode: None,
+                    sep_kind: None,
                     flow_dir: 1,
                 });
             } else {
@@ -463,6 +477,7 @@ pub fn project_cylinder_polylines(
                 stable: None,
                 label: None,
                 filippov_mode: None,
+                sep_kind: None,
                 flow_dir: 1,
             });
         }
@@ -644,6 +659,7 @@ pub fn classify_separating_curve_polylines(
                         stable: None,
                         label: None,
                         filippov_mode: cur_mode.map(str::to_owned),
+                        sep_kind: None,
                         flow_dir: 1,
                     });
                 } else {
@@ -661,6 +677,7 @@ pub fn classify_separating_curve_polylines(
                         stable: None,
                         label: None,
                         filippov_mode: cur_mode.map(str::to_owned),
+                        sep_kind: None,
                         flow_dir: 1,
                     });
                 } else {
@@ -684,6 +701,7 @@ pub fn classify_separating_curve_polylines(
                         stable: None,
                         label: None,
                         filippov_mode: cur_mode.map(str::to_owned),
+                        sep_kind: None,
                         flow_dir: 1,
                     });
                 } else {
@@ -699,6 +717,7 @@ pub fn classify_separating_curve_polylines(
                 stable: None,
                 label: None,
                 filippov_mode: cur_mode.map(str::to_owned),
+                sep_kind: None,
                 flow_dir: 1,
             });
         }

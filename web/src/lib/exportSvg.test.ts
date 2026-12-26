@@ -169,6 +169,46 @@ describe('sceneToSvg', () => {
     expect(svg).toContain('stroke-opacity="0.36"');
     expect(svg).toContain(`fill="${scene.palette.orbit}"`);
   });
+
+  it('styles degenerate infinity circle, legend entry, and center separatrices', () => {
+    const scene = makeSampleScene();
+    scene.study!.sing_inf = true;
+    scene.palette.degenerate_inf = '#11aa44';
+    scene.palette.sep_center_stable = '#22bbcc';
+    scene.palette.sep_center_unstable = '#ee7711';
+    scene.separatrices = [
+      {
+        segments: [
+          {
+            points: [
+              [-0.4, 0.1],
+              [0.0, 0.1],
+            ],
+            stable: true,
+            label: null,
+            sep_kind: 'center_stable',
+          },
+          {
+            points: [
+              [0.0, -0.1],
+              [0.4, -0.1],
+            ],
+            stable: false,
+            label: null,
+            sep_kind: 'center_unstable',
+          },
+        ],
+        crossings: [],
+        stop_reason: 'max_points',
+      },
+    ];
+    const cam = defaultCamera(500, 400, scene.view);
+    const svg = sceneToSvg(scene, 500, 400, cam, true);
+    expect(svg).toContain('stroke="#11aa44" stroke-opacity="1" stroke-width="2.2"');
+    expect(svg).toContain('Sing. at ∞');
+    expect(svg).toContain('#22bbcc');
+    expect(svg).toContain('#ee7711');
+  });
 });
 
 describe('triggerDownload', () => {

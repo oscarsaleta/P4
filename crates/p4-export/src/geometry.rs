@@ -149,18 +149,45 @@ pub fn singularity_color<'a>(s: &SingularityDto, palette: &'a ColorPalette) -> &
                 &palette.node_stable
             }
         }
-        "strong_focus" | "weak_focus" => {
+        "strong_focus" => {
             if s.stability.as_deref() == Some("unstable") {
                 &palette.focus_unstable
             } else {
                 &palette.focus_stable
             }
         }
+        "weak_focus" => match s.stability.as_deref() {
+            Some("unstable") => &palette.focus_unstable,
+            Some("stable") => &palette.focus_stable,
+            _ => &palette.weak_focus_unknown,
+        },
         "center" => &palette.center,
-        "semi_elementary" => &palette.semi_elementary,
+        "semi_elementary" => match s.stype1 {
+            Some(5) => &palette.node_unstable,
+            Some(6 | 7) => &palette.saddle,
+            Some(8) => &palette.node_stable,
+            _ => &palette.semi_elementary,
+        },
         "pseudo_equilibrium" => &palette.pseudo_equilibrium,
         "fold_point" => &palette.fold_point,
         _ => &palette.non_elementary,
+    }
+}
+
+/// Resolve the stroke color for a separatrix polyline segment, honoring center-manifold kind.
+pub fn separatrix_color<'a>(seg: &PolylineDto, palette: &'a ColorPalette) -> &'a str {
+    match seg.sep_kind.as_deref() {
+        Some("center_stable") => &palette.sep_center_stable,
+        Some("center_unstable") => &palette.sep_center_unstable,
+        Some("unstable") => &palette.sep_unstable,
+        Some("stable") => &palette.sep_stable,
+        _ => {
+            if seg.stable == Some(false) {
+                &palette.sep_unstable
+            } else {
+                &palette.sep_stable
+            }
+        }
     }
 }
 
@@ -458,6 +485,14 @@ pub enum LegendGlyph {
 }
 
 pub fn legend_entries(palette: &ColorPalette, is_piecewise: bool) -> Vec<LegendEntry> {
+    legend_entries_for(palette, is_piecewise, false)
+}
+
+pub fn legend_entries_for(
+    palette: &ColorPalette,
+    is_piecewise: bool,
+    sing_inf: bool,
+) -> Vec<LegendEntry> {
     let mut entries = vec![
         LegendEntry {
             label: "Saddle",
@@ -500,6 +535,13 @@ pub fn legend_entries(palette: &ColorPalette, is_piecewise: bool) -> Vec<LegendE
             glyph: LegendGlyph::Line,
         },
     ];
+    if sing_inf {
+        entries.push(LegendEntry {
+            label: "Sing. at inf.",
+            color: palette.degenerate_inf.clone(),
+            glyph: LegendGlyph::Line,
+        });
+    }
     if is_piecewise {
         entries.push(LegendEntry {
             label: "Sliding",
@@ -538,13 +580,23 @@ pub struct LegendLayout {
 
 /// Lay out legend entries across one or more rows so items never overflow `width`.
 pub fn layout_legend(palette: &ColorPalette, is_piecewise: bool, width: f64) -> LegendLayout {
+    layout_legend_for(palette, is_piecewise, false, width)
+}
+
+/// Lay out legend entries including optional degenerate-infinity entry so items never overflow `width`.
+pub fn layout_legend_for(
+    palette: &ColorPalette,
+    is_piecewise: bool,
+    sing_inf: bool,
+    width: f64,
+) -> LegendLayout {
     let pad_x = 14.0;
     let pad_y = 8.0;
     let row_h = 22.0;
     let gap = 10.0;
     let max_x = (width - pad_x).max(pad_x);
 
-    let entries = legend_entries(palette, is_piecewise);
+    let entries = legend_entries_for(palette, is_piecewise, sing_inf);
     let mut items = Vec::with_capacity(entries.len());
     let mut x = pad_x;
     let mut row = 0usize;

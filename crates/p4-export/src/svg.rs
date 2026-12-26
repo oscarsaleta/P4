@@ -5,9 +5,9 @@ use std::fmt::Write as _;
 use p4_engine::{PolylineDto, SingularityDto, ViewKind};
 
 use crate::geometry::{
-    direction_arrow_len, flow_arrow_triangles, format_tick, nice_axis_ticks, singularity_color,
-    singularity_shape, split_screen_runs, world_to_screen, ExportCamera, LegendGlyph, Rgb,
-    SingularityShape, PL_ANNULUS_RADIUS,
+    direction_arrow_len, flow_arrow_triangles, format_tick, nice_axis_ticks, separatrix_color,
+    singularity_color, singularity_shape, split_screen_runs, world_to_screen, ExportCamera,
+    LegendGlyph, Rgb, SingularityShape, PL_ANNULUS_RADIUS,
 };
 use crate::{ExportError, ExportOptions, ExportScene};
 
@@ -311,14 +311,26 @@ pub(crate) fn render_svg(
     }
 
     if scene.view.kind == ViewKind::Disc {
-        let _ = writeln!(
-            out,
-            "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{fg}\" stroke-opacity=\"0.85\" stroke-width=\"{:.2}\" />",
-            fmt(ox),
-            fmt(oy),
-            fmt(cam.scale),
-            1.6 * ls,
-        );
+        if scene.has_sing_inf() {
+            let deg_inf = validate_hex(&pal.degenerate_inf)?;
+            let _ = writeln!(
+                out,
+                "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{deg_inf}\" stroke-opacity=\"1\" stroke-width=\"{:.2}\" />",
+                fmt(ox),
+                fmt(oy),
+                fmt(cam.scale),
+                2.2 * ls,
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"none\" stroke=\"{fg}\" stroke-opacity=\"0.85\" stroke-width=\"{:.2}\" />",
+                fmt(ox),
+                fmt(oy),
+                fmt(cam.scale),
+                1.6 * ls,
+            );
+        }
         if let Some(ref st) = scene.study {
             if st.p != 1 || st.q != 1 {
                 let _ = writeln!(
@@ -435,11 +447,7 @@ pub(crate) fn render_svg(
     }
     for sep in &scene.separatrices {
         for seg in &sep.segments {
-            let col = if seg.stable == Some(false) {
-                &pal.sep_unstable
-            } else {
-                &pal.sep_stable
-            };
+            let col = separatrix_color(seg, pal);
             emit_line(&mut out, seg, w, h, cam, col, 1.8 * ls, None)?;
             if options.show_flow_arrows {
                 emit_flow_arrows(&mut out, seg, w, h, cam, col, ls)?;

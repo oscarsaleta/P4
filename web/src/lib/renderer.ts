@@ -30,6 +30,7 @@ export interface SceneData {
   showFlowArrows?: boolean;
   connections?: SaddleConnectionDto[];
   highlightedSingularityIndex?: number | null;
+  selectedSeparatrixIndex?: number | null;
 }
 
 /**
@@ -184,11 +185,17 @@ export function singularityColor(s: SingularityDto, p: ColorPalette): string {
     case 'node':
       return s.stability === 'unstable' ? p.node_unstable : p.node_stable;
     case 'strong_focus':
-    case 'weak_focus':
       return s.stability === 'unstable' ? p.focus_unstable : p.focus_stable;
+    case 'weak_focus':
+      if (s.stability === 'unstable') return p.focus_unstable;
+      if (s.stability === 'stable') return p.focus_stable;
+      return p.weak_focus_unknown ?? p.foreground;
     case 'center':
       return p.center;
     case 'semi_elementary':
+      if (s.stype1 === 5) return p.node_unstable;
+      if (s.stype1 === 6 || s.stype1 === 7) return p.saddle;
+      if (s.stype1 === 8) return p.node_stable;
       return p.semi_elementary;
     case 'pseudo_equilibrium':
       return p.pseudo_equilibrium ?? '#059669';
@@ -196,6 +203,21 @@ export function singularityColor(s: SingularityDto, p: ColorPalette): string {
       return p.fold_point ?? '#ea580c';
     default:
       return p.non_elementary;
+  }
+}
+
+export function separatrixColor(seg: PolylineDto, p: ColorPalette): string {
+  switch (seg.sep_kind) {
+    case 'center_stable':
+      return p.sep_center_stable;
+    case 'center_unstable':
+      return p.sep_center_unstable;
+    case 'unstable':
+      return p.sep_unstable;
+    case 'stable':
+      return p.sep_stable;
+    default:
+      return seg.stable === false ? p.sep_unstable : p.sep_stable;
   }
 }
 
@@ -658,15 +680,24 @@ function drawFrame(
   ctx.stroke();
 
   if (view.kind === 'disc') {
-    ctx.globalAlpha = 0.85;
-    ctx.lineWidth = 1.6;
+    if (study?.sing_inf) {
+      ctx.strokeStyle = palette.degenerate_inf ?? palette.gcf;
+      ctx.globalAlpha = 1.0;
+      ctx.lineWidth = 2.2;
+    } else {
+      ctx.strokeStyle = palette.foreground;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 1.6;
+    }
     ctx.beginPath();
     ctx.arc(ox, oy, cam.scale, 0, Math.PI * 2);
     ctx.stroke();
 
     // Poincaré–Lyapunov inner annulus ring when (p, q) != (1, 1) (PL_ANNULUS_RADIUS = 0.25)
     if (study && (study.p !== 1 || study.q !== 1)) {
+      ctx.strokeStyle = palette.foreground;
       ctx.globalAlpha = 0.35;
+      ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.arc(ox, oy, cam.scale * 0.25, 0, Math.PI * 2);
@@ -788,9 +819,21 @@ export function renderScene(
   if (scene.separatrices.length > 0) {
     const sepStable: PolylineDto[] = [];
     const sepUnstable: PolylineDto[] = [];
-    for (const sep of scene.separatrices) {
+    const sepCenterStable: PolylineDto[] = [];
+    const sepCenterUnstable: PolylineDto[] = [];
+    const sepSelected: PolylineDto[] = [];
+    for (let idx = 0; idx < scene.separatrices.length; idx += 1) {
+      const sep = scene.separatrices[idx];
+      if (scene.selectedSeparatrixIndex === idx) {
+        for (const seg of sep.segments) sepSelected.push(seg);
+        continue;
+      }
       for (const seg of sep.segments) {
-        if (seg.stable === false) {
+        if (seg.sep_kind === 'center_stable') {
+          sepCenterStable.push(seg);
+        } else if (seg.sep_kind === 'center_unstable') {
+          sepCenterUnstable.push(seg);
+        } else if (seg.sep_kind === 'unstable' || (seg.sep_kind == null && seg.stable === false)) {
           sepUnstable.push(seg);
         } else {
           sepStable.push(seg);
@@ -816,6 +859,39 @@ export function renderScene(
       cam,
       palette.sep_unstable,
       1.8,
+      undefined,
+      showArrows,
+    );
+    drawBatchedPolylines(
+      ctx,
+      sepCenterStable,
+      width,
+      height,
+      cam,
+      palette.sep_center_stable,
+      1.8,
+      undefined,
+      showArrows,
+    );
+    drawBatchedPolylines(
+      ctx,
+      sepCenterUnstable,
+      width,
+      height,
+      cam,
+      palette.sep_center_unstable,
+      1.8,
+      undefined,
+      showArrows,
+    );
+    drawBatchedPolylines(
+      ctx,
+      sepSelected,
+      width,
+      height,
+      cam,
+      palette.selected_sep ?? '#ca8a04',
+      2.4,
       undefined,
       showArrows,
     );

@@ -133,6 +133,10 @@ impl ExportScene {
                     .any(|s| s.kind == "pseudo_equilibrium" || s.kind == "fold_point")
         })
     }
+
+    pub(crate) fn has_sing_inf(&self) -> bool {
+        self.study.as_ref().is_some_and(|st| st.sing_inf)
+    }
 }
 
 /// Configurable rendering options shared across all export formats.
@@ -222,9 +226,14 @@ impl ExportOptions {
                 scale: cam.scale,
             });
         }
-        let legend = self
-            .include_legend
-            .then(|| geometry::layout_legend(&scene.palette, scene.is_piecewise(), width));
+        let legend = self.include_legend.then(|| {
+            geometry::layout_legend_for(
+                &scene.palette,
+                scene.is_piecewise(),
+                scene.has_sing_inf(),
+                width,
+            )
+        });
         let legend_height = legend.as_ref().map_or(0.0, |l| l.height);
         let png_scale = u32::from(self.png_scale.clamp(1, 4));
         Ok(ResolvedLayout {
