@@ -722,6 +722,30 @@ impl Session {
     }
 
     /// Integrate an orbit from Cartesian `(x, y)` in direction `dir` (`+1` forward, `-1` backward).
+    /// Return a `CompiledSystem` matching `comp`, borrowing `self.compiled` when unchanged
+    /// or cloning/recompiling only the lightweight compactification wrapper when overridden.
+    fn compiled_for_comp(
+        &self,
+        comp: Compactification,
+    ) -> Result<std::borrow::Cow<'_, CompiledSystem>, EngineError> {
+        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
+        if sys.comp == comp {
+            Ok(std::borrow::Cow::Borrowed(sys))
+        } else {
+            match (sys.comp, comp) {
+                (Compactification::Poincare { .. }, Compactification::Poincare { .. }) => {
+                    let mut cloned = sys.clone();
+                    cloned.comp = comp;
+                    Ok(std::borrow::Cow::Owned(cloned))
+                }
+                _ => Ok(std::borrow::Cow::Owned(CompiledSystem::compile(
+                    sys.piecewise.clone(),
+                    comp,
+                )?)),
+            }
+        }
+    }
+
     pub fn integrate_orbit(
         &mut self,
         x: f64,
@@ -734,13 +758,15 @@ impl Session {
                 "orbit seed coordinates must be finite".into(),
             ));
         }
-        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let params = to_int_params(&self.project);
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
         let vm = view_mode_of(vs);
         let seed = r2_to_sphere(x, y, comp);
-        let orbit = integrate_orbit(sys, seed, dir, &params)?;
+        let orbit = {
+            let sys = self.compiled_for_comp(comp)?;
+            integrate_orbit(&sys, seed, dir, &params)?
+        };
         let dto = OrbitDto::from_orbit(&orbit, comp, vm, None, None);
         self.orbits.push(orbit);
         Ok(dto)
@@ -757,24 +783,40 @@ impl Session {
         dir: Option<i8>,
         view: Option<ViewSettings>,
     ) -> Result<OrbitDto, EngineError> {
-        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
+        if self.compiled.is_none() {
+            return Err(EngineError::NotStudied);
+        }
         let params = to_int_params(&self.project);
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
         let vm = view_mode_of(vs);
+        let (last_pt, last_stop) = {
+            let last = self
+                .orbits
+                .last()
+                .ok_or_else(|| EngineError::InvalidProject("no orbit to continue".into()))?;
+            let pt = *last
+                .points
+                .last()
+                .ok_or_else(|| EngineError::InvalidProject("last orbit has no points".into()))?;
+            (pt, last.stop_reason)
+        };
+        let continue_dir = dir.unwrap_or(last_pt.dir);
+        if last_stop != p4_ode::StopReason::MaxPoints && continue_dir == last_pt.dir {
+            let last = self
+                .orbits
+                .last()
+                .ok_or_else(|| EngineError::InvalidProject("no orbit to continue".into()))?;
+            return Ok(OrbitDto::from_orbit(last, comp, vm, None, None));
+        }
+        let ext = {
+            let sys = self.compiled_for_comp(comp)?;
+            integrate_orbit(&sys, last_pt.point, continue_dir, &params)?
+        };
         let last = self
             .orbits
             .last_mut()
             .ok_or_else(|| EngineError::InvalidProject("no orbit to continue".into()))?;
-        let last_pt = *last
-            .points
-            .last()
-            .ok_or_else(|| EngineError::InvalidProject("last orbit has no points".into()))?;
-        let continue_dir = dir.unwrap_or(last_pt.dir);
-        if last.stop_reason != p4_ode::StopReason::MaxPoints && continue_dir == last_pt.dir {
-            return Ok(OrbitDto::from_orbit(last, comp, vm, None, None));
-        }
-        let ext = integrate_orbit(sys, last_pt.point, continue_dir, &params)?;
         last.points.extend(ext.points.into_iter().skip(1));
         last.crossings.extend(ext.crossings);
         last.stop_reason = ext.stop_reason;
@@ -786,7 +828,6 @@ impl Session {
         &mut self,
         view: Option<ViewSettings>,
     ) -> Result<Vec<OrbitDto>, EngineError> {
-        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let params = to_int_params(&self.project);
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
@@ -797,7 +838,10 @@ impl Session {
             .filter(|(_, _, _, is_virt)| !*is_virt)
             .map(|(s, _, _, _)| s.clone())
             .collect();
-        let traces = plot_all_separatrices(sys, &raw_sings, &params)?;
+        let traces = {
+            let sys = self.compiled_for_comp(comp)?;
+            plot_all_separatrices(&sys, &raw_sings, &params)?
+        };
         let conns = detect_saddle_connections(&traces, comp, 0.035);
         let dtos = traces
             .iter()
@@ -815,7 +859,6 @@ impl Session {
         density: Option<f64>,
         view: Option<ViewSettings>,
     ) -> Result<AutoPortraitDto, EngineError> {
-        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let params = to_int_params(&self.project);
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
@@ -827,7 +870,10 @@ impl Session {
             .map(|(s, _, _, _)| s.clone())
             .collect();
         let ap_cfg = AutoPortraitConfig::for_view(vm, density);
-        let res = compute_auto_portrait(sys, &raw_sings, vm, &params, &ap_cfg)?;
+        let res = {
+            let sys = self.compiled_for_comp(comp)?;
+            compute_auto_portrait(&sys, &raw_sings, vm, &params, &ap_cfg)?
+        };
         let orbits = res
             .orbits
             .iter()
@@ -859,7 +905,9 @@ impl Session {
         sing_index: usize,
         view: Option<ViewSettings>,
     ) -> Result<Vec<OrbitDto>, EngineError> {
-        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
+        if self.compiled.is_none() {
+            return Err(EngineError::NotStudied);
+        }
         if sing_index >= self.singularities.len()
             && sing_index < self.singularities.len() + self.filippov_points.len()
         {
@@ -872,7 +920,10 @@ impl Session {
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
         let vm = view_mode_of(vs);
-        let traces = plot_singularity_separatrices(sys, sing, &params)?;
+        let traces = {
+            let sys = self.compiled_for_comp(comp)?;
+            plot_singularity_separatrices(&sys, sing, &params)?
+        };
         let dtos = traces
             .iter()
             .map(|t| separatrix_to_dto(t, comp, vm))
@@ -975,7 +1026,6 @@ impl Session {
                 "limit cycle segment endpoints must be finite".into(),
             ));
         }
-        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let params = to_int_params(&self.project);
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
@@ -987,7 +1037,10 @@ impl Session {
             grid_samples: grid_samples.clamp(4, 2_000),
             ..LimitCycleConfig::default()
         };
-        let result = inspect_limit_cycles(sys, &lc_cfg, &params)?;
+        let result = {
+            let sys = self.compiled_for_comp(comp)?;
+            inspect_limit_cycles(&sys, &lc_cfg, &params)?
+        };
         let cycles = result
             .cycles
             .iter()
@@ -1039,7 +1092,6 @@ impl Session {
                 "limit cycle segment endpoints must be finite".into(),
             ));
         }
-        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let params = to_int_params(&self.project);
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
@@ -1051,7 +1103,10 @@ impl Session {
             grid_samples: grid_samples.clamp(4, 2_000),
             ..LimitCycleConfig::default()
         };
-        let cycles = find_limit_cycles(sys, &lc_cfg, &params)?;
+        let cycles = {
+            let sys = self.compiled_for_comp(comp)?;
+            find_limit_cycles(&sys, &lc_cfg, &params)?
+        };
         let dtos = cycles
             .iter()
             .map(|c| LimitCycleDto::from_cycle(c, comp, vm))
@@ -1066,9 +1121,9 @@ impl Session {
         density: usize,
         view: Option<ViewSettings>,
     ) -> Result<Vec<DirectionArrowDto>, EngineError> {
-        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
+        let sys = self.compiled_for_comp(comp)?;
         let vm = view_mode_of(vs);
         let use_orig = self.project.integration.use_original_vf;
         let n = density.clamp(4, 40);

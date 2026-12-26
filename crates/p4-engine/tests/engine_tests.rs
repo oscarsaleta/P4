@@ -777,3 +777,61 @@ fn expanded_builtin_examples_study_cleanly() {
         "expected fold_point"
     );
 }
+
+#[test]
+fn session_view_override_updates_projection_in_limit_cycles_and_auto_portrait() {
+    let mut vdp = builtin_examples()
+        .into_iter()
+        .find(|e| e.name.contains("Van der Pol"))
+        .expect("Van der Pol example");
+    vdp.view.kind = ViewKind::Disc;
+    vdp.view.projection = -1.0;
+
+    let mut session = Session::new(vdp).unwrap();
+    session.study(&mut |_, _| {}, &|| false).unwrap();
+
+    // Override projection to -2.0 for disc-space limit cycle search.
+    let override_view = ViewSettings {
+        kind: ViewKind::Disc,
+        projection: -2.0,
+        ..ViewSettings::default()
+    };
+    let comp_ov = p4_ode::Compactification::Poincare { projection: -2.0 };
+    let u_lo = p4_ode::project_to_view(
+        p4_ode::r2_to_sphere(0.8, 0.0, comp_ov),
+        comp_ov,
+        p4_ode::ViewMode::Disc,
+    )
+    .unwrap()[0];
+    let u_hi = p4_ode::project_to_view(
+        p4_ode::r2_to_sphere(3.0, 0.0, comp_ov),
+        comp_ov,
+        p4_ode::ViewMode::Disc,
+    )
+    .unwrap()[0];
+
+    let search = session
+        .inspect_limit_cycles(
+            [u_lo, 0.0],
+            [u_hi, 0.0],
+            p4_ode::SectionSpace::Disc,
+            16,
+            Some(override_view.clone()),
+        )
+        .unwrap();
+    assert_eq!(
+        search.cycles.len(),
+        1,
+        "expected 1 limit cycle with overridden projection"
+    );
+    let sv = search.cycles[0].seed_view.expect("seed_view");
+    assert!(
+        sv[0] >= u_lo && sv[0] <= u_hi && sv[1].abs() < 1e-4,
+        "seed_view {sv:?} must lie on overridden section [{u_lo}, {u_hi}]"
+    );
+
+    let ap = session
+        .auto_portrait(Some(0.2), Some(override_view))
+        .unwrap();
+    assert!(!ap.orbits.is_empty());
+}
