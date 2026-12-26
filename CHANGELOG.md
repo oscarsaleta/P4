@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Parameter slider pinned bounds** (`web`): `ParameterSliders.svelte` now initializes and pins inferred slider bounds per parameter key via `reconcilePinnedBounds`, preventing Play mode from diverging exponentially and dragging from jumping across powers of 10.
 - **Piecewise region synchronization in web UI** (`web`): adding/removing separating curves or removing vector fields now synchronizes `vf_regions` and `curve_regions` sign columns and indices (resolving the persisting `deleteSeparatingCurve` bug class), parses empty sign strings to `[]`, clamps VF/curve index inputs, and adds a **Curve Region Sign Assignments** editor.
 - **Default export camera validation** (`p4-export`): `ExportOptions::resolve` now validates non-disc `view` bounds and validates the resolved camera identically for both explicit and default cameras (with overflow-safe midpoints in `ExportCamera::default_for`), preventing `NaN`/`inf` output in SVG, PDF, TikZ, and PNG exports.
 - **PNG rasterizer off-screen `i32` overflow** (`p4-export`): `Canvas::fill_circle`, `draw_text`, `fill_rect`, and `fill_poly` now guard finiteness and clip bounding boxes in `f64` before casting to `i32` (with checked pixel offsets in `draw_text`), eliminating panics and coordinate wrap under deep zoom/pan.

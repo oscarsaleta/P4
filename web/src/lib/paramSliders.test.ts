@@ -3,6 +3,7 @@ import {
   formatParamValue,
   inferSliderBounds,
   parseNumericParam,
+  reconcilePinnedBounds,
   stepAnimationValue,
 } from './paramSliders';
 
@@ -61,5 +62,32 @@ describe('paramSliders helpers', () => {
       next: 1,
       direction: -1,
     });
+  });
+
+  it('reconciles pinned bounds without drifting during repeated animation steps', () => {
+    let pinned = reconcilePinnedBounds({}, [{ key: '0:0:mu', value: 0.2 }]);
+    const initial = { ...pinned['0:0:mu'] };
+    let val = 0.2;
+    let dir: 1 | -1 = 1;
+    for (let i = 0; i < 50; i++) {
+      const step = stepAnimationValue(val, initial.min, initial.max, initial.step, dir, 'bounce');
+      val = step.next;
+      dir = step.direction;
+      pinned = reconcilePinnedBounds(pinned, [{ key: '0:0:mu', value: val }]);
+      expect(pinned['0:0:mu']).toEqual(initial);
+    }
+
+    // Manual override is preserved, new keys are added, removed keys are pruned.
+    const manual = { ...pinned, '0:0:mu': { min: -5, max: 5, step: 0.25 } };
+    const updated = reconcilePinnedBounds(manual, [
+      { key: '0:0:mu', value: 3 },
+      { key: '0:1:nu', value: 1 },
+    ]);
+    expect(updated['0:0:mu']).toEqual({ min: -5, max: 5, step: 0.25 });
+    expect(updated['0:1:nu']).toBeDefined();
+
+    const pruned = reconcilePinnedBounds(updated, [{ key: '0:1:nu', value: 1 }]);
+    expect('0:0:mu' in pruned).toBe(false);
+    expect(pruned['0:1:nu']).toEqual(updated['0:1:nu']);
   });
 });

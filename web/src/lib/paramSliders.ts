@@ -42,6 +42,34 @@ export function inferSliderBounds(value: number): SliderBounds {
 }
 
 /**
+ * Reconcile a pinned bounds map against the current slider entries: keep existing
+ * bounds unchanged, initialize newly discovered keys via `inferSliderBounds`, and
+ * prune removed keys. Returns `current` itself when no keys were added or removed.
+ */
+export function reconcilePinnedBounds(
+  current: Record<string, SliderBounds>,
+  entries: ReadonlyArray<{ key: string; value: number }>,
+): Record<string, SliderBounds> {
+  const activeKeys = new Set(entries.map((e) => e.key));
+  let changed = false;
+  const next: Record<string, SliderBounds> = {};
+  for (const key of Object.keys(current)) {
+    if (activeKeys.has(key)) {
+      next[key] = current[key];
+    } else {
+      changed = true;
+    }
+  }
+  for (const entry of entries) {
+    if (!(entry.key in next)) {
+      next[entry.key] = inferSliderBounds(entry.value);
+      changed = true;
+    }
+  }
+  return changed ? next : current;
+}
+
+/**
  * Format a numeric parameter cleanly without IEEE-754 trailing noise
  * (e.g. `0.30000000000000004` -> `"0.3"`).
  */

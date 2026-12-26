@@ -26,7 +26,6 @@ None — all audited P0 bugs have been resolved.
 ### Web Frontend (`web/`)
 | File & Line | Bug & Impact | Recommended Fix |
 |---|---|---|
-| `web/src/components/ParameterSliders.svelte:65-67`, `web/src/lib/paramSliders.ts:28-44` | `getBounds(entry)` recomputes `inferSliderBounds(entry.value)` whenever `customBounds[entry.key]` is unset. Dragging or running Play animation mutates `entry.value`, causing `max` to retreat ahead of the value (`max >= 2 * value`) so Play mode diverges exponentially toward `Infinity` and dragging jumps 10× across powers of 10. | Initialize and pin bounds per parameter key on first mount/discovery rather than recomputing from live `entry.value`. |
 | `web/src/lib/renderer.ts:195-217` | `collectFlowArrowsForSubPath` sums unclipped screen-space lengths and pushes arrow targets with no cap (unlike `crates/p4-export/src/geometry.rs:265-298`, which clips off-screen segments and caps `max_arrows = 64`). Large Plane/chart coordinates or deep zoom (`cam.scale = 1e6`) allocate millions of entries per frame and freeze the UI. | Clip segments to the viewport and enforce a per-subpath arrow cap matching `p4-export`. |
 
 ---

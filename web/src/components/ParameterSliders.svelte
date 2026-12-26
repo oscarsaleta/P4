@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import {
     formatParamValue,
     inferSliderBounds,
     parseNumericParam,
+    reconcilePinnedBounds,
     stepAnimationValue,
     type AnimationMode,
     type SliderBounds,
@@ -54,22 +55,40 @@
     return out;
   });
 
-  let customBounds = $state<Record<string, SliderBounds>>({});
+  let pinnedBounds = $state<Record<string, SliderBounds>>({});
   let playingKey = $state<string | null>(null);
   let animDir = $state<1 | -1>(1);
   let animMode = $state<AnimationMode>('bounce');
   let animDelayMs = $state(250);
   let animTimer: ReturnType<typeof setTimeout> | null = null;
 
+  $effect(() => {
+    const next = reconcilePinnedBounds(
+      untrack(() => pinnedBounds),
+      entries,
+    );
+    if (next !== untrack(() => pinnedBounds)) {
+      pinnedBounds = next;
+    }
+  });
+
   function getBounds(entry: SliderEntry): SliderBounds {
-    return customBounds[entry.key] ?? inferSliderBounds(entry.value);
+    return pinnedBounds[entry.key] ?? inferSliderBounds(entry.value);
+  }
+
+  function ensurePinned(entry: SliderEntry): SliderBounds {
+    const existing = pinnedBounds[entry.key];
+    if (existing) return existing;
+    const created = inferSliderBounds(entry.value);
+    pinnedBounds = { ...pinnedBounds, [entry.key]: created };
+    return created;
   }
 
   function setBound(entry: SliderEntry, field: keyof SliderBounds, raw: number): void {
     if (!Number.isFinite(raw)) return;
-    const base = getBounds(entry);
+    const base = ensurePinned(entry);
     const next: SliderBounds = { ...base, [field]: field === 'step' ? Math.max(1e-6, Math.abs(raw)) : raw };
-    customBounds = { ...customBounds, [entry.key]: next };
+    pinnedBounds = { ...pinnedBounds, [entry.key]: next };
   }
 
   function stopAnim(): void {
@@ -109,11 +128,12 @@
     }, animDelayMs);
   }
 
-  function togglePlay(key: string): void {
-    if (playingKey === key) {
+  function togglePlay(entry: SliderEntry): void {
+    if (playingKey === entry.key) {
       stopAnim();
     } else {
-      playingKey = key;
+      ensurePinned(entry);
+      playingKey = entry.key;
       animDir = 1;
       scheduleNextTick();
     }
@@ -149,7 +169,7 @@
             type="button"
             class={{ small: true, primary: playingKey === entry.key }}
             aria-label={playingKey === entry.key ? `Pause ${entry.label}` : `Play ${entry.label}`}
-            onclick={() => togglePlay(entry.key)}
+            onclick={() => togglePlay(entry)}
           >
             {playingKey === entry.key ? 'Pause' : 'Play'}
           </button>
@@ -162,8 +182,9 @@
           step={getBounds(entry).step}
           value={entry.value}
           oninput={(e) => {
+            const bounds = ensurePinned(entry);
             const val = Number((e.currentTarget as HTMLInputElement).value);
-            onchangeparam(entry.vfIndex, entry.paramIndex, formatParamValue(val, getBounds(entry).step));
+            onchangeparam(entry.vfIndex, entry.paramIndex, formatParamValue(val, bounds.step));
           }}
         />
         <div class="bounds-row">
