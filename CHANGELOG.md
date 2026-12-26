@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.2.0] - 2026-12-26
+
+Minor feature release completing the post-v9.0 modernization roadmap: pure-Rust publication exports (`p4-export`), expanded `p4` CLI (`render`/`batch`), DOP853 integrator with FSAL & dense output, full Filippov sliding-mode integration, Krawczyk/RUR bivariate root solvers, singular-point curve branch following, Criterion benchmarks & optional `rayon` parallelism, KaTeX typesetting, shareable URLs, desktop update checker, UI refinements, and P0 stability fixes.
+
 ### Added
 - **KaTeX chart expressions & Canvas 2D batching evaluation** (`p4-analysis`, `web`, `docs/development.md`, `docs/mathematics.md`): emits transformed infinity chart ODEs (`U1`, `V1`, `U2`, `V2` in `(z1, z2)`) into `inf_log`, formats scientific notation and chart equations cleanly with KaTeX in light and dark themes, batches direction-field rendering to 2 draw calls total and flow arrows to 1 fill per polyline, avoids redundant HiDPI canvas backing-store reallocations during pan/zoom, and documents Chromium 60-frame benchmark results, `web/dist` bundle/PWA font precaching checks, and the decision to stay on Canvas 2D.
 - **Criterion benchmark suite, optional `rayon` parallelism & fused Horner evaluation** (`p4-poly`, `p4-ode`, `p4-roots`, `p4-curves`, `p4-engine`, `p4-tools`, `justfile`, `docs/engineering-standards.md`, `docs/mathematics.md`): added `#![forbid(unsafe_code)]` SIMD-friendly `CompiledVf2` (`eval_pair`, `eval_batch_4`) with `f64::mul_add` wired into `CompiledSystem` (1.8×–7.7× faster polynomial eval), opt-in `parallel` feature using `rayon` for limit-cycle sweeps (5.29×), separatrices (1.88×), and curve quadtrees (up to 3.13×) while keeping `p4-wasm` thread-free, and Criterion harnesses across `p4-poly`, `p4-ode`, `p4-roots`, and `p4-curves`.
@@ -31,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Unified WASM export pipeline** (`web/`): switched browser SVG and PNG downloads to the shared `p4-export` WASM crate alongside new PDF and TikZ exports for identical publication output across browser, desktop, and CLI.
 
 ### Fixed
+- **Canvas 2D pan/zoom frame drops** (`web/`, `docs/development.md`): switched immutable worker scene DTOs and camera state to `$state.raw` to eliminate Svelte 5 proxy overhead, grouped polylines and flow arrows into batched draw calls per style, and added inlined projection with sub-pixel (`0.75 px`) vertex decimation (bringing dense portrait pan/zoom to the 60 Hz frame-time floor).
 - **Desktop save dialog deadlock** (`src-tauri/`): converted the Tauri `save_file` command to `async fn` using the non-blocking `dialog.save_file(...)` callback over `tauri::async_runtime::channel` and `spawn_blocking` for disk writes, eliminating the main UI thread deadlock when saving projects or exporting figures.
 - **DOP853 error-norm overflow acceptance** (`p4-ode`): mapped non-finite `err5_sq`, `err3_sq`, or `denom` values to `f64::INFINITY` instead of `0.0` and avoided premature overflow in `(2.0 * denom).sqrt()`, ensuring divergent steps shrink `h` or return `Err(OdeError::NonFinite)` rather than being silently accepted and enlarged by `MAX_FACTOR`.
 - **Antipodal jump sign & flow direction on `sing_inf` systems** (`p4-ode`): corrected the Poincaré antipodal sign flip across a line of singularities at infinity to `(-1)^(d - 2 + g_eff) = -dir_vec_field * (-1)^g_eff` (accounting for the prior `z2` division and odd-degree GCF factors under `use_original_vf`) and negated `dir_i8`/`dir_sign` on sign reversal, preventing infinite chart ping-pong and reversed downstream flow arrows.
@@ -239,7 +244,8 @@ Pre-release merging P4 and P5 into a single program.
 ### Added
 - Initial 64-bit GitHub binary release (Linux Qt 5.7.0 / Windows mingw-qt5).
 
-[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.1.0...HEAD
+[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.2.0...HEAD
+[9.2.0]: https://github.com/oscarsaleta/P4/compare/v9.1.0...v9.2.0
 [9.1.0]: https://github.com/oscarsaleta/P4/compare/v9.0.0...v9.1.0
 [9.0.0]: https://github.com/oscarsaleta/P4/compare/v8.0.1-beta...v9.0.0
 [8.0.1-beta]: https://github.com/oscarsaleta/P4/compare/v7.0.1...v8.0.1-beta
