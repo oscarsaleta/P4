@@ -30,6 +30,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Component decomposition of `web/src/App.svelte`** (`web/`): refactored the monolithic `App.svelte` into 8 focused Svelte 5 components (`TopBar`, `EquationEditor`, `PiecewiseEditor`, `StudySettingsPanel`, `PlotToolsPanel`, `ViewPalettePanel`, `PlotToolbar`, `OutputPanel`) with shared layout utilities in `web/src/app.css`.
 - **Unified WASM export pipeline** (`web/`): switched browser SVG and PNG downloads to the shared `p4-export` WASM crate alongside new PDF and TikZ exports for identical publication output across browser, desktop, and CLI.
 
+### Fixed
+- **Desktop save dialog deadlock** (`src-tauri/`): converted the Tauri `save_file` command to `async fn` using the non-blocking `dialog.save_file(...)` callback over `tauri::async_runtime::channel` and `spawn_blocking` for disk writes, eliminating the main UI thread deadlock when saving projects or exporting figures.
+- **DOP853 error-norm overflow acceptance** (`p4-ode`): mapped non-finite `err5_sq`, `err3_sq`, or `denom` values to `f64::INFINITY` instead of `0.0` and avoided premature overflow in `(2.0 * denom).sqrt()`, ensuring divergent steps shrink `h` or return `Err(OdeError::NonFinite)` rather than being silently accepted and enlarged by `MAX_FACTOR`.
+- **Antipodal jump sign & flow direction on `sing_inf` systems** (`p4-ode`): corrected the Poincaré antipodal sign flip across a line of singularities at infinity to `(-1)^(d - 2 + g_eff) = -dir_vec_field * (-1)^g_eff` (accounting for the prior `z2` division and odd-degree GCF factors under `use_original_vf`) and negated `dir_i8`/`dir_sign` on sign reversal, preventing infinite chart ping-pong and reversed downstream flow arrows.
+
 ## [9.1.0] - 2026-12-25
 
 Minor feature release adding interactive bifurcation exploration, Auto Portrait, flow visualization, Filippov piecewise styling, qualitative diagnostics, and a formalized mathematical reference.
