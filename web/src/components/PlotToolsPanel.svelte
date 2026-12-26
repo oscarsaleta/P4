@@ -20,6 +20,7 @@
     isoclineCount: number;
     limitCycles: LimitCycleDto[];
     lastLcSearch: LimitCycleSearchDto | null;
+    vfCount: number;
     viewKind: ViewKind;
     orbitX: number;
     orbitY: number;
@@ -64,6 +65,7 @@
     isoclineCount,
     limitCycles,
     lastLcSearch,
+    vfCount,
     viewKind,
     orbitX = $bindable(),
     orbitY = $bindable(),
@@ -136,7 +138,7 @@
   <label>Curve g(x, y) = 0<input type="text" class="mono" bind:value={curveExpr} /></label>
   <div class="grid-2">
     <label>Box ±<input type="number" min="0.5" step="0.5" bind:value={curveBound} /></label>
-    <label>VF #<input type="number" min="0" bind:value={isoVfIndex} /></label>
+    <label>VF #<input type="number" min="0" max={Math.max(0, vfCount - 1)} bind:value={isoVfIndex} /></label>
   </div>
   <div class="btn-row">
     <button type="button" class="small" disabled={!hasStudy || busy} onclick={onplotcurve}>Plot Curve</button>

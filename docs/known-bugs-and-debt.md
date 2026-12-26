@@ -39,7 +39,6 @@ None — all audited P1 bugs have been resolved.
   - `web/src/App.svelte:861-944`: Parameter scrubbing (`refreshAfterParamChange`) does not coordinate with `busy` (racing with active studies/separatrices) and fails to clear `arbitraryCurves`, `isoclines`, and `undoHistory` after replacing the backend `Session`.
   - `web/src/App.svelte:511-521, 614-621, 662-682, 716-736, 1109-1141`: `undoHistory` and `orbitSeeds` desynchronize (`'both'` pushes 2 orbits / 1 seed; sidebar Undo for curves/isoclines leaves stale `undoHistory` entries; `runAutoPortrait` leaves stale `'orbit'` undo entries; `undoOrbit`/`undoLimitCycle` lack `busy` and `try/catch` guards).
   - `web/src/components/ZoomWindow.svelte:47-67, 108-137`, `web/src/App.svelte:445, 476-481, 1050-1055`: Cancelling a study leaves a permanent `"Study cancelled."` error on open `ZoomWindow`s because `studyKey === 0` returns early without clearing `err`; blank/inverted `x_min`/`x_max`/`y_min`/`y_max` inputs are not sanitized before sending to Rust.
-  - `web/src/App.svelte:138, 495, 1324`, `web/src/components/PlotToolsPanel.svelte:145`: `isoVfIndex` is not clamped/reset on example switch or VF removal; clearing limit cycles leaves `lastLcSearch` stale in `ReturnMapPlot`.
 
 ---
 

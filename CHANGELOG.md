@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Isocline VF index clamping and return map clearing** (`web`): `isoVfIndex` is now reset on example/file/hash loads, adjusted when a vector field is removed, clamped before `computeIsoclines`, and bounded via `max` in `PlotToolsPanel.svelte`; clearing limit cycles also clears `lastLcSearch` so `ReturnMapPlot` hides immediately.
 - **PlotCanvas cancelled pointer gestures** (`web`): `onpointercancel` now clears drag state and releases pointer capture without firing `onclickpoint`, preventing unintended orbit/limit-cycle seeds on cancelled touch gestures.
 - **LaTeX multiplication before fractions** (`web`): `exprToLatex` now preserves explicit `\cdot` before `\frac{...}{...}` so expressions like `2 * 1/3` render as `2 \cdot \frac{1}{3}` instead of `2 \frac{1}{3}`.
 - **Desktop save dialog filters for PDF and LaTeX/TikZ** (`src-tauri`): `save_file` now registers file-extension filters for `.pdf` and `.tex` alongside `.json`, `.svg`, and `.png`.

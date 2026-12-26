@@ -78,3 +78,24 @@ export function syncOnRemoveVf(
       signs: [...r.signs],
     }));
 }
+
+/**
+ * Clamp a vector-field index into `[0, max(0, vfCount - 1)]`, defaulting non-finite values to `0`.
+ */
+export function clampVfIndex(index: number, vfCount: number): number {
+  const maxIdx = Math.max(0, vfCount - 1);
+  if (!Number.isFinite(index)) return 0;
+  return Math.max(0, Math.min(maxIdx, Math.trunc(index)));
+}
+
+/**
+ * Adjust the selected vector-field index after removing entry `removed` (leaving `nextVfCount` VFs).
+ */
+export function adjustVfIndexOnRemove(
+  current: number,
+  removed: number,
+  nextVfCount: number,
+): number {
+  const next = current > removed ? current - 1 : current;
+  return clampVfIndex(next, nextVfCount);
+}

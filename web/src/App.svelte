@@ -15,7 +15,13 @@
   import ZoomWindow from './components/ZoomWindow.svelte';
   import { CancelledError, EngineClient } from './lib/engineClient';
   import { triggerDownload } from './lib/exportSvg';
-  import { syncOnAddCurve, syncOnRemoveCurve, syncOnRemoveVf } from './lib/piecewiseRegions';
+  import {
+    adjustVfIndexOnRemove,
+    clampVfIndex,
+    syncOnAddCurve,
+    syncOnRemoveCurve,
+    syncOnRemoveVf,
+  } from './lib/piecewiseRegions';
   import { resolveShortcut } from './lib/shortcuts';
   import { decodeProjectFromHash, encodeProjectToHash } from './lib/urlState';
   import {
@@ -244,6 +250,7 @@
     try {
       const normalized = await engine.parseProject(JSON.stringify(decoded));
       project = applyThemePaletteToProject(normalized);
+      isoVfIndex = 0;
       return true;
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
@@ -494,6 +501,7 @@
     const ex = examples[idx];
     if (!ex) return;
     project = applyThemePaletteToProject(structuredClone($state.snapshot(ex)) as Project);
+    isoVfIndex = 0;
     await runStudy();
   }
 
@@ -696,7 +704,9 @@
         throw new Error('Isocline slope must be a finite number or blank for P = 0');
       }
       const view = $state.snapshot(project.view) as ViewSettings;
-      const lines = await engine.computeIsoclines(isoVfIndex, slope, [-b, b, -b, b], view);
+      const vfIdx = clampVfIndex(isoVfIndex, project.vector_fields.length);
+      isoVfIndex = vfIdx;
+      const lines = await engine.computeIsoclines(vfIdx, slope, [-b, b, -b, b], view);
       isoclines = [...isoclines, ...lines];
       isoclineCount += 1;
       undoHistory.push('isocline');
@@ -1044,6 +1054,7 @@
         ? await engine.importInp(text)
         : await engine.parseProject(text);
       project = applyThemePaletteToProject(imported);
+      isoVfIndex = 0;
       await runStudy();
     } catch (err) {
       errorMsg = err instanceof Error ? err.message : String(err);
@@ -1268,6 +1279,7 @@
               if (project.vector_fields.length > 1) {
                 project.vector_fields.splice(i, 1);
                 syncOnRemoveVf(project, i);
+                isoVfIndex = adjustVfIndexOnRemove(isoVfIndex, i, project.vector_fields.length);
               }
             }}
             onaddparam={(vfIdx) => project.vector_fields[vfIdx].params.push({ label: 'a', value: '1' })}
@@ -1313,6 +1325,7 @@
             {isoclineCount}
             {limitCycles}
             {lastLcSearch}
+            vfCount={project.vector_fields.length}
             viewKind={project.view.kind}
             bind:orbitX
             bind:orbitY
@@ -1341,7 +1354,7 @@
             onclearisoclines={async () => { await engine.clearIsoclines(); isoclines = []; isoclineCount = 0; undoHistory = undoHistory.filter((k) => k !== 'isocline'); overlayKey += 1; }}
             onsearchlc={searchLimitCycles}
             onundolc={undoLimitCycle}
-            onclearlc={async () => { await engine.clearLimitCycles(); limitCycles = []; undoHistory = undoHistory.filter((k) => k !== 'limit_cycle'); overlayKey += 1; }}
+            onclearlc={async () => { await engine.clearLimitCycles(); limitCycles = []; lastLcSearch = null; undoHistory = undoHistory.filter((k) => k !== 'limit_cycle'); overlayKey += 1; }}
             onsyncintegration={syncIntegration}
           />
         {:else if sidebarTab === 'view'}
