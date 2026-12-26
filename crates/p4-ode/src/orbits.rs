@@ -730,6 +730,18 @@ impl CompiledSystem {
 }
 
 /// Integrate an orbit from `seed` in direction `dir` (`+1` forward, `-1` backward).
+fn sliding_signed_speed(curve: &p4_poly::Poly2<f64>, pt: [f64; 2], vel: [f64; 2]) -> Option<f64> {
+    let gx = curve.partial_x().eval(&pt[0], &pt[1]);
+    let gy = curve.partial_y().eval(&pt[0], &pt[1]);
+    let gnorm = gx.hypot(gy);
+    if !gnorm.is_finite() || gnorm <= 1e-12 {
+        return None;
+    }
+    // Unit curve tangent T = (-h_y, h_x) / |∇h| varies smoothly along regular manifolds.
+    let vt = (-gy * vel[0] + gx * vel[1]) / gnorm;
+    vt.is_finite().then_some(vt)
+}
+
 pub fn integrate_orbit(
     sys: &CompiledSystem,
     seed: SpherePoint,
@@ -1196,14 +1208,25 @@ pub fn integrate_orbit(
                 continue;
             }
 
-            // Check pseudo-equilibrium along step (velocity reversed or dropped to zero).
-            let dot = cur_eval.velocity[0] * next_eval.velocity[0]
-                + cur_eval.velocity[1] * next_eval.velocity[1];
+            // Check pseudo-equilibrium along step via tangential signed speed v · T
+            // (so tightly curved regular sliding manifolds never falsely halt when steps bend >= 90°).
+            let curve = &sys.piecewise.separating_curves[sl.curve_index];
+            let cur_vt = sliding_signed_speed(curve, y, cur_eval.velocity);
+            let next_vt = sliding_signed_speed(curve, next_r2, next_eval.velocity);
+            let reversed = match (cur_vt, next_vt) {
+                (Some(a), Some(b)) => a * b <= 0.0,
+                _ => {
+                    cur_eval.velocity[0] * next_eval.velocity[0]
+                        + cur_eval.velocity[1] * next_eval.velocity[1]
+                        <= 0.0
+                }
+            };
             let next_speed = next_eval.velocity[0].hypot(next_eval.velocity[1]);
-            if dot <= 0.0 || next_speed <= pseudo_tol {
-                let pe_pt = if dot <= 0.0 {
+            if reversed || next_speed <= pseudo_tol {
+                let pe_pt = if reversed {
                     let dense = stepper.dense_output(&mut slide_deriv, &step_info);
                     let ref_v = cur_eval.velocity;
+                    let use_tangent = cur_vt.is_some();
                     let g = |s: f64| -> f64 {
                         let p =
                             sys.piecewise
@@ -1217,7 +1240,13 @@ pub fn integrate_orbit(
                                 params.use_original_vf,
                                 1e-12,
                             )
-                            .map(|e| e.velocity[0] * ref_v[0] + e.velocity[1] * ref_v[1])
+                            .and_then(|e| {
+                                if use_tangent {
+                                    sliding_signed_speed(curve, p, e.velocity)
+                                } else {
+                                    Some(e.velocity[0] * ref_v[0] + e.velocity[1] * ref_v[1])
+                                }
+                            })
                             .unwrap_or(f64::NAN)
                     };
                     let alpha = brent_root(&g, 0.0, 1.0, 1e-12, 64).unwrap_or(1.0);
