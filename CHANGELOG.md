@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Multi-line P5 `.inp` parameter expression parsing** (`p4-engine`): `read_expr_items` now rejects operator-containing token lists and uses structural lookahead (`ParamLabels` vs. `VfParams`) so spaced multi-line expressions like `"1 / 2"` followed by `"3"` or `"sqrt(2)"` are no longer mis-split.
 - **Singularity index preservation in piecewise systems** (`p4-engine`): `plot_all_separatrices` and `auto_portrait` now remap `sing_index` and `SaddleConnection::{from_sing, to_sing}` back to original `self.singularities` indices after filtering virtual singularities, and `plot_singularity_separatrices` stamps `sing_index` consistently.
 - **Overridden view projection in `Session` methods** (`p4-engine`): `Session` now passes a `CompiledSystem` matching the overridden `ViewSettings` projection via `compiled_for_comp` into `p4-ode` across `auto_portrait`, `inspect_limit_cycles`, `find_limit_cycles_in_space`, orbits, separatrices, and direction fields.
 - **ODE validation and panic-hazard guards** (`p4-ode`): added `IntParams::validate()` and `CompiledSystem::compile` shape/weight checks, replaced unchecked `.len() - 1` indexing with safe lookups, guarded `SpatialGrid` against `i32` overflow on escaping Plane-view orbits, and guarded `solve_pl_radius` / `chart_to_sphere` against `p == 0` / `q == 0` underflow.
