@@ -4,7 +4,9 @@ use p4_poly::gcd::{
     exact_div_poly2_rbig, gcd_poly1_rbig, gcd_poly2_rbig, reduce_vf_gcd_rbig,
     resultant_poly2_y_rbig, square_free_poly1_rbig, square_free_poly2_rbig,
 };
-use p4_poly::parser::{parse_param_value, parse_poly2_exact, parse_poly2_expr, ParamValue};
+use p4_poly::parser::{
+    parse_param_value, parse_poly2_exact, parse_poly2_expr, resolve_params, ParamValue,
+};
 use p4_poly::{
     pl_charts, poincare_charts, poly_bundle, MpFloat, Poly1, Poly2, PolyError, RBig, RealScalar,
     Span,
@@ -103,6 +105,106 @@ fn parser_params_numeric_constants_and_error_spans() {
             ..
         }
     ));
+}
+
+#[test]
+fn resolve_params_forward_refs_and_edge_cases() {
+    // Forward reference and multi-hop chain (from F12_c1.inp)
+    let defs = [
+        ("l1", "0"),
+        ("l2", "l4+1"),
+        ("l3", "l1+2"),
+        ("l4", "(l3^2+1)/4"),
+    ];
+    let (resolved, used_num) = resolve_params(&defs, 50).unwrap();
+    assert!(!used_num);
+    assert_eq!(resolved["l1"], ParamValue::Exact(rat(0, 1)));
+    assert_eq!(resolved["l2"], ParamValue::Exact(rat(9, 4)));
+    assert_eq!(resolved["l3"], ParamValue::Exact(rat(2, 1)));
+    assert_eq!(resolved["l4"], ParamValue::Exact(rat(5, 4)));
+
+    // Repeated dependency in one expression must only count once in in-degree
+    let (rep, rep_num) = resolve_params(&[("a", "b + b^2"), ("b", "3")], 50).unwrap();
+    assert!(!rep_num);
+    assert_eq!(rep["a"], ParamValue::Exact(rat(12, 1)));
+    assert_eq!(rep["b"], ParamValue::Exact(rat(3, 1)));
+
+    // Forward reference with numeric functions/constants promotes to numeric mode
+    let (num_map, is_num) = resolve_params(&[("a", "sqrt(b) + Pi"), ("b", "2")], 50).unwrap();
+    assert!(is_num);
+    assert!(matches!(num_map["a"], ParamValue::Numeric(_)));
+    assert_eq!(num_map["b"], ParamValue::Exact(rat(2, 1)));
+
+    // Self-cycle
+    let err_self = resolve_params(&[("a", "a + 1")], 50).unwrap_err();
+    match err_self {
+        PolyError::ExprParse { message, .. } => {
+            assert!(
+                message.contains("circular parameter dependency"),
+                "unexpected message: {message}"
+            );
+            assert!(message.contains("a -> a"), "unexpected cycle: {message}");
+        }
+        other => panic!("expected ExprParse, got {other:?}"),
+    }
+
+    // 3-node cycle
+    let err_three =
+        resolve_params(&[("a", "b + 1"), ("b", "c + 1"), ("c", "a + 1")], 50).unwrap_err();
+    match err_three {
+        PolyError::ExprParse { message, .. } => {
+            assert!(
+                message.contains("circular parameter dependency"),
+                "unexpected message: {message}"
+            );
+            assert!(
+                message.contains("a -> b -> c -> a"),
+                "unexpected cycle: {message}"
+            );
+        }
+        other => panic!("expected ExprParse, got {other:?}"),
+    }
+
+    // Downstream node depending on a cycle must not be reported as part of the cycle
+    let err_down = resolve_params(&[("d", "a + 1"), ("a", "b"), ("b", "a")], 50).unwrap_err();
+    match err_down {
+        PolyError::ExprParse { message, .. } => {
+            assert_eq!(
+                message, "circular parameter dependency: a -> b -> a",
+                "downstream node should not appear in cycle: {message}"
+            );
+        }
+        other => panic!("expected ExprParse, got {other:?}"),
+    }
+
+    // Unknown identifier fails cleanly
+    let err_unknown = resolve_params(&[("a", "missing + 1"), ("b", "a + 1")], 50).unwrap_err();
+    match err_unknown {
+        PolyError::ExprParse { message, .. } => {
+            assert!(
+                message.contains("unknown identifier 'missing'"),
+                "unexpected message: {message}"
+            );
+        }
+        other => panic!("expected ExprParse, got {other:?}"),
+    }
+
+    // Empty labels skipped and duplicate labels use last definition
+    let (dup, dup_num) = resolve_params(
+        &[
+            ("", "123"),
+            ("  ", "456"),
+            ("a", "1"),
+            ("b", "a + 1"),
+            ("a", "2"),
+        ],
+        50,
+    )
+    .unwrap();
+    assert!(!dup_num);
+    assert_eq!(dup.len(), 2);
+    assert_eq!(dup["a"], ParamValue::Exact(rat(2, 1)));
+    assert_eq!(dup["b"], ParamValue::Exact(rat(3, 1)));
 }
 
 #[test]

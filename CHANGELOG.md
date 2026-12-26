@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Forward parameter references in expression resolution** (`p4-poly`, `p4-engine`): added `resolve_params` using Kahn's topological sort and wired `parse_vf_spec` to use it so parameters can reference other parameters defined later in the list (such as `l2 = l4+1` before `l4 = (l3^2+1)/4`), while preserving original parameter order, exact rational/numeric promotion, and reporting circular dependencies with the cycle path.
+
 ## [9.2.1] - 2026-12-26
 
 Bug-fix and stability patch release hardening polynomial parsing, bivariate and univariate root finding, singularity analysis, DOP853/Filippov ODE integration, publication exports, legacy `.inp` import, desktop save filters, and web UI state synchronization.

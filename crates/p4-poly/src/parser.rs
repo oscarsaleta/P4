@@ -8,7 +8,7 @@
 //! `exp(...)`, which promote the expression to arbitrary-precision numeric mode
 //! ([`MpFloat`]) and set `used_numeric_constants = true`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::str::FromStr;
 
 use dashu_int::{IBig, UBig};
@@ -736,6 +736,125 @@ pub fn parse_param_value(
             used_numeric_constants,
         )),
     }
+}
+
+/// Parse and evaluate a list of `(label, value_expr)` parameter definitions,
+/// resolving forward references via topological sort (Kahn's algorithm).
+///
+/// Empty/whitespace-only labels are ignored. If a label appears more than once,
+/// the last definition wins (matching sequential insertion into a `BTreeMap`).
+/// Returns the resolved parameter map and whether any numeric constant/function
+/// (`sqrt`, `Pi`/`pi`, `exp`) triggered arbitrary-precision numeric mode.
+///
+/// Circular parameter dependencies return [`PolyError::ExprParse`].
+pub fn resolve_params<L, V>(
+    defs: &[(L, V)],
+    prec_digits: usize,
+) -> Result<(BTreeMap<String, ParamValue>, bool), PolyError>
+where
+    L: AsRef<str>,
+    V: AsRef<str>,
+{
+    let mut entries: Vec<(String, &str)> = Vec::with_capacity(defs.len());
+    let mut name_to_idx: BTreeMap<String, usize> = BTreeMap::new();
+    for (label, value) in defs {
+        let name = label.as_ref().trim();
+        if name.is_empty() {
+            continue;
+        }
+        let expr = value.as_ref();
+        if let Some(&idx) = name_to_idx.get(name) {
+            entries[idx].1 = expr;
+        } else {
+            let idx = entries.len();
+            name_to_idx.insert(name.to_owned(), idx);
+            entries.push((name.to_owned(), expr));
+        }
+    }
+
+    let n = entries.len();
+    let mut deps: Vec<Vec<usize>> = Vec::with_capacity(n);
+    let mut dependents: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut in_degree: Vec<usize> = vec![0; n];
+
+    for (idx, (_, expr)) in entries.iter().enumerate() {
+        let tokens = tokenize(expr)?;
+        let mut unique_deps = BTreeSet::new();
+        for (k, tok) in tokens.iter().enumerate() {
+            if let TokenKind::Ident(ident) = &tok.kind {
+                // Skip function calls like `sqrt(...)` / `exp(...)`.
+                if matches!(tokens.get(k + 1).map(|t| &t.kind), Some(TokenKind::LParen)) {
+                    continue;
+                }
+                if ident == "Pi" || ident == "pi" {
+                    continue;
+                }
+                if let Some(&dep_idx) = name_to_idx.get(ident) {
+                    unique_deps.insert(dep_idx);
+                }
+            }
+        }
+        let dep_list: Vec<usize> = unique_deps.into_iter().collect();
+        for &dep_idx in &dep_list {
+            dependents[dep_idx].push(idx);
+        }
+        in_degree[idx] = dep_list.len();
+        deps.push(dep_list);
+    }
+
+    let mut queue: VecDeque<usize> = (0..n).filter(|&i| in_degree[i] == 0).collect();
+    let mut resolved: BTreeMap<String, ParamValue> = BTreeMap::new();
+    let mut used_num = false;
+    let mut resolved_count = 0usize;
+
+    while let Some(idx) = queue.pop_front() {
+        let (val, num) = parse_param_value(entries[idx].1, &resolved, prec_digits)?;
+        used_num |= num;
+        resolved.insert(entries[idx].0.clone(), val);
+        resolved_count += 1;
+        for &dep in &dependents[idx] {
+            in_degree[dep] -= 1;
+            if in_degree[dep] == 0 {
+                queue.push_back(dep);
+            }
+        }
+    }
+
+    if resolved_count < n {
+        let start_node = (0..n)
+            .find(|&i| in_degree[i] > 0)
+            .expect("unresolved node must exist when resolved_count < n");
+        let mut path: Vec<usize> = Vec::new();
+        let mut pos_in_path: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut curr = start_node;
+        for _ in 0..=n {
+            pos_in_path.insert(curr, path.len());
+            path.push(curr);
+            let next = deps[curr]
+                .iter()
+                .copied()
+                .find(|&d| in_degree[d] > 0)
+                .expect("every unresolved node has at least one unresolved dependency");
+            if let Some(&start) = pos_in_path.get(&next) {
+                let mut cycle_names: Vec<&str> = path[start..]
+                    .iter()
+                    .map(|&i| entries[i].0.as_str())
+                    .collect();
+                cycle_names.push(entries[next].0.as_str());
+                return Err(PolyError::ExprParse {
+                    message: format!(
+                        "circular parameter dependency: {}",
+                        cycle_names.join(" -> ")
+                    ),
+                    span: Span::new(0, entries[next].1.len()),
+                });
+            }
+            curr = next;
+        }
+        unreachable!("cycle must be found within n + 1 steps");
+    }
+
+    Ok((resolved, used_num))
 }
 
 /// Parse a bivariate polynomial expression in `(x, y)` with parameter substitution.

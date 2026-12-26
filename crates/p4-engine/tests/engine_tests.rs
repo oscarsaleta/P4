@@ -1113,3 +1113,45 @@ fn session_rejects_inverted_view_bounds_and_guards_unstudied_arbitrary_curve() {
         .unwrap();
     assert!(!curve.is_empty());
 }
+
+#[test]
+fn imports_and_studies_inp_with_forward_param_references() {
+    let inp = [
+        "0",
+        "1",
+        "8",
+        "0.01",
+        "0",
+        "6",
+        "10",
+        "20",
+        "4",
+        "1",
+        "1",
+        "y+l1*x^2+l2*x*y",
+        "x^2+l3*x*y+l4*y^2",
+        "0",
+        "4",
+        "l1",
+        "0",
+        "l2",
+        "l4+1",
+        "l3",
+        "l1+2",
+        "l4",
+        "(l3^2+1)/4",
+    ]
+    .join("\r\n");
+
+    let project = import_inp(&inp).unwrap();
+    assert_eq!(project.vector_fields[0].params.len(), 4);
+    assert_eq!(project.vector_fields[0].params[1].label, "l2");
+    assert_eq!(project.vector_fields[0].params[1].value, "l4+1");
+    assert_eq!(project.vector_fields[0].params[3].label, "l4");
+    assert_eq!(project.vector_fields[0].params[3].value, "(l3^2+1)/4");
+
+    let mut session = Session::new(project).unwrap();
+    let res = session.study(&mut |_, _| {}, &|| false).unwrap();
+    assert!(!res.singularities.is_empty());
+    assert!(!res.used_numeric_constants);
+}
