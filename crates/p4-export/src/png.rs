@@ -14,6 +14,10 @@ use crate::geometry::{
 };
 use crate::{ExportError, ExportOptions, ExportScene};
 
+/// Maximum total pixel count permitted for PNG rasterization (~200 MB peak buffer budget,
+/// safe on 32-bit `wasm32`).
+pub const MAX_PNG_PIXELS: u64 = 33_554_432;
+
 struct Canvas {
     width: usize,
     height: usize,
@@ -662,8 +666,20 @@ pub(crate) fn render_png(
 
     let bg = Rgb::from_hex(&pal.background)?;
     let fg = Rgb::from_hex(&pal.foreground)?;
-    let pw = (w.round() as usize) * sc as usize;
-    let ph = (total_h.round() as usize) * sc as usize;
+    let pw_u64 = (w.round() as u64).checked_mul(u64::from(sc));
+    let ph_u64 = (total_h.round() as u64).checked_mul(u64::from(sc));
+    let pixels = pw_u64.and_then(|a| ph_u64.and_then(|b| a.checked_mul(b)));
+    if pixels.map_or(true, |n| n > MAX_PNG_PIXELS)
+        || pw_u64.map_or(true, |a| a > u64::from(u32::MAX))
+        || ph_u64.map_or(true, |b| b > u64::from(u32::MAX))
+    {
+        return Err(ExportError::InvalidDimensions {
+            width: pw_u64.unwrap_or(u64::MAX).min(u64::from(u32::MAX)) as u32,
+            height: ph_u64.unwrap_or(u64::MAX).min(u64::from(u32::MAX)) as u32,
+        });
+    }
+    let pw = pw_u64.unwrap_or(0) as usize;
+    let ph = ph_u64.unwrap_or(0) as usize;
     let clip_h = (h.round() as usize) * sc as usize;
 
     let mut canvas = Canvas::new(pw, ph, clip_h, bg);
