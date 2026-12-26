@@ -1,101 +1,116 @@
-# Known Bugs, Issues & Technical Debt Audit *(Historical Legacy Audit)*
+# Known Bugs, Issues & Technical Debt Audit
 
-> **Historical note:** All legacy C++/Qt5/Maple modules audited below were removed after their fixes were carried forward into the pure-Rust crates (`crates/*`) and Svelte 5 web app (`web/`).
+> **Read this when:** triaging active defects, numerical edge cases, or technical debt in the current pure-Rust engine, Tauri desktop wrapper, or Svelte 5 web app.
 
-> **Read this when:** reviewing which legacy bugs were fixed in the pure-Rust rewrite.
-
-All bugs below were verified directly against `main` (`054303b8`, v8.0.1-beta).
+All findings below were verified directly against `main` (`3958ea58`, post-v9.1.0).
 
 ---
 
-## 1. P0 — Critical Bugs (Wrong Math, Crashes, UAF, Double-Free, Overflows)
+## 1. Legacy v8.0.1-beta Audit Disposition
 
-### C++ Numerical Core (`src-gui/p4/`)
-| File & Line | Bug & Impact | Fix |
-|---|---|---|
-| `math_charts.cpp:1022-1025, 1043-1044` | `eval_r_vec_field` and `eval_U1_vec_field` evaluate `vf_.back()` instead of `vf_[K_]` (while reading `gcf_` from `[K_]`). Breaks all P5 piecewise systems with $>1$ VF. | Replace `.back()` with `[gVFResults.K_]`. |
-| `math_desep.cpp:483-569` | `plot_sep_blow_up` never increments loop variable `t` (`t += h` missing). All 100 Taylor points sit at $(0,0)$ and blow-up integration starts at the singularity. | Add `t += h;` and guard bounds. |
-| `math_regions.cpp:428,475,521` & `P4InputVF.cpp:3801` | Inverted PL tag check: tests `if (pcoord[0])` → `R2` else `cyl`, but `0.0` is `R2` and `1.0` is `cyl`. Breaks all piecewise PL queries. | Invert condition (or replace with typed enum). |
-| `math_regions.cpp:554` | `isInTheSameRegion` checks `eval_curve(*i, testpt) < 1e-8` instead of `> 1e-8` for negative regions — rejects valid same-region points. | Restore `> 1e-8`. |
-| `P4InputVF.cpp:3648-3657` | `resampleGcf` deletes tail node recursively (`delete sepx;`) causing UAF on `sep->dashes = 0`, and overwrites head pointer `sep = sep->nextpt` leaking prior nodes. | Track previous node properly or store in `std::vector`. |
-| `structures.hpp:322-337`, `P4VFStudy.cpp:399,410,428,1085` | Dummy symmetry copies (`notadummy == false`) alias raw `separatrice`/`blow_up` pointers, yet destructors unconditionally `delete` them → immediate double-free. | Check `notadummy` or switch to `std::shared_ptr`/indices. |
-| `math_charts.cpp:1227-1228, 1285-1286` | `plsphere_to_viewcoordpair_discontinuous{x,y}` call `plsphere_annulus` with `p` twice instead of `p` then `q` → `ap - aq == 0` → `0/0 = NaN`. | Pass `q[0], q[1], q[2]` on second call. |
-| `math_orbits.cpp:343, 398, 422` | `integrate_lyapunov_orbit` and `V2` branch of `integrate_poincare_orbit` overwrite `hhi = hhi0` after every step, discarding RK7(8) adaptive step size. | Preserve updated `hhi`. |
-| `math_numerics.cpp:333-345` | `rk78` loops **infinitely** if `f[0]`/`f[1]` become `NaN`/`Inf`, because exit requires finite non-NaN even at `hmi`. | Abort immediately and return error status on non-finite RHS/state. |
+All legacy C++/Qt5/Maple modules (`src-gui/`, `src-mpl/`, `compile_install_p4`, `P4.pro`) were removed in v9.0.0. Their audited bug classes and legacy GitHub issues (`#7`, `#28`, `#40`, `#47`, `#75`, `#76`) were eliminated in the pure-Rust rewrite (`crates/*`, `web/`, `src-tauri/`):
 
-### Standalone Tools (`src-gui/lyapunov*`, `src-gui/separatrice/`)
-| File & Line | Bug & Impact | Fix |
-|---|---|---|
-| `lyapunov_mpf/readvf_mpf.cpp:94-95` | Calls `mpfr_set_default_prec(200)` **immediately after** `SetMPFPrecision(prec0)`, discarding user precision! Also `prec0 <= 0` loops to 10,000 bits and exits `1`. | Compute `ceil(digits * log2(10))` directly; remove line 95. |
-| `lyapunov_mpf/lypcoeff_mpf.cpp:118-120, 155-157` | `diff()` and `G()` call `delete_coeff(f)` then `f = w; w = w->next_poly;` where `w` was just freed → severe UAF & list corruption. | Advance `w = w->next_poly;` before `delete_coeff(f)` (matching `lypcoeff.cpp`). |
-| `lyapunov*/lypcoeff*.cpp:205-227, 230-250` | Uninitialized, **unterminated** `char a[DIM1]` passed to `atoi(a)`: 1-digit token after 2-digit token parses as `20` instead of `2`! Silently corrupts `weakness_level >= 5`. | NUL-terminate `a[j] = '\0'`, bounds-check, or parse with `strtol`. |
-| `lyapunov*/polynom*.cpp:259-269, 308-314` | `prod_poly` frees by-value pointer `f` on zero operand and reassigns local `f = new poly` → dangling pointer + double-free + leak in caller. | Return result or pass `poly**` / use `std::vector`. |
-| `lyapunov*/createtbl*.cpp:37-86` | `char s2[10]` overflows on paths (or `"sum100.tab"`); unbounded `sprintf` into `s1[220]`; unquoted `system("mv ...")` shell injection. | Use `std::filesystem` + `std::string`, no `system()`. |
-| `lyapunov_mpf/lyapunov_mpf.cpp:226-252` | Prints `mpfr_t` `V` via `mpfr_get_d(..., MPFR_RNDN)` (`%e`, 6 digits). Nonzero $\lvert V\rvert < 5 \times 10^{-324}$ outputs `0.000000e+00` with `ok = 1` → Maple misclassifies weak focus as center. | Format with `mpfr_fprintf(..., "%.Re", V)`. |
-| `separatrice/separatrice.cpp:484-485` | No `fp == nullptr` check after `fopen` → segfault. | Check `fp` and return distinct error code. |
-| `separatrice/separatrice.cpp:439..496` & `type.mpl:546` | Parse errors call `exit(1)` (same as "valid"!) and Maple treats **every** nonzero exit code (`1`, `127`, `139`, `255`) as valid separatrix! | Use `0`=fail, `1`=pass, `>=2`=error and check all explicitly. |
-| `separatrice/separatrice.cpp:324-386` | Unbounded `for (;;)` loops in `find_step` hang forever on non-monotonic $r(t)$, `epsilon == 0`, `direction == 0`, $S(0)^2 \ge b$, or `Inf`/`NaN`. | Add iteration cap, finiteness checks, and input validation. |
-| `separatrice/separatrice.cpp:224` | `if (diff_slope[i] > a)` is `false` for `NaN` → silently returns `1` (pass). | Guard with `!std::isfinite(diff_slope[i])`. |
-
-### Maple Symbolic Engine (`src-mpl/`)
-| File & Line | Bug & Impact | Fix |
-|---|---|---|
-| `infinity.mpl:487` | `se_inf` hardcodes `subs({z1=x+1, z2=0}, f[1])` instead of `x + x0` — misclassifies semi-hyperbolic infinite singularities when $x_0 \neq 1, L_1 = 0$. | Use `x + x0`. |
-| `blowup.mpl:1070, 1078` | Missing `trf :=` in `else` (`xpos != 1`) branch of `blowing_up2`, reusing previous `+x` transform and corrupting blow-down history. | Add `trf :=`. |
-| `weakfocus.mpl:18` | Calls REDUCE `integrate(f[1], y)` instead of Maple `int(f[1], y)` — Hamiltonian function prints unevaluated. | Replace with `int`. |
-| `p4gcf.mpl:40` | `fp = fopen(...)` uses `=` instead of `:=` — `fclose(fp)` errors on constant GCF/curves. | Use `:=`. |
-| `separatingcurves.mpl:34, 51` | References undefined `gcff` (copy-paste from `write_gcf`) and closes wrong file handle `user_file` on error. | Fix variable names. |
-| `infinity.mpl:418` | `and coeff(...,y,1) then` missing `= 0` → Maple boolean error. | Add `= 0`. |
-| `type.mpl:377,412,454,461,487,494,502` | `manifold`/`center_manifold` retry loop passes `dir = 1` instead of `-1` on $x < 0$ branch, and evaluates `subs(y=sep, vf2)` instead of `subs(y=0, vf2)`. | Pass `dir` and substitute `y=0`. |
-
-### GUI & Persistence (`src-gui/p4/`)
-| File & Line | Bug & Impact | Fix |
-|---|---|---|
-| `P4InputVF.cpp:740-753` | `save()` writes `vfIndex` and `signs[k]` with **no space separator**, breaking reload whenever `numSeparatingCurves_ > 0`. | Add `' '` delimiters. |
-| `P4ParentStudy.cpp:307` | `separatingCurves_.clear()` is called **inside** the `for` loop, discarding every curve except the last. | Move `.clear()` before the loop. |
-| `P4VectorFieldDlg.cpp:208-216` | `updateDlgData()` hardcodes index `[0]` — switching VFs in `P4VFSelectDlg` shows VF 0's equations. | Restore multi-VF common-value helpers. |
-| `P4InputVF.cpp:3509-3517` | `unmarkCurveRegion()` calls `signs.reserve(sizeof(int)*N)` and writes `signs[i]` without `resize()` → UB. | Use `signs.resize(N)`. |
-| `P4InputVF.cpp:2459-2462` | `prepareGcf_LyapunovR2` emits stray `0`/`1`/`0` digits before `user_x2`/`y1`/`y2` → invalid Maple syntax. | Remove extra stream insertions. |
-| `P4InputVF.cpp:2872-2873` | `prepareIsoclines` swaps `user_x1 := 1.0` and `user_x2 := -1.0`. | Swap back to `-1.0` / `1.0`. |
+- **Fixed / eliminated:** multi-VF `.back()` vs `[K_]` evaluation, missing `t += h` and `chart_U2` in blow-up separatrix plotting, inverted PL `R2`/`cyl` tags and `isInTheSameRegion` sign check, `plsphere_annulus` duplicate `p` argument, `hhi` reset on `V2`/PL branches, `rk78` infinite loop on `NaN`/`Inf`, `lyapunov_mpf` precision discard and `atoi`/`diff`/`G`/`prod_poly`/`createtbl` memory/UB bugs, `separatrice` exit codes and `find_step` bounds, Maple `se_inf`/`blowing_up2`/`weak_focus`/`type.mpl`/`p4gcf`/`separatingcurves` bugs, `.inp` missing-space sign rows and multi-curve clearing, and macOS icon/bundle config (Tauri `src-tauri/tauri.conf.json` bundles `.icns`/`.ico`/`.png`).
+- **Persisting bug class (`deleteSeparatingCurve` stale sign columns):** Although `p4-engine`'s `validate_regions` (`crates/p4-engine/src/session.rs:133-167`) now rejects mismatched region sign vectors instead of silently corrupting memory, the UI mutation bug itself persists in `web/src/App.svelte:1265, 1274-1275` and `web/src/components/PiecewiseEditor.svelte:55-63` (listed as **P1** below).
+- **Display-only caveat (sub-`f64` Lyapunov constants):** `MpFloat` stability classification (`crates/p4-analysis/src/classify.rs:584-594`) and `lyapunov_mpf` CLI output (`crates/p4-tools/src/bin/lyapunov_mpf.rs:66-67`) preserve subnormal values below $5 \times 10^{-324}$ without misclassifying weak foci as centers, but `Singularity::WeakFocus::lyapunov_constants` (`crates/p4-analysis/src/types.rs:195`, `crates/p4-analysis/src/classify.rs:579-582`) stores `Vec<(usize, f64)>`, so sub-`f64` focal values still format as `0` in study logs.
 
 ---
 
-## 2. P1 / P2 — High & Medium Bugs
+## 2. P0 — Critical Bugs (Deadlocks, Wrong Dynamics, Numerical Divergence)
 
-- **Uninitialized reads (UB):** `dashes`/`dir` omitted in `U2`/`V2` branches (`math_orbits.cpp:306,341`, `math_separatrice.cpp:292`); `p1[3]` passed uninitialized to `new orbits` (`math_limitcycles.cpp:396-409`); missing `case chart_U2:` in `plot_sep_blow_up` (`math_desep.cpp:374-387`); `pcoord[3]` uninitialized on iter 0 if `dashes != 0` (`math_separatrice.cpp:915,935`, `math_gcf.cpp:240`).
-- **Limit cycles (`math_limitcycles.cpp`):** Infinite loop when `eval_orbit(p3)` returns `true` with `pf2 >= p2` (`:314-323, 362-371`); midpoint-only accuracy ($`O(\text{grid})`$); no stability classification; `storeLimitCycle` integrates repelling cycles **forward** (`:412`), spiraling away.
-- **Root-finding (`math_numerics.cpp:81`):** `regula_falsi` checks `f(y) < sPrecision2` without `fabs()`, exiting immediately on negative `f(y)`; no iteration caps in `bisection`/`regula_falsi`/`newton`.
-- **Chart/GCF typos:** `chart_V2` evaluates `gcf_U2_` instead of `gcf_V2_` (`math_separatrice.cpp:689`, `P4VFStudy.cpp:723`); `integrate_blow_up` ignores refined `h_min`/`h_max` (`math_desep.cpp:147-148`); `vfResultsK` cached before `prepareVfForIntegration` (`math_separatrice.cpp:630`, `math_desep.cpp:97,372`).
-- **Data/memory bugs:** `blow_up_points` ctor ignores non-null `ve` & dtor leaks `sep` (`structures.hpp:273-300`); `deleteLastOrbit` leaks `orbits` struct (`math_orbits.cpp:184`); `markSingularity` mutates by-value copy (`math_regions.cpp:702-710`); `readSemiElementaryPoint` case 1 skips reading `N` (`P4VFStudy.cpp:505`); `P4ParentStudy.cpp:252` over-reserves `vf_` by `8×`; `readArbitraryCurve` never closes `fp` (`P4ParentStudy.cpp:364`); `P4InputVF::deleteSeparatingCurve` leaves stale sign columns (`:3310-3311`); `readTerm2/3` vector overloads skip `p.clear()`; `dumpPoly1` forgets `s += t;` (`math_polynom.cpp:191`); `lyapunov*` `malloc`/`delete` mismatch, `argc == 2` crash, `feof` off-by-one, ignored `argv[5]` on Unix, `sumtables` vs `sum_tables` mismatch; `P4InputVF` ignores stderr and leaks `QMetaObject::Connection`; `separatrice` `l == 0` EOF bug and `atan2(0,0)`.
-- **Rendering & export bugs:** `P4Sphere::plotPoint` sets `paintedXMax_ = x - SYMBOLWIDTH/2` (`:1049`); `printPoint(semi_elementary*)` prints twice (`:2112-2201`); `print_postscript.cpp` drops degenerate points in B&W mode (`:560-605`), emits invalid `[DS ) 0 setdash` (`:670`), and `doublecross` has `11.5` instead of `1.5` (`:1030`); `print_xfig.cpp:1007-1021` omits final `xfig_line_finish()`; `color.hpp:64` `darkgray = 32` off-by-one; `P4.pro:34` installs `.png` while `main.cpp:164` loads `.ico`; `P4PlotWnd.cpp:255` & `P4ZoomWnd.cpp:100` append raw `QChar(zoomid_)`.
-- **Maple minor bugs:** `blowup.mpl:367` wrap-around elliptic set omits `{13..16}`; `infinity.mpl:102,109` dead `behaviour_inf` bugs; `type.mpl:212` leaked globals in `node`; `type.mpl:303` mislabeled `"stable"` for `stype = 5`; `realroot.mpl:169,181` prints `f[1]` twice; `tools.mpl:212` `evalf(norpoly(_f), x)` parens bug; `P4InputVF.cpp` backtick `` `quit(1)` `` symbol bug; `src-mpl.pro` omits `separatingcurves.tex`.
-
----
-
-## 3. Open GitHub Issues Cross-Reference (`oscarsaleta/P4`)
-
-| Issue | Title | Root Cause / Context |
+| File & Line | Bug & Impact | Recommended Fix |
 |---|---|---|
-| `#7` | `[Mac] No P4 icon in macOS dock` | `CONFIG -= app_bundle` + no `.icns`/`Info.plist` + `.png`/`.ico` mismatch (`docs/build-and-macos-porting.md`) |
-| `#28` | `compile_install_p4` unexpected behavior when installed in both root and home | Branch logic in `compile_install_p4:682-691` (`if installed_root ... elif installed_home ...`) |
-| `#40` | Simplify `P4InputVF` evaluate code | 6 copy-pasted `evaluate*` `QProcess` methods + leaked `QMetaObject::Connection` (`docs/architecture.md`) |
-| `#47` | Improve integration near separating curves | Crude `branchhmi` step-halving without exact root-finding or Filippov analysis (`docs/numerical-core.md`) |
-| `#75` | `iOS Monterey y P4` (macOS Monterey) | Intel `/usr/local` paths, dead Ruby Homebrew script, missing Apple Silicon / Qt 6 support |
-| `#76` | `[Error] Multiprecision mpfr library was not found` | `mpfr_test` in `compile_install_p4:129` omits `/opt/homebrew/include` (and links via `clang`) |
+| `src-tauri/src/lib.rs:70-93` | Synchronous `#[tauri::command] fn save_file` runs on the main UI thread and calls `dialog.blocking_save_file()`, which blocks on a `sync_channel` waiting for `run_on_main_thread` — causing a guaranteed desktop deadlock whenever saving a project or exporting a figure. | Declare `async fn save_file(...)` (or use the non-blocking `dialog.save_file(...)` callback with an async channel). |
+| `crates/p4-ode/src/orbits.rs:1310-1326` | Antipodal jump across a line of singularities at infinity (`c.sing_inf == true`) multiplies `hh *= c.dir_vec_field as f64`, where `dir_vec_field = (-1)^(d - 1)` (`crates/p4-poly/src/charts.rs:164`). Because `poincare_charts` already divided out one factor of `z2`, the actual sign flip across `z2 = 0` is `(-1)^(d - 2) = -dir_vec_field`. Orbits immediately step back into `z2 < 0` and ping-pong infinitely between antipodal charts (e.g., `d = 1` `P = x, Q = y` and `d = 2` `P = x^2 + 1, Q = x*y`). Also, `dir_i8` is never negated when `hh` flips sign (reversing downstream flow arrows), and odd-degree GCF factors under `use_original_vf = true` are unaccounted for. | Multiply by `-c.dir_vec_field` (factoring in odd-degree GCF sign when `use_original_vf` is true) and negate `dir_i8` whenever `hh` flips sign. |
+| `crates/p4-ode/src/dop853.rs:599-619, 636-641` | When `err5_sq` or `err3_sq` overflows to `+inf` while stages and `y_new` remain finite, `denom.is_finite()` is `false`, causing `err_norm` to fall into `else { 0.0 }` — bypassing `!err_norm.is_finite()`, accepting a divergent step, and growing `h` by `MAX_FACTOR = 6.0`. | Map only `denom == 0.0` to `0.0`; map non-finite `denom` to `f64::INFINITY`. |
 
 ---
 
-## 4. Structural Technical Debt
+## 3. P1 — High-Severity Bugs (Wrong Math, Panics, UI Corruption, Freezes)
 
-1. **Pervasive global mutable state:** `gVFResults`, `gThisVF`, `gP4app`, `gP4startDlg`, `gVFResults.K_`, `MATHFUNC` pointers, static `sU/sA/sB`/`sVecField` — blocks unit testing and parallelism.
-2. **Manual linked lists & recursive destructors:** Cache-hostile pointer chasing, stack overflow on long orbits, pervasive leaks & double-frees.
-3. **UI coupled into numerical inner loops:** `math_orbits`, `math_separatrice`, `math_desep`, `math_limitcycles` call Qt widget callbacks directly.
-4. **Repository duplication (resolved in Phase 0):** Drifted `QtCreator/` copy, committed ELF binaries, dead `tables.hpp`, and obsolete `.travis.yml` were removed.
-5. **External Maple dependency:** Fragile `M7R0` `.m` binaries, slow `solve`/`allvalues` in "numeric" mode, brittle `plots[implicitplot]` scraping.
+### ODE & Integration (`crates/p4-ode/`)
+| File & Line | Bug & Impact | Recommended Fix |
+|---|---|---|
+| `crates/p4-ode/src/separatrices.rs:88-89, 134, 168-181, 220, 245-246, 315, 383-384` | Separatrix tracing ignores negative GCF sign under `use_original_vf = true` (the default). Singularities are classified on the reduced VF, so whenever `G(x0, y0) < 0`, original-VF time is reversed and separatrices (plus `continue_separatrix`) integrate straight back into the singularity instead of outward. | Flip integration `dir` when `params.use_original_vf && sys.eval_gcf_chart(...) < 0.0` (or match orientation to `G`'s sign). |
+| `crates/p4-ode/src/portrait.rs:470-499` | `compute_auto_portrait` reverses backward orbit points (`bwd_pts.into_iter().rev()`) into forward chronological order while keeping `dir = -1`, drawing inverted flow arrows on the first half of every orbit (`<--- seed --->`). Also overwrites `pt.connected` (bridging antipodal jumps with chords) and drops backward piecewise `crossings` (`crossings: fwd_raw.crossings`). | Negate `dir` to `+1` on reversed backward points, preserve jump `connected` flags across reversal, and merge reversed backward crossings. |
+| `crates/p4-ode/src/limit_cycles.rs:384-415` | Piecewise `poincare_return` detects a separating-curve crossing at `ev.point` (`alpha ∈ (0, 1)`) and updates `state.vf_idx`, but still commits `state.y = next_y` computed under the old VF. The resulting `O(h)` discontinuities in `P(s)` break Brent refinement and corrupt finite-difference Floquet multipliers. | Stop at `ev.point` and nudge epsilon into `ev.to_region` before continuing (matching `integrate_orbit`). |
+| `crates/p4-ode/src/orbits.rs:912-965` | When a Filippov sliding trajectory hits a secondary separating curve `h_2 = 0`, `adjacent_regions_on_curve(sl.curve_index, pt)` probes `pt ± 1e-6 * grad(h_1)`, which still lies on `h_2 = 0` (`sign = 0` wildcard in `vf_index_at`), retaining stale pre-crossing regions. Exiting sliding also nudges unconditionally along `+grad(h_1)` regardless of flow direction. | Advance slightly along the sliding tangent past `h_2 = 0` before probing adjacent regions, and select exit side from the Lie-derivative sign. |
+| `crates/p4-ode/src/separatrices.rs:267-308` | Non-elementary blow-up separatrix tracing integrates `traj.local_vf` from `t0 = 1e-4` with hardcoded `max_blow_steps = 500` and `h_max = 0.05` (max total time `25.0`, ignoring `params`), stalling before reaching `epsilon` on center manifolds (`x' = a_m x^m`, `m >= 2`) and seeding `integrate_orbit` directly on the singularity. | March along `traj.sep` (matching saddle/semi-elementary) or scale step/time budget dynamically until reaching `target_eps`. |
+| `crates/p4-ode/src/{portrait.rs:287-289, orbits.rs:173,753,1311, limit_cycles.rs:361, piecewise.rs:123-134, charts.rs:171-172}` | Unchecked panic hazards on extreme or unvalidated public inputs: `SpatialGrid::is_far` `cx + dx` `i32` overflow on escaping Plane-view orbits (`|x| >= 2^31 * cell`), `.clamp(h_min, h_max)` panic on inverted/`NaN` bounds, `.len() - 1` underflow on empty VF/chart vectors or mismatched `reduced_fields.len()`, and `(2 * p - 1)` / `(2 * q - 1)` `usize` underflow in `solve_pl_radius` when `p == 0` or `q == 0`. | Use saturating/checked arithmetic, clip to view bounds before grid lookup, and validate inputs returning `Err(OdeError::...)`. |
+
+### Roots & Symbolic Analysis (`crates/p4-roots/`, `crates/p4-analysis/`)
+| File & Line | Bug & Impact | Recommended Fix |
+|---|---|---|
+| `crates/p4-roots/src/bivariate.rs:335-350` | In `solve_bivariate_with_shear`, when `compute_rur_rbig` falls back to shear `lambda = 0` on a coprime system with an irrational fiber where `P(u, y)` vanishes identically (e.g., `(x^2 - 2)^2 (y - 1) = 0`, `(y^2 - 3)^2 (x - 1) = 0`), rounding noise keeps `ps_y` nonzero at full degree; `real_roots_aberth_mpf(&ps_y)` yields spurious candidates so `if y_candidates.is_empty()` skips `qs_y`, dropping all roots on that fiber. | Detect near-zero `ps_y` (or gather candidates from both `ps_y` and `qs_y` / trigger shear on tiny leading coefficients). |
+| `crates/p4-roots/src/bivariate.rs:422-432` | Pure-univariate `p` branch (`p.degree_y() == 0`) with an irrational `x` root where `q`'s leading `y`-coeff vanishes (e.g., `P = x^2 - 2`, `Q = (x^2 - 2)y + 1`) evaluates `q(xm, y) ≈ eps*y + 1` and pushes `y ≈ -1/eps` directly into `out` without residual verification or polishing, fabricating huge spurious solutions. | Verify `|P(x, y)|` and `|Q(x, y)|` residuals and polish candidates before accepting. |
+| `crates/p4-roots/src/interval.rs:195-204, 429-436, 514-525` | `solve_bivariate_krawczyk` discards boxes when `!fp.is_finite()` / `!fq.is_finite()` instead of subdividing (dropping all roots on high-degree or large-coefficient systems on `[-1000, 1000]^2`), drops 1-ULP boxes (`mid == bx.lo || mid == bx.hi`) without leaf evaluation, and `Interval::mul` uses `f64::min`/`max`, silently swallowing `0 * Inf = NaN` into a finite interval. | Subdivide on overflow, route un-splittable boxes to leaf candidate evaluation, and propagate `NaN` explicitly in `Interval::mul`. |
+| `crates/p4-roots/src/numeric.rs:103-130, 221-260` | In `real_roots_aberth_{f64,mpf}`, if polynomial/derivative evaluation overflows on the initial Cauchy circle for every root, `complex_div_*` returns `None` and `continue`s; `max_step` stays `0.0`, triggering early exit and returning `Ok(vec![])` instead of `Err(RootsError::ConvergenceFailed)`. | Track skipped/non-finite roots and return an error (or rescale polynomial) rather than treating zero updates as convergence. |
+| `crates/p4-analysis/src/blowup.rs:463-475` | `real_roots_sorted_f64` computes `res_tol = tol.max(1e-8) * max_c.max(1.0)`. On unnormalized vector fields with small coefficients (`max_c < 1e-8`), the `1.0` floor injects spurious real roots from critical points of `t_g(v)` (e.g., `1e-9 * (1 + v^2)^2` at `v = 0`), corrupting blow-up classification. | Scale `res_tol` directly with `max_c` (or normalize `vf` before blow-up). |
+
+### Engine, Import & Export (`crates/p4-engine/`, `crates/p4-export/`)
+| File & Line | Bug & Impact | Recommended Fix |
+|---|---|---|
+| `crates/p4-engine/src/session.rs:583, 819-826, 970-979, 1035-1044` | `auto_portrait`, `inspect_limit_cycles`, and `find_limit_cycles_in_space` accept an overridden `view: Option<ViewSettings>` and use the new `projection` for DTO projection, but `p4-ode` reads the stale `self.compiled.comp` baked during `study()`. In `SectionSpace::Disc` or `ViewKind::Disc`, changing `view.projection` searches the wrong physical curve and renders results misaligned with the drawn section. | Pass the overridden `Compactification` into `p4-ode` (or update `comp` in a lightweight view clone). |
+| `crates/p4-engine/src/session.rs:795-801, 820-826` | `plot_all_separatrices` and `auto_portrait` filter out virtual singularities before calling `p4_ode::plot_all_separatrices`, so `trace.sing_index` and `SaddleConnectionDto::{from_sing, to_sing}` hold compacted indices instead of `SingularityDto.index`, pointing to the wrong singularities in piecewise systems with virtual singularities. | Preserve original `self.singularities` indices when constructing `sing_index` / mapping connections. |
+| `crates/p4-engine/src/inp.rs:169-189` | `read_expr_items` splits the first line on whitespace whenever `toks.len() == count` and the next line parses as `usize` or contains `'('`. In multi-line P5 `.inp` files, a multi-token expression like `"1 / 2"` followed by `"3"` or `"sqrt(2)"` is mis-split into 3 parameter values, corrupting the rest of the file. | Only use single-line tokenization when `lines.len()` cannot satisfy the multi-line count or via stricter structural lookahead. |
+| `crates/p4-export/src/png.rs:285-296, 382-400` | `Canvas::fill_circle` and `Canvas::draw_text` add `pad` / `ry * s` after saturating `f64 as i32` casts. Far off-screen coordinates (`>= 2.15e9 px` under deep zoom/pan) panic with `i32` overflow in debug builds and wrap in release builds. | Guard off-screen coordinates or use saturating `i32` arithmetic. |
+| `crates/p4-export/src/lib.rs:199-215`, `crates/p4-export/src/geometry.rs:22-38` | When `options.camera` is `None`, `ExportOptions::resolve` constructs `ExportCamera::default_for` without validating `view` bounds or the resulting camera; non-finite or overflowing bounds (`x_max - x_min = +inf` → `scale = 0.0`) emit literal `NaN`/`inf` into PDF/TikZ output. | Validate the resolved camera identically for both `Some` and `None`. |
+
+### Web Frontend (`web/`)
+| File & Line | Bug & Impact | Recommended Fix |
+|---|---|---|
+| `web/src/App.svelte:1265, 1274-1275`, `web/src/components/PiecewiseEditor.svelte:55-63` | *(Persisting descendant of legacy `P4InputVF::deleteSeparatingCurve`)* Adding or removing separating curves does not update `project.vf_regions[*].signs` or `project.curve_regions`, and removing a VF does not prune/reindex `project.vf_regions`; `PiecewiseEditor` parses empty `""` as `[1]` and provides no editor for `curve_regions`. Any curve/VF edit on a piecewise project triggers `Session::new` region validation failures. | Synchronize `vf_regions`/`curve_regions` on curve/VF add/remove, parse empty sign strings to `[]`, and expose/clean `curve_regions`. |
+| `web/src/components/ParameterSliders.svelte:65-67`, `web/src/lib/paramSliders.ts:28-44` | `getBounds(entry)` recomputes `inferSliderBounds(entry.value)` whenever `customBounds[entry.key]` is unset. Dragging or running Play animation mutates `entry.value`, causing `max` to retreat ahead of the value (`max >= 2 * value`) so Play mode diverges exponentially toward `Infinity` and dragging jumps 10× across powers of 10. | Initialize and pin bounds per parameter key on first mount/discovery rather than recomputing from live `entry.value`. |
+| `web/src/lib/renderer.ts:195-217` | `collectFlowArrowsForSubPath` sums unclipped screen-space lengths and pushes arrow targets with no cap (unlike `crates/p4-export/src/geometry.rs:265-298`, which clips off-screen segments and caps `max_arrows = 64`). Large Plane/chart coordinates or deep zoom (`cam.scale = 1e6`) allocate millions of entries per frame and freeze the UI. | Clip segments to the viewport and enforce a per-subpath arrow cap matching `p4-export`. |
+
+---
+
+## 4. P2 — Medium-Severity Bugs
+
+- **Analysis & polynomials (`crates/p4-analysis/`, `crates/p4-poly/`):**
+  - `crates/p4-analysis/src/infinity.rs:110-125, 297-318`: `classify_inf_point` lacks finiteness guards on `x0, l1, b, l2`; `NaN` falls through to the `else` branch and misclassifies as `Singularity::Node { stability: Stable }`.
+  - `crates/p4-poly/src/charts.rs:180-277`, `crates/p4-analysis/src/infinity.rs:588-653, 829-890`: Poincaré–Lyapunov `(p, q)` charts do not detect or factor out a line of singularities at infinity (`sing_inf` hardcoded `false`), silently skipping `p_z20.is_zero()`.
+  - `crates/p4-analysis/src/study.rs:345-349, 394-403`: `study_vector_field_mpf` omits compactification charts in `FiniteOnly`/`OnePoint` modes (diverging from `study_vector_field_rbig`), and can report `is_hamiltonian == true` (tolerance-based) with `hamiltonian_expr == None` (exact `0.0` divergence check in `Poly2::hamiltonian`).
+  - `crates/p4-poly/src/parser.rs:285-292, 326-341`: `MAX_DEPTH = 64` is checked in `parse_expr` but bypassed in `parse_unary`, allowing deeply nested unary chains (`----...1`) to stack-overflow.
+- **ODE & integration (`crates/p4-ode/`):**
+  - `crates/p4-ode/src/orbits.rs:1286-1300`: Exact boundary crossing (`alpha == 1.0`, `ev.point == next_y`) yields zero nudge direction `dx = dy = 0`, leaving the state on the switching curve and risking duplicate crossing events.
+  - `crates/p4-ode/src/limit_cycles.rs:607-643`: Backward Floquet fallback is gated on `dir < 0`, so strongly repelling cycles found during the `dir = +1` pass whose forward perturbation escapes fall through to `0.5` (`Stable`), trace forward, and get deduplicated on pass 2.
+  - `crates/p4-ode/src/orbits.rs:1092-1125`: Pseudo-equilibrium detection checks `cur_eval.velocity · next_eval.velocity <= 0.0` rather than tangential sign `v · T`, falsely halting on tightly curved sliding manifolds whenever a step rotates `>= 90°`.
+  - `crates/p4-ode/src/charts.rs:61-62, 187-189`: `solve_pl_radius` stops on absolute `1e-14` tolerance (losing relative accuracy for `|x| >= 1e14`), and `r2_to_psphere` squares `x, y` directly instead of using `hypot` (overflowing for `|x| > 1.34e154`).
+- **Engine, export & desktop (`crates/p4-engine/`, `crates/p4-export/`, `crates/p4-wasm/`, `src-tauri/`):**
+  - `crates/p4-export/src/lib.rs:191, 216`, `crates/p4-export/src/png.rs:593-597, 964`: `width = 8192, height = 8192, png_scale = 4` allocates ~6.5 GB peak across canvas and scanline buffers, unconditionally aborting with OOM on 32-bit `wasm32`.
+  - `crates/p4-export/src/svg.rs:221-222`: `render_svg` skips `Rgb::from_hex` palette validation (silently accepting malformed colors rejected by PDF/TikZ/PNG).
+  - `crates/p4-export/src/tikz.rs:719`: Title comment escaping replaces `\n` but not `\r` (CR is TeX end-of-line catcode 5, terminating `%` comments).
+  - `crates/p4-export/src/{svg.rs:589, pdf.rs:647, tikz.rs:711, png.rs:956}`: Single-row legend overflows the right margin for 11-entry piecewise scenes (~829 px) even at default `width = 800`, and for narrow exports (`width < 609`).
+  - `crates/p4-export/src/geometry.rs:285-290`: `flow_arrow_triangles` skips non-finite points into one flat vector instead of splitting subpaths like `split_screen_runs`, bridging across embedded `NaN` gaps.
+  - `crates/p4-engine/src/inp.rs:161-167, 250-254, 309-345`, `crates/p4-wasm/src/shim.rs:19-22`: `import_inp` / `import_inp_json` / `p4 convert` do not reject `p == 0`, `q == 0`, `num_vf == 0`, or non-finite floats (`NaN`/`inf`), and can misread `numParams` as `num_points` if the final separating curve omits `numPoints`.
+  - `crates/p4-engine/src/session.rs:105-116, 881-903`: `validate_view` does not reject inverted/degenerate bounds (`x_min >= x_max` or `y_min >= y_max`), and `compute_arbitrary_curve` lacks the `NotStudied` guard (evaluating against empty `shared_params`).
+  - `src-tauri/src/lib.rs:79-89`: Desktop `save_file` dialog registers filters for `.json`, `.svg`, and `.png` but omits `.pdf` and `.tex`.
+- **Web frontend (`web/`):**
+  - `web/src/App.svelte:861-944`: Parameter scrubbing (`refreshAfterParamChange`) does not coordinate with `busy` (racing with active studies/separatrices) and fails to clear `arbitraryCurves`, `isoclines`, and `undoHistory` after replacing the backend `Session`.
+  - `web/src/App.svelte:511-521, 614-621, 662-682, 716-736, 1109-1141`: `undoHistory` and `orbitSeeds` desynchronize (`'both'` pushes 2 orbits / 1 seed; sidebar Undo for curves/isoclines leaves stale `undoHistory` entries; `runAutoPortrait` leaves stale `'orbit'` undo entries; `undoOrbit`/`undoLimitCycle` lack `busy` and `try/catch` guards).
+  - `web/src/components/ZoomWindow.svelte:47-67, 108-137`, `web/src/App.svelte:445, 476-481, 1050-1055`: Cancelling a study leaves a permanent `"Study cancelled."` error on open `ZoomWindow`s because `studyKey === 0` returns early without clearing `err`; blank/inverted `x_min`/`x_max`/`y_min`/`y_max` inputs are not sanitized before sending to Rust.
+  - `web/src/components/PlotCanvas.svelte:156-170, 193`: `onpointercancel={onPointerUp}` triggers `onclickpoint` on cancelled touches/gestures when `!moved`.
+  - `web/src/App.svelte:138, 495, 1324`, `web/src/components/PlotToolsPanel.svelte:145`: `isoVfIndex` is not clamped/reset on example switch or VF removal; clearing limit cycles leaves `lastLcSearch` stale in `ReturnMapPlot`.
+  - `web/src/lib/mathLatex.ts:82-85`: Multiplication regex strips `\cdot` before `\frac` (since `\frac` starts with `\`), rendering `2 * 1/3` as `2 \frac{1}{3}`.
+
+---
+
+## 5. Structural & Codebase Technical Debt
+
+1. **Dead/diverged TypeScript exporter (`web/src/lib/exportSvg.ts`):** `sceneToSvg` and `exportCanvasPng` (~350 lines) are unused in production (all exports go through `p4-export` WASM; only `triggerDownload` is imported by `App.svelte`) and have already drifted from `crates/p4-export/`. Meanwhile `web/src/lib/renderer.ts` duplicates projection/marker/arrow geometry from `crates/p4-export/src/geometry.rs`.
+2. **`web/src/App.svelte` remains a 1,578-line god-component:** Despite `docs/next-steps-plan.md` marking decomposition complete, `App.svelte` still owns ~1,170 lines of `<script>` (55+ reactive variables, worker orchestration, persistence, updater, exports, undo, shortcuts) and 234 lines of CSS.
+3. **Unvalidated `localStorage` project hydration (`web/src/App.svelte:175-190`):** Does not deep-merge `defaultProject()` (unlike `web/src/lib/urlState.ts:42-55`), risking `TypeError` on older/partial stored JSON.
+4. **Unused public configuration & palette fields:** `IntParams::branch_h_min` (`crates/p4-ode/src/integrator.rs:17`), `TraceConfig::newton_iters` (`crates/p4-curves/src/tracer.rs:29`), `StudyType::OnePoint` bounds (`crates/p4-analysis/src/study.rs:28-35`), and `ColorPalette::sep_center_{stable,unstable}` (`crates/p4-engine/src/project.rs:212-213`, `web/src/lib/types.ts:68-69`). Also `web/src/components/ViewPalettePanel.svelte:38-55` exposes only 15 of 25 palette keys, and `web/src/lib/types.ts:328` defaults `test_sep: true` vs `false` in `crates/p4-engine/src/project.rs:132`.
+5. **Redundant symbolic / numerical work & hot-loop allocations:** Per-step `Poly2` derivative allocations inside Filippov sliding RHS (`crates/p4-ode/src/piecewise.rs:143-144, 165-166, 206-207, 252-253`); duplicate exact bivariate GCD recomputation in `Session::study` (`crates/p4-engine/src/session.rs:483-502`); Marching Squares refining all 4 cell edges instead of only crossing edges (`crates/p4-curves/src/tracer.rs:734-737`); duplicated chart crossing-event construction (`crates/p4-ode/src/orbits.rs:355-448` vs `462-620`); dead allocations/branches (`crates/p4-roots/src/bivariate.rs:289-290`, `crates/p4-roots/src/rur.rs:274`, `crates/p4-roots/src/univariate.rs:215-218`, `crates/p4-ode/src/separatrices.rs:9, 394-396`).
+6. **P5 import, CLI & analysis parity gaps:** P5 `.inp` import silently drops per-VF study settings for `v_idx > 0` (`crates/p4-engine/src/inp.rs:437-446`); `compute_center_manifold_jet` ignores `config.test_sep` (`crates/p4-analysis/src/classify.rs:285-374`); `square_free_poly2_rbig` silently exits `MAX_PRS_STEPS` instead of returning `Err` (`crates/p4-poly/src/gcd.rs:441-460`); `rk78_step` lacks `Dop853Stepper`'s parameter sanitization (`crates/p4-ode/src/integrator.rs:42-60`); `p4` CLI ignores `--study-only` when paired with `--auto-portrait` and exits `2` on `--help`/`--version` (`crates/p4-tools/src/bin/p4.rs:265-274, 559-562`); `Singularity::WeakFocus::lyapunov_constants` stores `f64` instead of string/`MpFloat`.
+7. **Disabled desktop CSP (`src-tauri/tauri.conf.json:24`):** `"csp": null` disables Content Security Policy in the Tauri WebView instead of pinning a minimal local/WASM policy.
 
 ---
 
 ## Related Docs
-- [`docs/build-and-macos-porting.md`](build-and-macos-porting.md) — full Qt 6 & Apple Silicon fix list.
-- [`docs/modernization-and-rust-roadmap.md`](modernization-and-rust-roadmap.md) — structural elimination of these bug classes.
-- [`docs/engineering-standards.md`](engineering-standards.md) — regression suite to prevent regressions.
+
+- [`docs/engineering-standards.md`](engineering-standards.md) — numerical rigor and regression standards.
+- [`docs/next-steps-plan.md`](next-steps-plan.md) — post-v9.0 roadmap and feature tracks.
+- [`docs/modernization-and-rust-roadmap.md`](modernization-and-rust-roadmap.md) — completed v9.0.0 rewrite record.
+- [`docs/development.md`](development.md) — workspace architecture, build commands, and release workflow.

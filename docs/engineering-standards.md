@@ -115,4 +115,4 @@ Run the full benchmark suite with `just bench --quick` (or individual `cargo ben
 - [`AGENTS.md`](../AGENTS.md) — entry-point map and routing table.
 - [`docs/next-steps-plan.md`](next-steps-plan.md) — post-v9.0 roadmap and planned `criterion` benchmarks.
 - [`docs/modernization-and-rust-roadmap.md`](modernization-and-rust-roadmap.md) — completed pure-Rust rewrite summary.
-- [`docs/known-bugs-and-debt.md`](known-bugs-and-debt.md) — *(archived)* legacy defects eliminated by these standards.
+- [`docs/known-bugs-and-debt.md`](known-bugs-and-debt.md) — current bugs, edge cases, and technical debt audit (plus legacy audit disposition).
