@@ -1699,3 +1699,45 @@ fn tightly_curved_sliding_manifold_does_not_falsely_hit_pseudo_equilibrium() {
         orb.points.len()
     );
 }
+
+#[test]
+fn strongly_repelling_limit_cycle_uses_backward_floquet_fallback() {
+    // r' = 2*r*(r^2 - 1), theta' = 1 => unstable cycle at r = 1 with mu = exp(8*pi) ~ 8.2e10.
+    // Forward perturbations escape before returning; backward returns pin down mu > 1.
+    let f = Vf2 {
+        p: parse_poly2_exact("-y + 2*x*(x^2 + y^2 - 1)")
+            .unwrap()
+            .to_f64(),
+        q: parse_poly2_exact("x + 2*y*(x^2 + y^2 - 1)")
+            .unwrap()
+            .to_f64(),
+    };
+    let comp = Compactification::Poincare { projection: -1.0 };
+    let sys = CompiledSystem::compile(
+        PiecewiseSystem::single(f.clone(), f, Poly2::from_scalar(1.0)),
+        comp,
+    )
+    .unwrap();
+    let cfg = LimitCycleConfig {
+        p0: [0.5, 0.0],
+        p1: [1.5, 0.0],
+        grid_samples: 8,
+        ..LimitCycleConfig::default()
+    };
+    let res = p4_ode::inspect_limit_cycles(&sys, &cfg, &IntParams::default()).unwrap();
+    assert_eq!(res.cycles.len(), 1, "expected exactly 1 cycle at r = 1");
+    let lc = &res.cycles[0];
+    assert_eq!(lc.stability, p4_ode::CycleStability::Unstable);
+    assert!(
+        lc.floquet_multiplier.abs() > 1.0,
+        "expected |mu| > 1, got {}",
+        lc.floquet_multiplier
+    );
+    assert!(
+        lc.orbit.points.iter().all(|pt| {
+            p4_ode::sphere_to_r2(pt.point, comp)
+                .is_some_and(|[x, y]| (x.hypot(y) - 1.0).abs() < 0.05)
+        }),
+        "expected traced orbit of repelling cycle to stay near r = 1"
+    );
+}
