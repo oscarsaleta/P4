@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.2.1] - 2026-12-26
+
+Bug-fix and stability patch release hardening polynomial parsing, bivariate and univariate root finding, singularity analysis, DOP853/Filippov ODE integration, publication exports, legacy `.inp` import, desktop save filters, and web UI state synchronization.
+
 ### Fixed
 - **Parameter scrubbing `busy` coordination and overlay reset** (`web`): `refreshAfterParamChange` now coordinates with `busy` and defers queued scrubs until idle, cancels pending scrubs on manual study/cancel/load/import, clears stale `arbitraryCurves`, `isoclines`, drafts, and hover state after replacing the backend `Session`, and rebuilds `undoHistory` to match re-integrated orbits and limit cycles.
 - **Overlay undo history and orbit seed synchronization** (`web`): extracted `overlayHistory.ts` helpers so bidirectional (`'both'`) orbits store 1-to-1 `{ x, y, dir }` seeds, sidebar Undo for curves/isoclines removes matching `undoHistory` entries, `runAutoPortrait` clears stale `'orbit'` undo entries, and `undoOrbit`/`undoLimitCycle` now guard `busy` and handle worker errors cleanly.
@@ -287,7 +291,8 @@ Pre-release merging P4 and P5 into a single program.
 ### Added
 - Initial 64-bit GitHub binary release (Linux Qt 5.7.0 / Windows mingw-qt5).
 
-[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.2.0...HEAD
+[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.2.1...HEAD
+[9.2.1]: https://github.com/oscarsaleta/P4/compare/v9.2.0...v9.2.1
 [9.2.0]: https://github.com/oscarsaleta/P4/compare/v9.1.0...v9.2.0
 [9.1.0]: https://github.com/oscarsaleta/P4/compare/v9.0.0...v9.1.0
 [9.0.0]: https://github.com/oscarsaleta/P4/compare/v8.0.1-beta...v9.0.0
