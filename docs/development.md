@@ -17,10 +17,10 @@ This guide is for developers and contributors building P4 from source or cutting
 | `crates/p4-export/` | Pure-Rust immutable scene-graph exporter (`SVG`, `PDF 1.4`, `TikZ`, HiDPI `PNG`) |
 | `crates/p4-wasm/` | Thin `wasm-bindgen` bindings over `p4-engine` and `p4-export` for Web Workers |
 | `crates/p4-tools/` | Native CLIs: `p4`, `lyapunov`, `lyapunov_mpf`, `separatrice` |
-| `web/` | Static Svelte 5 + TypeScript + Vite web app / offline PWA (HiDPI Canvas 2D, SVG/PNG export) |
+| `web/` | Static Svelte 5 + TypeScript + Vite web app / offline PWA (HiDPI Canvas 2D, SVG/PDF/TikZ/PNG export via `p4-export`) |
 | `src-tauri/` | Thin Tauri v2 desktop wrapper around `web/dist` (excluded from root Cargo workspace) |
 | `assets/` | Master vector app icon (`assets/icon.svg`) used to generate PWA and desktop icons |
-| `docs/` | User guide, mathematics, engineering standards, and archived historical design docs |
+| `docs/` | User guide, mathematics, file formats, CLI tools, engineering standards, and technical debt |
 
 See [`docs/mathematics.md`](mathematics.md) for theory and sign conventions and [`docs/engineering-standards.md`](engineering-standards.md) for numerical rigor and PR standards.
 
@@ -99,7 +99,7 @@ Note: The service worker is generated only during `vite build` and is registered
 
 ## Build & Run the Desktop App (Tauri v2)
 
-The desktop app wraps the exact same `web/dist` + WebAssembly Web Worker bundle and adds a native Save File dialog (`save_file` command in `src-tauri/src/lib.rs`) for JSON, SVG, and PNG exports.
+The desktop app wraps the exact same `web/dist` + WebAssembly Web Worker bundle and adds a native Save File dialog (`save_file` command in `src-tauri/src/lib.rs`) for JSON, SVG, PDF, TikZ, and PNG exports.
 
 Check the `src-tauri` crate:
 
@@ -138,11 +138,14 @@ cargo tauri build --target universal-apple-darwin
 # Run a study from a JSON project or legacy .inp file
 cargo run -p p4-tools --bin p4 -- study system.inp -o result.json
 
+# Render a publication figure (SVG, PDF, TikZ, or PNG)
+cargo run -p p4-tools --bin p4 -- render system.inp -o portrait.svg --auto-portrait --legend
+
 # Convert a legacy P4/P5 .inp file to JSON
 cargo run -p p4-tools --bin p4 -- convert system.inp -o project.json
 ```
 
-Legacy compatibility CLIs (`lyapunov`, `lyapunov_mpf`, `separatrice`) are also provided in `p4-tools` with zero external `sumtables/` or GMP/MPFR dependencies.
+See [`docs/standalone-tools.md`](standalone-tools.md) for full `p4`, `lyapunov`, `lyapunov_mpf`, and `separatrice` CLI documentation.
 
 ---
 
