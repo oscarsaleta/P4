@@ -57,4 +57,13 @@ describe('parseStudyLogLines', () => {
   it('formats scientific notation cleanly', () => {
     expect(exprToLatex('2.5e+4*x - 1.25e-6')).toBe('2.5 \\times 10^{4} x - 1.25 \\times 10^{-6}');
   });
+
+  it('preserves explicit \\cdot before \\frac while omitting redundant \\cdot elsewhere', () => {
+    expect(exprToLatex('2 * 1/3')).toBe('2 \\cdot \\frac{1}{3}');
+    expect(exprToLatex('1/2 * 1/3')).toBe('\\frac{1}{2} \\cdot \\frac{1}{3}');
+    expect(exprToLatex('x * 1/3')).toBe('x \\cdot \\frac{1}{3}');
+    expect(exprToLatex('1/2 * x')).toBe('\\frac{1}{2} x');
+    expect(exprToLatex('2 * alpha')).toBe('2 \\alpha');
+    expect(exprToLatex('2 * sqrt(2)')).toBe('2 \\sqrt{2}');
+  });
 });
