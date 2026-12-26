@@ -30,7 +30,7 @@ None — all audited P1 bugs have been resolved.
 ## 4. P2 — Medium-Severity Bugs
 
 - **Analysis & polynomials (`crates/p4-analysis/`, `crates/p4-poly/`):**
-  - `crates/p4-analysis/src/study.rs:345-349, 394-403`: `study_vector_field_mpf` omits compactification charts in `FiniteOnly`/`OnePoint` modes (diverging from `study_vector_field_rbig`), and can report `is_hamiltonian == true` (tolerance-based) with `hamiltonian_expr == None` (exact `0.0` divergence check in `Poly2::hamiltonian`).
+  - None — all audited P2 bugs in this group have been resolved.
 - **ODE & integration (`crates/p4-ode/`):**
   - `crates/p4-ode/src/orbits.rs:1286-1300`: Exact boundary crossing (`alpha == 1.0`, `ev.point == next_y`) yields zero nudge direction `dx = dy = 0`, leaving the state on the switching curve and risking duplicate crossing events.
   - `crates/p4-ode/src/limit_cycles.rs:607-643`: Backward Floquet fallback is gated on `dir < 0`, so strongly repelling cycles found during the `dir = +1` pass whose forward perturbation escapes fall through to `0.5` (`Stable`), trace forward, and get deduplicated on pass 2.

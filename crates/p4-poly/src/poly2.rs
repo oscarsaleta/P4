@@ -331,20 +331,7 @@ impl<T: RealScalar> Poly2<T> {
         if !Self::is_hamiltonian(p, q) {
             return None;
         }
-        let mut terms = Vec::with_capacity(p.terms.len() + q.terms.len());
-        // Integrate P with respect to y: H_1(x, y) = ∫ P(x, y) dy
-        for (ex, ey, c) in &p.terms {
-            let denom = c.usize_like(ey + 1);
-            terms.push((*ex, ey + 1, c.div_ref(&denom)));
-        }
-        // Add -∫ Q(x, 0) dx so that -∂H/∂x = Q(x, y) identically
-        for (ex, ey, c) in &q.terms {
-            if *ey == 0 {
-                let denom = c.usize_like(ex + 1);
-                terms.push((ex + 1, 0, c.div_ref(&denom).neg_val()));
-            }
-        }
-        Some(Self::from_terms(terms))
+        Some(integrate_hamiltonian(p, q))
     }
 
     /// Normalize a vector field `(P, Q)` so the maximum coefficient magnitude is `<= 1000`
@@ -357,6 +344,41 @@ impl<T: RealScalar> Poly2<T> {
             .map(|(_, _, c)| c.clone())
             .unwrap_or_else(|| proto.zero_like())
     }
+}
+
+impl Poly2<f64> {
+    /// Compute the approximate Hamiltonian `H(x, y)` satisfying `P = ∂H/∂y` and `Q = -∂H/∂x`
+    /// when every divergence term is finite and has magnitude `<= tol`.
+    pub fn hamiltonian_approx(p: &Self, q: &Self, tol: f64) -> Option<Self> {
+        if !tol.is_finite() || tol < 0.0 {
+            return None;
+        }
+        let div_zero = Self::divergence(p, q)
+            .terms()
+            .iter()
+            .all(|(_, _, c)| c.is_finite() && c.abs() <= tol);
+        if !div_zero {
+            return None;
+        }
+        Some(integrate_hamiltonian(p, q))
+    }
+}
+
+fn integrate_hamiltonian<T: RealScalar>(p: &Poly2<T>, q: &Poly2<T>) -> Poly2<T> {
+    let mut terms = Vec::with_capacity(p.terms.len() + q.terms.len());
+    // Integrate P with respect to y: H_1(x, y) = ∫ P(x, y) dy
+    for (ex, ey, c) in &p.terms {
+        let denom = c.usize_like(ey + 1);
+        terms.push((*ex, ey + 1, c.div_ref(&denom)));
+    }
+    // Add -∫ Q(x, 0) dx so that -∂H/∂x = Q(x, y) identically
+    for (ex, ey, c) in &q.terms {
+        if *ey == 0 {
+            let denom = c.usize_like(ex + 1);
+            terms.push((ex + 1, 0, c.div_ref(&denom).neg_val()));
+        }
+    }
+    Poly2::from_terms(terms)
 }
 
 impl Poly2<crate::RBig> {
