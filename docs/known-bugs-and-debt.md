@@ -34,7 +34,6 @@ None — all audited P1 bugs have been resolved.
 - **ODE & integration (`crates/p4-ode/`):**
   - None — all audited P2 bugs in this group have been resolved.
 - **Engine, export & desktop (`crates/p4-engine/`, `crates/p4-export/`, `crates/p4-wasm/`, `src-tauri/`):**
-  - `crates/p4-engine/src/session.rs:105-116, 881-903`: `validate_view` does not reject inverted/degenerate bounds (`x_min >= x_max` or `y_min >= y_max`), and `compute_arbitrary_curve` lacks the `NotStudied` guard (evaluating against empty `shared_params`).
   - `src-tauri/src/lib.rs:79-89`: Desktop `save_file` dialog registers filters for `.json`, `.svg`, and `.png` but omits `.pdf` and `.tex`.
 - **Web frontend (`web/`):**
   - `web/src/App.svelte:861-944`: Parameter scrubbing (`refreshAfterParamChange`) does not coordinate with `busy` (racing with active studies/separatrices) and fails to clear `arbitraryCurves`, `isoclines`, and `undoHistory` after replacing the backend `Session`.

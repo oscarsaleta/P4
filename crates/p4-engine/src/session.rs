@@ -110,6 +110,11 @@ fn validate_view(view: &ViewSettings) -> Result<(), EngineError> {
             "view bounds must be finite".into(),
         ));
     }
+    if view.x_min >= view.x_max || view.y_min >= view.y_max {
+        return Err(EngineError::InvalidProject(
+            "view bounds must satisfy x_min < x_max and y_min < y_max".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -959,6 +964,9 @@ impl Session {
         bounds: [f64; 4],
         view: Option<ViewSettings>,
     ) -> Result<Vec<PolylineDto>, EngineError> {
+        if self.compiled.is_none() {
+            return Err(EngineError::NotStudied);
+        }
         validate_bounds(bounds)?;
         let cfg = to_study_config(&self.project);
         let work = cfg.working_digits();
