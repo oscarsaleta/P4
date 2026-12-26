@@ -290,3 +290,23 @@ fn poincare_and_pl_charts_and_bundle_match_hand_derived() {
         Err(PolyError::InvalidWeights { .. })
     ));
 }
+
+#[test]
+fn pl_charts_detects_and_factors_sing_inf() {
+    // Quasi-homogeneous (1, 2): P = x + 1, Q = 2*y vanishes on z2 = 0 in all PL charts
+    let p = parse_poly2_exact("x + 1").unwrap();
+    let q = parse_poly2_exact("2*y").unwrap();
+    let plc = pl_charts(&p, &q, 1, 2, &RBig::ZERO).unwrap();
+    assert!(plc.sing_inf);
+    assert_eq!(plc.u1.p, parse_poly2_exact("-2*x").unwrap());
+    assert_eq!(plc.u1.q, parse_poly2_exact("-1 - y").unwrap());
+    // Cylinder charts also have factor of r removed
+    assert!(plc.cylinder.0.terms().iter().any(|(er, _, _, _)| *er == 0));
+    assert!(plc.cylinder.1.terms().iter().any(|(er, _, _, _)| *er == 0));
+
+    // Non-sing_inf Lienard remains false
+    let lp = parse_poly2_exact("y").unwrap();
+    let lq = parse_poly2_exact("-x^3").unwrap();
+    let lplc = pl_charts(&lp, &lq, 1, 2, &RBig::ZERO).unwrap();
+    assert!(!lplc.sing_inf);
+}

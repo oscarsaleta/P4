@@ -598,6 +598,7 @@ pub fn analyze_infinite_rbig(
             q: pl_r.v2.q.to_f64(),
         },
         cylinder: (pl_r.cylinder.0.to_f64(), pl_r.cylinder.1.to_f64()),
+        sing_inf: pl_r.sing_inf,
     };
     log.push_str(&format!(
         "We make the study on the Poincare-Lyapunov disc of degree ({}, {}).\n",
@@ -605,73 +606,134 @@ pub fn analyze_infinite_rbig(
     ));
     append_chart_equations(&mut log, &pl_f.u1, &pl_f.v1, &pl_f.u2, &pl_f.v2);
 
-    for (vf_r, vf_f, chart) in [
-        (&pl_r.u1, &pl_f.u1, ChartKind::U1),
-        (&pl_r.v1, &pl_f.v1, ChartKind::V1),
-    ] {
-        let p_z20 = vf_r.p.eval_at_y(&RBig::ZERO);
-        if p_z20.is_zero() || p_z20.degree().unwrap_or(0) == 0 {
-            continue;
+    if !pl_r.sing_inf {
+        for (vf_r, vf_f, chart) in [
+            (&pl_r.u1, &pl_f.u1, ChartKind::U1),
+            (&pl_r.v1, &pl_f.v1, ChartKind::V1),
+        ] {
+            let p_z20 = vf_r.p.eval_at_y(&RBig::ZERO);
+            if p_z20.is_zero() || p_z20.degree().unwrap_or(0) == 0 {
+                continue;
+            }
+            for r in isolate_real_roots_rbig(&p_z20, work)? {
+                let x0_m = r.to_mpf(work);
+                let x0_f = r.to_f64();
+                let t1 = vf_f.p.partial_x().eval(&x0_f, &0.0);
+                let t2 = vf_f.p.partial_y().eval(&x0_f, &0.0);
+                let t3 = vf_f.q.partial_y().eval(&x0_f, &0.0);
+                let _ = x0_m;
+                classify_inf_point(
+                    InfPointSpec {
+                        vf_chart: vf_f,
+                        vf_antipodal: None,
+                        chart,
+                        x0: x0_f,
+                        l1: t1,
+                        b: t2,
+                        l2: t3,
+                        sdegree: 0,
+                        pair_antipodal: false,
+                    },
+                    config,
+                    &mut u1_v1_sings,
+                    &mut log,
+                )?;
+            }
         }
-        for r in isolate_real_roots_rbig(&p_z20, work)? {
-            let x0_m = r.to_mpf(work);
-            let x0_f = r.to_f64();
-            let t1 = vf_f.p.partial_x().eval(&x0_f, &0.0);
-            let t2 = vf_f.p.partial_y().eval(&x0_f, &0.0);
-            let t3 = vf_f.q.partial_y().eval(&x0_f, &0.0);
-            let _ = x0_m;
-            classify_inf_point(
-                InfPointSpec {
-                    vf_chart: vf_f,
-                    vf_antipodal: None,
-                    chart,
-                    x0: x0_f,
-                    l1: t1,
-                    b: t2,
-                    l2: t3,
-                    sdegree: 0,
-                    pair_antipodal: false,
-                },
-                config,
-                &mut u1_v1_sings,
-                &mut log,
-            )?;
-        }
-    }
 
-    for (vf_r, vf_f, chart) in [
-        (&pl_r.u2, &pl_f.u2, ChartKind::U2),
-        (&pl_r.v2, &pl_f.v2, ChartKind::V2),
-    ] {
-        if vf_r.p.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
-            && vf_r.q.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
-        {
-            let t1 = vf_f.p.partial_x().eval(&0.0, &0.0);
-            let t2 = vf_f.p.partial_y().eval(&0.0, &0.0);
-            let t3 = vf_f.q.partial_y().eval(&0.0, &0.0);
-            classify_inf_point(
-                InfPointSpec {
-                    vf_chart: vf_f,
-                    vf_antipodal: None,
-                    chart,
-                    x0: 0.0,
-                    l1: t1,
-                    b: t2,
-                    l2: t3,
-                    sdegree: 0,
-                    pair_antipodal: false,
-                },
-                config,
-                &mut u2_v2_sings,
-                &mut log,
-            )?;
+        for (vf_r, vf_f, chart) in [
+            (&pl_r.u2, &pl_f.u2, ChartKind::U2),
+            (&pl_r.v2, &pl_f.v2, ChartKind::V2),
+        ] {
+            if vf_r.p.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
+                && vf_r.q.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
+            {
+                let t1 = vf_f.p.partial_x().eval(&0.0, &0.0);
+                let t2 = vf_f.p.partial_y().eval(&0.0, &0.0);
+                let t3 = vf_f.q.partial_y().eval(&0.0, &0.0);
+                classify_inf_point(
+                    InfPointSpec {
+                        vf_chart: vf_f,
+                        vf_antipodal: None,
+                        chart,
+                        x0: 0.0,
+                        l1: t1,
+                        b: t2,
+                        l2: t3,
+                        sdegree: 0,
+                        pair_antipodal: false,
+                    },
+                    config,
+                    &mut u2_v2_sings,
+                    &mut log,
+                )?;
+            }
+        }
+    } else {
+        log.push_str("Infinity is a line of singularities.\n");
+        for (vf_r, chart) in [(&pl_r.u1, ChartKind::U1), (&pl_r.v1, ChartKind::V1)] {
+            let p0_poly = vf_r.p.eval_at_y(&RBig::ZERO);
+            let q0_poly = vf_r.q.eval_at_y(&RBig::ZERO);
+            let (primary, secondary) = if p0_poly.degree().unwrap_or(0) > 0 {
+                (&p0_poly, &q0_poly)
+            } else {
+                (&q0_poly, &p0_poly)
+            };
+            if primary.degree().unwrap_or(0) > 0 {
+                for r in isolate_real_roots_rbig(primary, work)? {
+                    let pt = match r {
+                        p4_roots::RealRoot::Exact { value, .. } => {
+                            if secondary.eval(&value).is_zero() {
+                                Some(p4_roots::RealPoint::Exact {
+                                    x: value,
+                                    y: RBig::ZERO,
+                                })
+                            } else {
+                                None
+                            }
+                        }
+                        _ => {
+                            let xm = r.to_mpf(work);
+                            let tol =
+                                MpFloat::parse_decimal(&format!("1e-{}", config.precision), work)?;
+                            if secondary.eval_mpf(&xm, work).abs() <= tol {
+                                Some(p4_roots::RealPoint::Numeric {
+                                    x: xm,
+                                    y: MpFloat::zero(work),
+                                })
+                            } else {
+                                None
+                            }
+                        }
+                    };
+                    if let Some(p0) = pt {
+                        let s =
+                            classify_finite_singularity_rbig(&vf_r.p, &vf_r.q, &p0, config, chart)?;
+                        log.push_str(&format!("[{}] {}", chart.label(), s.format_log()));
+                        u1_v1_sings.push(s);
+                    }
+                }
+            }
+        }
+        for (vf_r, chart) in [(&pl_r.u2, ChartKind::U2), (&pl_r.v2, ChartKind::V2)] {
+            if vf_r.p.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
+                && vf_r.q.eval(&RBig::ZERO, &RBig::ZERO).is_zero()
+            {
+                let origin = p4_roots::RealPoint::Exact {
+                    x: RBig::ZERO,
+                    y: RBig::ZERO,
+                };
+                let s = classify_finite_singularity_rbig(&vf_r.p, &vf_r.q, &origin, config, chart)?;
+                log.push_str(&format!("[{}] {}", chart.label(), s.format_log()));
+                u2_v2_sings.push(s);
+            }
         }
     }
 
     Ok(InfiniteAnalysis {
         poincare: None,
         pl: Some(pl_f),
-        sing_inf: false,
+        sing_inf: pl_r.sing_inf,
         dir_vec_field: 1,
         u1_v1_sings,
         u2_v2_sings,
@@ -854,29 +916,58 @@ pub fn analyze_infinite_mpf(
                     .collect(),
             ),
         ),
+        sing_inf: pl_m.sing_inf,
     };
     log.push_str(&format!(
         "We make the study on the Poincare-Lyapunov disc of degree ({}, {}).\n",
         config.p_weight, config.q_weight
     ));
     append_chart_equations(&mut log, &pl_f.u1, &pl_f.v1, &pl_f.u2, &pl_f.v2);
-    for (vf_m, vf_f, chart) in [
-        (&pl_m.u1, &pl_f.u1, ChartKind::U1),
-        (&pl_m.v1, &pl_f.v1, ChartKind::V1),
-    ] {
-        let p_z20 = vf_m.p.eval_at_y(&zero);
-        if !p_z20.is_zero() && p_z20.degree().unwrap_or(0) > 0 {
-            for r in real_roots_aberth_mpf(&p_z20, &tol_im, &dedup)? {
-                let x0_f = r.to_f64_lossy();
-                let t1 = vf_f.p.partial_x().eval(&x0_f, &0.0);
-                let t2 = vf_f.p.partial_y().eval(&x0_f, &0.0);
-                let t3 = vf_f.q.partial_y().eval(&x0_f, &0.0);
+    if !pl_m.sing_inf {
+        for (vf_m, vf_f, chart) in [
+            (&pl_m.u1, &pl_f.u1, ChartKind::U1),
+            (&pl_m.v1, &pl_f.v1, ChartKind::V1),
+        ] {
+            let p_z20 = vf_m.p.eval_at_y(&zero);
+            if !p_z20.is_zero() && p_z20.degree().unwrap_or(0) > 0 {
+                for r in real_roots_aberth_mpf(&p_z20, &tol_im, &dedup)? {
+                    let x0_f = r.to_f64_lossy();
+                    let t1 = vf_f.p.partial_x().eval(&x0_f, &0.0);
+                    let t2 = vf_f.p.partial_y().eval(&x0_f, &0.0);
+                    let t3 = vf_f.q.partial_y().eval(&x0_f, &0.0);
+                    classify_inf_point(
+                        InfPointSpec {
+                            vf_chart: vf_f,
+                            vf_antipodal: None,
+                            chart,
+                            x0: x0_f,
+                            l1: t1,
+                            b: t2,
+                            l2: t3,
+                            sdegree: 0,
+                            pair_antipodal: false,
+                        },
+                        config,
+                        &mut u1_v1_sings,
+                        &mut log,
+                    )?;
+                }
+            }
+        }
+        for (vf_m, vf_f, chart) in [
+            (&pl_m.u2, &pl_f.u2, ChartKind::U2),
+            (&pl_m.v2, &pl_f.v2, ChartKind::V2),
+        ] {
+            if vf_m.p.eval(&zero, &zero).abs() <= tol && vf_m.q.eval(&zero, &zero).abs() <= tol {
+                let t1 = vf_f.p.partial_x().eval(&0.0, &0.0);
+                let t2 = vf_f.p.partial_y().eval(&0.0, &0.0);
+                let t3 = vf_f.q.partial_y().eval(&0.0, &0.0);
                 classify_inf_point(
                     InfPointSpec {
                         vf_chart: vf_f,
                         vf_antipodal: None,
                         chart,
-                        x0: x0_f,
+                        x0: 0.0,
                         l1: t1,
                         b: t2,
                         l2: t3,
@@ -884,43 +975,47 @@ pub fn analyze_infinite_mpf(
                         pair_antipodal: false,
                     },
                     config,
-                    &mut u1_v1_sings,
+                    &mut u2_v2_sings,
                     &mut log,
                 )?;
             }
         }
-    }
-    for (vf_m, vf_f, chart) in [
-        (&pl_m.u2, &pl_f.u2, ChartKind::U2),
-        (&pl_m.v2, &pl_f.v2, ChartKind::V2),
-    ] {
-        if vf_m.p.eval(&zero, &zero).abs() <= tol && vf_m.q.eval(&zero, &zero).abs() <= tol {
-            let t1 = vf_f.p.partial_x().eval(&0.0, &0.0);
-            let t2 = vf_f.p.partial_y().eval(&0.0, &0.0);
-            let t3 = vf_f.q.partial_y().eval(&0.0, &0.0);
-            classify_inf_point(
-                InfPointSpec {
-                    vf_chart: vf_f,
-                    vf_antipodal: None,
-                    chart,
-                    x0: 0.0,
-                    l1: t1,
-                    b: t2,
-                    l2: t3,
-                    sdegree: 0,
-                    pair_antipodal: false,
-                },
-                config,
-                &mut u2_v2_sings,
-                &mut log,
-            )?;
+    } else {
+        log.push_str("Infinity is a line of singularities.\n");
+        for (vf_m, chart) in [(&pl_m.u1, ChartKind::U1), (&pl_m.v1, ChartKind::V1)] {
+            let p0_poly = vf_m.p.eval_at_y(&zero);
+            let q0_poly = vf_m.q.eval_at_y(&zero);
+            let (primary, secondary) = if p0_poly.degree().unwrap_or(0) > 0 {
+                (&p0_poly, &q0_poly)
+            } else {
+                (&q0_poly, &p0_poly)
+            };
+            if !primary.is_zero() && primary.degree().unwrap_or(0) > 0 {
+                for r in real_roots_aberth_mpf(primary, &tol_im, &dedup)? {
+                    if secondary.eval(&r).abs() <= tol {
+                        let s = classify_finite_singularity_mpf(
+                            &vf_m.p, &vf_m.q, &r, &zero, config, chart,
+                        )?;
+                        log.push_str(&format!("[{}] {}", chart.label(), s.format_log()));
+                        u1_v1_sings.push(s);
+                    }
+                }
+            }
+        }
+        for (vf_m, chart) in [(&pl_m.u2, ChartKind::U2), (&pl_m.v2, ChartKind::V2)] {
+            if vf_m.p.eval(&zero, &zero).abs() <= tol && vf_m.q.eval(&zero, &zero).abs() <= tol {
+                let s =
+                    classify_finite_singularity_mpf(&vf_m.p, &vf_m.q, &zero, &zero, config, chart)?;
+                log.push_str(&format!("[{}] {}", chart.label(), s.format_log()));
+                u2_v2_sings.push(s);
+            }
         }
     }
 
     Ok(InfiniteAnalysis {
         poincare: None,
         pl: Some(pl_f),
-        sing_inf: false,
+        sing_inf: pl_m.sing_inf,
         dir_vec_field: 1,
         u1_v1_sings,
         u2_v2_sings,
