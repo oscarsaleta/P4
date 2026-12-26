@@ -89,9 +89,9 @@ export function exprToLatex(expr: string): string {
   // Multiplication: implicit between number/ident/paren and ident/paren/backslash,
   // explicit \cdot between adjacent digits or before \frac
   s = s.replace(/\s*\*\s*/g, ' \\cdot ');
-  // Clean up redundant \cdot when multiplying coefficient by variable/group
-  s = s.replace(/(\d)\s*\\cdot\s*(?=[A-Za-z\\(])/g, '$1 ');
-  s = s.replace(/([A-Za-z}\)])\s*\\cdot\s*(?=[A-Za-z\\(])/g, '$1 ');
+  // Clean up redundant \cdot when multiplying coefficient by variable/group (keep before \frac)
+  s = s.replace(/(\d)\s*\\cdot\s*(?=(?!\\frac\b)[A-Za-z\\(])/g, '$1 ');
+  s = s.replace(/([A-Za-z}\)])\s*\\cdot\s*(?=(?!\\frac\b)[A-Za-z\\(])/g, '$1 ');
 
   // Normalize minus/plus spacing without adding spaces inside leading unary signs
   s = s.replace(/\s*([+-])\s*/g, ' $1 ').trim();

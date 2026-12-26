@@ -41,7 +41,6 @@ None — all audited P1 bugs have been resolved.
   - `web/src/components/ZoomWindow.svelte:47-67, 108-137`, `web/src/App.svelte:445, 476-481, 1050-1055`: Cancelling a study leaves a permanent `"Study cancelled."` error on open `ZoomWindow`s because `studyKey === 0` returns early without clearing `err`; blank/inverted `x_min`/`x_max`/`y_min`/`y_max` inputs are not sanitized before sending to Rust.
   - `web/src/components/PlotCanvas.svelte:156-170, 193`: `onpointercancel={onPointerUp}` triggers `onclickpoint` on cancelled touches/gestures when `!moved`.
   - `web/src/App.svelte:138, 495, 1324`, `web/src/components/PlotToolsPanel.svelte:145`: `isoVfIndex` is not clamped/reset on example switch or VF removal; clearing limit cycles leaves `lastLcSearch` stale in `ReturnMapPlot`.
-  - `web/src/lib/mathLatex.ts:82-85`: Multiplication regex strips `\cdot` before `\frac` (since `\frac` starts with `\`), rendering `2 * 1/3` as `2 \frac{1}{3}`.
 
 ---
 
