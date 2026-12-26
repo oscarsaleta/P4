@@ -61,8 +61,13 @@ pub enum ViewMode {
 // Poincaré conversions
 // -----------------------------------------------------------------------
 
+#[inline]
+fn norm3_unit(a: f64, b: f64) -> f64 {
+    1.0_f64.hypot(a.hypot(b))
+}
+
 pub fn r2_to_psphere(x: f64, y: f64) -> [f64; 3] {
-    let s = (1.0 + x * x + y * y).sqrt();
+    let s = norm3_unit(x, y);
     [x / s, y / s, 1.0 / s]
 }
 
@@ -99,23 +104,23 @@ pub fn ucircle_to_psphere(u: f64, v: f64, projection: f64) -> Option<[f64; 3]> {
 }
 
 pub fn u1_to_psphere(z1: f64, z2: f64) -> [f64; 3] {
-    let x = 1.0 / (1.0 + z1 * z1 + z2 * z2).sqrt();
-    [x, z1 * x, z2 * x]
+    let s = norm3_unit(z1, z2);
+    [1.0 / s, z1 / s, z2 / s]
 }
 
 pub fn v1_to_psphere(z1: f64, z2: f64) -> [f64; 3] {
-    let x = -1.0 / (1.0 + z1 * z1 + z2 * z2).sqrt();
-    [x, -z1 * x, -z2 * x]
+    let s = norm3_unit(z1, z2);
+    [-1.0 / s, z1 / s, z2 / s]
 }
 
 pub fn u2_to_psphere(z1: f64, z2: f64) -> [f64; 3] {
-    let y = 1.0 / (1.0 + z1 * z1 + z2 * z2).sqrt();
-    [z1 * y, y, z2 * y]
+    let s = norm3_unit(z1, z2);
+    [z1 / s, 1.0 / s, z2 / s]
 }
 
 pub fn v2_to_psphere(z1: f64, z2: f64) -> [f64; 3] {
-    let y = -1.0 / (1.0 + z1 * z1 + z2 * z2).sqrt();
-    [-z1 * y, y, -z2 * y]
+    let s = norm3_unit(z1, z2);
+    [z1 / s, -1.0 / s, z2 / s]
 }
 
 pub fn psphere_to_chart(p: [f64; 3], chart: ChartKind) -> Option<[f64; 2]> {
@@ -163,21 +168,41 @@ pub fn select_poincare_chart(p: [f64; 3]) -> ChartKind {
 fn solve_pl_radius(x: f64, y: f64, p: usize, q: usize) -> f64 {
     let p = p.max(1);
     let q = q.max(1);
-    let x2 = x * x;
-    let y2 = y * y;
-    if x2 + y2 <= 1.0 {
+    if x.hypot(y) <= 1.0 {
         return 1.0;
     }
-    let f = |z: f64| x2 * z.powi((2 * p) as i32) + y2 * z.powi((2 * q) as i32) - 1.0;
-    let df = |z: f64| {
-        x2 * (2 * p) as f64 * z.powi((2 * p - 1) as i32)
-            + y2 * (2 * q) as f64 * z.powi((2 * q - 1) as i32)
+    let ax = x.abs();
+    let ay = y.abs();
+    let pf = p as f64;
+    let qf = q as f64;
+    if ax == 0.0 {
+        return (-ay.ln() / qf).exp().min(1.0);
+    }
+    if ay == 0.0 {
+        return (-ax.ln() / pf).exp().min(1.0);
+    }
+    let ln_ax = ax.ln();
+    let ln_ay = ay.ln();
+    let ln_hi = (-ln_ax / pf).min(-ln_ay / qf).min(0.0);
+    let ln_lo = ln_hi - (0.5 * std::f64::consts::LN_2) / pf.min(qf);
+    let mut lo = ln_lo.exp();
+    let mut hi = ln_hi.exp();
+    if lo <= 0.0 || !hi.is_finite() {
+        return hi;
+    }
+    let scaled_sq = |a: f64, ln_a: f64, w: usize, z: f64| -> f64 {
+        let u = a * z.powi(w as i32);
+        if u.is_finite() && u > 0.0 {
+            u * u
+        } else {
+            (2.0 * (ln_a + (w as f64) * z.ln())).exp()
+        }
     };
-    let mut lo = 0.0;
-    let mut hi = 1.0;
-    let mut z = 0.5;
+    let mut z = 0.5 * (lo + hi);
     for _ in 0..64 {
-        let fz = f(z);
+        let ux2 = scaled_sq(ax, ln_ax, p, z);
+        let uy2 = scaled_sq(ay, ln_ay, q, z);
+        let fz = ux2 + uy2 - 1.0;
         if fz.abs() < 1e-13 {
             break;
         }
@@ -186,10 +211,10 @@ fn solve_pl_radius(x: f64, y: f64, p: usize, q: usize) -> f64 {
         } else {
             hi = z;
         }
-        if (hi - lo) < 1e-14 {
+        if (hi - lo) <= 1e-14 * hi.max(f64::MIN_POSITIVE) {
             break;
         }
-        let d = df(z);
+        let d = (2.0 * pf * ux2 + 2.0 * qf * uy2) / z;
         let cand = if d.is_finite() && d > 1e-30 {
             z - fz / d
         } else {
@@ -205,7 +230,7 @@ fn solve_pl_radius(x: f64, y: f64, p: usize, q: usize) -> f64 {
 }
 
 pub fn r2_to_plsphere(x: f64, y: f64, p: usize, q: usize) -> SpherePoint {
-    if x * x + y * y <= 1.0 {
+    if x.hypot(y) <= 1.0 {
         SpherePoint::PlFinite([x, y])
     } else {
         let r = solve_pl_radius(x, y, p, q);
