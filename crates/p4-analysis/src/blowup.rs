@@ -346,64 +346,14 @@ fn manifold_blow_up(g: &Vf2<f64>, n: usize) -> Poly1<f64> {
     Poly1::from_terms(&coeffs, &0.0)
 }
 
-fn center_manifold_blow_up(g: &Vf2<f64>, n: usize, tol: f64) -> (Poly1<f64>, Poly1<f64>) {
-    let l2 = g.q.eval_at_x(&0.0).coeff(1, &0.0);
-    let mut vf1 = g.p.clone();
-    let mut vf2 = g.q.clone();
-    let mut coeffs = Vec::new();
-    let x_var = Poly2::var_x(&0.0);
-    let y_var = Poly2::var_y(&0.0);
-    let mut n1 = n.clamp(2, 16);
-    let mut dx = Poly1::zero();
-
-    let mut k = 2usize;
-    while k <= n1 && k <= 24 {
-        if l2.is_finite() && l2.abs() > 1e-14 {
-            let ck = vf2.eval_at_y(&0.0).coeff(k, &0.0);
-            let lambda = -ck / l2;
-            if lambda.is_finite() && lambda != 0.0 {
-                let xk = x_var.pow(k, &0.0);
-                let sub_y = y_var.add_ref(&xk.scale(&lambda));
-                let h1 = vf1.compose(&x_var, &sub_y, &0.0);
-                let deriv_term = x_var
-                    .pow(k - 1, &0.0)
-                    .scale(&(lambda * (k as f64)))
-                    .mul_ref(&h1);
-                let h2 = vf2.compose(&x_var, &sub_y, &0.0).sub_ref(&deriv_term);
-                vf1 = h1;
-                vf2 = h2;
-                coeffs.push((k, lambda));
-            }
-        }
-        let raw_dx = vf1.eval_at_y(&0.0);
-        let max_ge2 = raw_dx
-            .coeffs()
-            .iter()
-            .skip(2)
-            .filter(|c| c.is_finite())
-            .map(|c| c.abs())
-            .fold(0.0_f64, f64::max);
-        let dust = (max_ge2 * 1e-12).max(tol);
-        dx = Poly1::from_dense(
-            raw_dx
-                .coeffs()
-                .iter()
-                .enumerate()
-                .map(|(deg, c)| {
-                    if deg >= 2 && c.is_finite() && c.abs() > dust {
-                        *c
-                    } else {
-                        0.0
-                    }
-                })
-                .collect(),
-        );
-        if dx.is_zero() && n1 < 24 {
-            n1 += 1;
-        }
-        k += 1;
-    }
-    (Poly1::from_terms(&coeffs, &0.0), dx)
+fn center_manifold_blow_up(g: &Vf2<f64>, n: usize, tol: f64) -> (Poly1<f64>, Option<(usize, f64)>) {
+    crate::classify::compute_center_manifold_series(
+        g,
+        n.clamp(2, 16),
+        24,
+        tol.clamp(1e-12, 1e-8),
+        1e-14,
+    )
 }
 
 fn real_roots_sorted_f64(
@@ -536,8 +486,8 @@ fn blowing_up_y_top(
             };
             (stype, sep)
         } else {
-            let (sep, dx) = center_manifold_blow_up(&g, config.taylor_level, tol);
-            let am = first_term_info_min_deg(&dx, 2, tol).map_or(0.0, |(_, c)| c);
+            let (sep, leading) = center_manifold_blow_up(&g, config.taylor_level, tol);
+            let am = leading.map_or(0.0, |(_, c)| c);
             let stype = if l2 > tol {
                 if am > 0.0 {
                     5
@@ -781,8 +731,8 @@ fn sing_eigenv(
                     };
                     (st, s)
                 } else {
-                    let (s, dx) = center_manifold_blow_up(&g, taylor_level, tol);
-                    let am = first_term_info_min_deg(&dx, 2, tol).map_or(0.0, |(_, c)| c);
+                    let (s, leading) = center_manifold_blow_up(&g, taylor_level, tol);
+                    let am = leading.map_or(0.0, |(_, c)| c);
                     let st = if l2 > tol {
                         if am > 0.0 {
                             5

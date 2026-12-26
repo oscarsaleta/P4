@@ -1203,3 +1203,69 @@ fn imports_and_studies_cherkas30_inp_with_forward_param_references() {
     assert!(!res.used_numeric_constants);
     assert!(res.poincare_hopf.as_ref().is_some_and(|ph| ph.valid));
 }
+
+#[test]
+fn imports_and_studies_aa16_inp_with_valid_poincare_hopf() {
+    let inp = [
+        "0",
+        "1",
+        "8",
+        "0.00001",
+        "0",
+        "6",
+        "10",
+        "20",
+        "4",
+        "1",
+        "1",
+        "g*x^2+2*h*x*y+(n-g-2*h)*y^2",
+        "y+cl*x^2+(2*g+2*h-2*cl-n)*x*y+(2*h+cl+2*(n-g-2*h))*y^2+a*(g*x^2+2*h*x*y+(n-g-2*h)*y^2)",
+        "0",
+        "5",
+        "g",
+        "1",
+        "h",
+        "3",
+        "cl",
+        "11/5",
+        "n",
+        "(g+h)^2/g",
+        "a",
+        "0.001",
+    ]
+    .join("\r\n");
+
+    let project = import_inp(&inp).unwrap();
+    let mut session = Session::new(project).unwrap();
+    let res = session.study(&mut |_, _| {}, &|| false).unwrap();
+    assert_eq!(res.singularities.len(), 8);
+
+    let finite: Vec<_> = res
+        .singularities
+        .iter()
+        .filter(|s| !s.is_infinite)
+        .collect();
+    assert_eq!(finite.len(), 2);
+
+    let origin = finite
+        .iter()
+        .find(|s| s.x0.abs() < 1e-9 && s.y0.abs() < 1e-9)
+        .expect("expected finite singularity at (0, 0)");
+    assert_eq!(origin.kind, "semi_elementary");
+    assert_eq!(origin.stype1, Some(1));
+
+    let second = finite
+        .iter()
+        .find(|s| (s.x0 - 15.0 / 416.0).abs() < 1e-6 && (s.y0 + 5.0 / 416.0).abs() < 1e-6)
+        .expect("expected finite singularity at (15/416, -5/416)");
+    assert_eq!(second.kind, "semi_elementary");
+    assert_eq!(second.stype1, Some(2));
+
+    let ph = res
+        .poincare_hopf
+        .as_ref()
+        .expect("expected Poincare-Hopf check");
+    assert!(ph.applicable);
+    assert!(ph.valid);
+    assert_eq!(ph.sphere_sum, 2);
+}

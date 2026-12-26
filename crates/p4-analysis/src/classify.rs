@@ -30,20 +30,24 @@ pub fn jacobian_at<T: RealScalar>(p: &Poly2<T>, q: &Poly2<T>, x0: &T, y0: &T) ->
     ]
 }
 
-/// Eigenvector helper matching `eigenvector` in `src-mpl/type.mpl`.
+/// Eigenvector helper selecting the better-conditioned row of `[[a, b], [c, d]]`.
 pub fn eigenvector_2x2(a: f64, b: f64, c: f64, d: f64, tol: f64) -> [f64; 2] {
-    let raw = if b.abs() > tol {
-        [1.0, -a / b]
-    } else if a.abs() > tol {
-        [0.0, 1.0]
-    } else if d.abs() > tol {
-        [1.0, -c / d]
+    let n1 = a.hypot(b);
+    let n2 = c.hypot(d);
+    let (r1, r2, norm) = if n1.is_finite() && (!n2.is_finite() || n1 >= n2) {
+        (a, b, n1)
+    } else if n2.is_finite() {
+        (c, d, n2)
     } else {
-        [0.0, 1.0]
+        return [0.0, 1.0];
     };
-    let n = raw[0].hypot(raw[1]);
-    if n.is_finite() && n > 0.0 {
-        [raw[0] / n, raw[1] / n]
+    if !norm.is_finite() || norm <= tol || norm == 0.0 {
+        return [0.0, 1.0];
+    }
+    if r2 > 0.0 {
+        [r2 / norm, -r1 / norm]
+    } else if r2 < 0.0 {
+        [-r2 / norm, r1 / norm]
     } else {
         [0.0, 1.0]
     }
@@ -279,6 +283,135 @@ pub fn compute_manifold_jet(
     (sep, validated)
 }
 
+fn all_finite_poly2(poly: &Poly2<f64>) -> bool {
+    poly.terms().iter().all(|(_, _, c)| c.is_finite())
+}
+
+fn prune_weighted_deg(poly: &Poly2<f64>, max_wdeg: usize) -> Poly2<f64> {
+    Poly2::from_terms(
+        poly.terms()
+            .iter()
+            .filter(|(ex, ey, _)| ex.saturating_add(ey.saturating_mul(2)) <= max_wdeg)
+            .cloned()
+            .collect(),
+    )
+}
+
+/// Compute the center manifold Taylor jet and its first nonzero reduced term `(m, a_m)`
+/// with per-degree dust pruning so rapid high-order growth cannot mask low-degree terms.
+pub(crate) fn compute_center_manifold_series(
+    g: &Vf2<f64>,
+    n_base: usize,
+    max_k: usize,
+    rel_tol: f64,
+    l2_min: f64,
+) -> (Poly1<f64>, Option<(usize, f64)>) {
+    let l2 = g.q.eval_at_x(&0.0).coeff(1, &0.0);
+    // Strip degree < 2 dust from vf1 and (0, 0)/(1, 0) dust from vf2 so tiny
+    // diagonalization noise cannot amplify into spurious x^k terms.
+    let mut vf1 = Poly2::from_terms(
+        g.p.terms()
+            .iter()
+            .filter(|(ex, ey, c)| ex + ey >= 2 && c.is_finite())
+            .cloned()
+            .collect(),
+    );
+    let mut vf2 = Poly2::from_terms(
+        g.q.terms()
+            .iter()
+            .filter(|(ex, ey, c)| ((*ex == 0 && *ey == 1) || ex + ey >= 2) && c.is_finite())
+            .cloned()
+            .collect(),
+    );
+    let initial_scale = vf1
+        .terms()
+        .iter()
+        .chain(vf2.terms().iter())
+        .map(|(_, _, c)| c.abs())
+        .fold(0.0_f64, f64::max);
+    let mut coeffs: Vec<(usize, f64)> = Vec::new();
+    let x_var = Poly2::var_x(&0.0);
+    let y_var = Poly2::var_y(&0.0);
+
+    let mut n_cur = n_base;
+    let max_vf1_wdeg = (max_k + 1).max(vf1.degree().unwrap_or(0));
+    let mut deg_scale = vec![initial_scale; max_vf1_wdeg + 1];
+    let init_tol = initial_scale * rel_tol;
+    let dust_for = |deg: usize, scales: &[f64]| -> f64 {
+        let s = scales.get(deg).copied().unwrap_or(initial_scale);
+        (s * 1e-12).max(init_tol)
+    };
+
+    // On a strictly nonlinear vf1, substitutions y -> y + lambda_k x^k (k >= 2)
+    // only alter degrees >= k + 1 in vf1(x, 0), so degree 2 is already final.
+    let mut leading: Option<(usize, f64)> = None;
+    let c2 = vf1.eval_at_y(&0.0).coeff(2, &0.0);
+    if c2.is_finite() && c2.abs() > dust_for(2, &deg_scale) {
+        leading = Some((2, c2));
+    }
+
+    let mut k = 2usize;
+    while k <= n_cur && k <= max_k {
+        if l2.is_finite() && l2.abs() > l2_min {
+            let c_k = vf2.eval_at_y(&0.0).coeff(k, &0.0);
+            let lambda = -c_k / l2;
+            if lambda.is_finite() && lambda != 0.0 {
+                for &(ex, ey, c) in vf1.terms() {
+                    if ey >= 1 && c.is_finite() {
+                        let target = ex.saturating_add(k.saturating_mul(ey));
+                        if target < deg_scale.len() {
+                            let contrib = (c * lambda.powi(ey as i32)).abs();
+                            if contrib.is_finite() && contrib > deg_scale[target] {
+                                deg_scale[target] = contrib;
+                            }
+                        }
+                    }
+                }
+                let xk = x_var.pow(k, &0.0);
+                let sub_y = y_var.add_ref(&xk.scale(&lambda));
+                let h1 = prune_weighted_deg(&vf1.compose(&x_var, &sub_y, &0.0), max_vf1_wdeg);
+                let deriv_term = x_var
+                    .pow(k - 1, &0.0)
+                    .scale(&(lambda * (k as f64)))
+                    .mul_ref(&h1);
+                let h2 = prune_weighted_deg(
+                    &vf2.compose(&x_var, &sub_y, &0.0).sub_ref(&deriv_term),
+                    max_k,
+                );
+                if !all_finite_poly2(&h1) || !all_finite_poly2(&h2) {
+                    break;
+                }
+                vf1 = h1;
+                vf2 = h2;
+                coeffs.push((k, lambda));
+            }
+        }
+        if leading.is_none() {
+            let next_deg = k + 1;
+            let c_next = vf1.eval_at_y(&0.0).coeff(next_deg, &0.0);
+            if c_next.is_finite() && c_next.abs() > dust_for(next_deg, &deg_scale) {
+                leading = Some((next_deg, c_next));
+            } else if k == n_cur && n_cur < max_k {
+                n_cur += 1;
+            }
+        }
+        k += 1;
+    }
+
+    if leading.is_none() && max_vf1_wdeg > max_k + 1 {
+        let dx = vf1.eval_at_y(&0.0);
+        for deg in (max_k + 2)..=max_vf1_wdeg {
+            let c = dx.coeff(deg, &0.0);
+            if c.is_finite() && c.abs() > dust_for(deg, &deg_scale) {
+                leading = Some((deg, c));
+                break;
+            }
+        }
+    }
+
+    (Poly1::from_terms(&coeffs, &0.0), leading)
+}
+
 /// Compute the center manifold Taylor jet and classify semi-elementary `stype1` (`1..=8`).
 ///
 /// Mirrors `center_manifold` in `src-mpl/type.mpl` with `y = 0` and `dir = -1` fixes.
@@ -287,74 +420,11 @@ pub fn compute_center_manifold_jet(
     config: &StudyConfig,
     stable: bool,
 ) -> (Poly1<f64>, i8) {
-    let l2 = g.q.eval_at_x(&0.0).coeff(1, &0.0);
-    let mut vf1 = g.p.clone();
-    let mut vf2 = g.q.clone();
-    let mut coeffs: Vec<(usize, f64)> = Vec::new();
-    let x_var = Poly2::var_x(&0.0);
-    let y_var = Poly2::var_y(&0.0);
-
-    let mut n_cur = config.taylor_level.clamp(2, 24);
-    let max_k = config.max_level.max(n_cur).min(32);
-    let mut dx = Poly1::zero();
-
-    let mut k = 2usize;
-    while k <= n_cur && k <= max_k {
-        if l2.is_finite() && l2.abs() > 1e-30 {
-            let c_k = vf2.eval_at_y(&0.0).coeff(k, &0.0);
-            let lambda = -c_k / l2;
-            if lambda.is_finite() && lambda != 0.0 {
-                let xk = x_var.pow(k, &0.0);
-                let sub_y = y_var.add_ref(&xk.scale(&lambda));
-                let h1 = vf1.compose(&x_var, &sub_y, &0.0);
-                let deriv_term = x_var
-                    .pow(k - 1, &0.0)
-                    .scale(&(lambda * (k as f64)))
-                    .mul_ref(&h1);
-                let h2 = vf2.compose(&x_var, &sub_y, &0.0).sub_ref(&deriv_term);
-                vf1 = h1;
-                vf2 = h2;
-                coeffs.push((k, lambda));
-            }
-        }
-        dx = vf1.eval_at_y(&0.0);
-        // Zero degree < 2 (identically zero on a center manifold) and prune numerical dust
-        let max_coeff = dx
-            .coeffs()
-            .iter()
-            .skip(2)
-            .filter(|c| c.is_finite())
-            .map(|c| c.abs())
-            .fold(0.0_f64, f64::max);
-        let dust = (max_coeff * 1e-12).max(1e-12);
-        let pruned: Vec<f64> = dx
-            .coeffs()
-            .iter()
-            .enumerate()
-            .map(|(deg, c)| {
-                if deg >= 2 && c.is_finite() && c.abs() > dust {
-                    *c
-                } else {
-                    0.0
-                }
-            })
-            .collect();
-        dx = Poly1::from_dense(pruned);
-        if dx.is_zero() && n_cur < max_k {
-            n_cur += 1;
-        }
-        k += 1;
-    }
-
-    // Find lowest nonzero degree term of dx(x) with deg >= 2
-    let (m, am) = dx
-        .coeffs()
-        .iter()
-        .enumerate()
-        .skip(2)
-        .find(|(_, c)| c.is_finite() && !c.is_zero())
-        .map(|(deg, c)| (deg, *c))
-        .unwrap_or((2, 0.0));
+    let n_base = config.taylor_level.clamp(2, 24);
+    let max_k = config.max_level.max(n_base).min(32);
+    let rel_tol = config.tol_f64().clamp(1e-12, 1e-8);
+    let (sep, leading) = compute_center_manifold_series(g, n_base, max_k, rel_tol, 1e-30);
+    let (m, am) = leading.unwrap_or((2, 0.0));
 
     let stype = if m % 2 == 0 {
         if am >= 0.0 {
@@ -380,7 +450,7 @@ pub fn compute_center_manifold_jet(
         8
     };
 
-    (Poly1::from_terms(&coeffs, &0.0), stype)
+    (sep, stype)
 }
 
 fn eigenvalue_ratio(lambda1: f64, lambda2: f64) -> (f64, f64) {

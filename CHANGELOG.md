@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Center-manifold per-degree dust pruning and eigenvector conditioning** (`p4-analysis`, `docs/mathematics.md`): extracted `compute_center_manifold_series` (shared by `compute_center_manifold_jet` and `center_manifold_blow_up`) to finalize and check each reduced degree as soon as higher-order substitutions can no longer affect it, using a per-degree dust threshold anchored to the initial vector-field scale, `StudyConfig::precision`, and the accumulated substitution scale at that degree so rapid high-order growth of `lambda_k` cannot mask a genuine low-degree leading term (fixing `AA16.inp` saddle-node misclassification and Poincaré–Hopf failure); also hardened `eigenvector_2x2` to select the larger-norm row and form its orthogonal unit vector without dividing by a near-zero component.
 - **Forward parameter references in expression resolution** (`p4-poly`, `p4-engine`): added `resolve_params` using Kahn's topological sort and wired `parse_vf_spec` to use it so parameters can reference other parameters defined later in the list (such as `l2 = l4+1` before `l4 = (l3^2+1)/4`), while preserving original parameter order, exact rational/numeric promotion, and reporting circular dependencies with the cycle path.
 
 ## [9.2.1] - 2026-12-26
