@@ -24,6 +24,7 @@
   } from './lib/piecewiseRegions';
   import { resolveShortcut } from './lib/shortcuts';
   import { decodeProjectFromHash, encodeProjectToHash } from './lib/urlState';
+  import { sanitizeViewSettings } from './lib/viewBounds';
   import {
     AUTO_CHECK_DELAY_MS,
     checkForDesktopUpdate,
@@ -453,6 +454,7 @@
     statusMsg = 'Starting study...';
     clearOverlays();
     try {
+      project.view = sanitizeViewSettings($state.snapshot(project.view) as ViewSettings);
       const snapshot = $state.snapshot(project) as Project;
       const res = await engine.study(snapshot, (frac, msg) => {
         progress = frac;
@@ -1062,9 +1064,7 @@
   }
 
   async function handleViewChange(): Promise<void> {
-    if (!Number.isFinite(project.view.projection) || project.view.projection > 0) {
-      project.view.projection = 0;
-    }
+    project.view = sanitizeViewSettings($state.snapshot(project.view) as ViewSettings);
     if (!studyResult || busy) return;
     try {
       const v = $state.snapshot(project.view) as ViewSettings;

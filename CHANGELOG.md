@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **ZoomWindow cancellation error clearing and view-bound sanitization** (`web`): cancelling a study now clears stale `"Study cancelled."` errors and bumps request sequencing in `ZoomWindow.svelte`, and a shared `sanitizeViewSettings` / `parseBoundInput` helper sanitizes blank, non-finite, inverted, or degenerate view bounds in both `ZoomWindow` and `App.svelte`.
 - **Isocline VF index clamping and return map clearing** (`web`): `isoVfIndex` is now reset on example/file/hash loads, adjusted when a vector field is removed, clamped before `computeIsoclines`, and bounded via `max` in `PlotToolsPanel.svelte`; clearing limit cycles also clears `lastLcSearch` so `ReturnMapPlot` hides immediately.
 - **PlotCanvas cancelled pointer gestures** (`web`): `onpointercancel` now clears drag state and releases pointer capture without firing `onclickpoint`, preventing unintended orbit/limit-cycle seeds on cancelled touch gestures.
 - **LaTeX multiplication before fractions** (`web`): `exprToLatex` now preserves explicit `\cdot` before `\frac{...}{...}` so expressions like `2 * 1/3` render as `2 \cdot \frac{1}{3}` instead of `2 \frac{1}{3}`.
