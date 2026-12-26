@@ -1449,3 +1449,56 @@ fn filippov_sliding_secondary_curve_probes_past_and_exits_by_lie_derivative() {
         orb_s.crossings
     );
 }
+
+#[test]
+fn non_elementary_blowup_separatrix_marches_to_epsilon() {
+    // Non-elementary singularity (x' = x^3, y' = y^2) with slow center manifold along x-axis.
+    let p_r = parse_poly2_exact("x^3").unwrap();
+    let q_r = parse_poly2_exact("y^2").unwrap();
+    let eps = 0.05_f64;
+    let study_res = study_vector_field_rbig(
+        &p_r,
+        &q_r,
+        None,
+        &StudyType::FiniteOnly,
+        &StudyConfig {
+            epsilon: eps,
+            ..StudyConfig::default()
+        },
+    )
+    .unwrap();
+    assert!(!study_res.finite_singularities.is_empty());
+
+    let comp = Compactification::Poincare { projection: -1.0 };
+    let sys = CompiledSystem::compile(
+        PiecewiseSystem::single(
+            Vf2 {
+                p: p_r.to_f64(),
+                q: q_r.to_f64(),
+            },
+            Vf2 {
+                p: p_r.to_f64(),
+                q: q_r.to_f64(),
+            },
+            parse_poly2_exact("1").unwrap().to_f64(),
+        ),
+        comp,
+    )
+    .unwrap();
+    let params = IntParams {
+        max_points: 120,
+        ..IntParams::default()
+    };
+    let traces = plot_all_separatrices(&sys, &study_res.finite_singularities, &params).unwrap();
+    assert!(!traces.is_empty(), "expected non-elementary blow-up traces");
+    for tr in &traces {
+        // The local marched segment (first 41 points) must reach ~epsilon instead of stalling at 1e-4.
+        let local_end = tr.orbit.points[tr.orbit.points.len().min(41) - 1].point;
+        let [lx, ly] = p4_ode::sphere_to_r2(local_end, comp).unwrap();
+        let dist = lx.hypot(ly);
+        assert!(
+            dist >= 0.9 * eps,
+            "blow-up local march stalled before epsilon: dist = {dist}, eps = {eps}"
+        );
+    }
+}

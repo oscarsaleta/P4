@@ -7,7 +7,6 @@ use p4_analysis::{BlowupTrajectory, ChartKind, Singularity};
 use p4_poly::Poly1;
 
 use crate::charts::{chart_to_sphere, r2_to_sphere, Compactification, SpherePoint};
-use crate::dop853::Dop853Stepper;
 use crate::integrator::IntParams;
 use crate::orbits::{integrate_orbit, CompiledSystem, Orbit, OrbitPoint};
 use crate::OdeError;
@@ -76,6 +75,48 @@ fn blow_down_xy(traj: &BlowupTrajectory, lx: f64, ly: f64) -> [f64; 2] {
 
 fn blow_down_point(traj: &BlowupTrajectory, t: f64) -> [f64; 2] {
     blow_down_xy(traj, t, traj.sep.eval(&t))
+}
+
+/// Find exit parameter `t_exit ∈ (0, 1]` along `traj.sep` where the blown-down
+/// point reaches physical distance `target_eps` from `(x0, y0)`.
+fn find_blowup_exit_parameter(traj: &BlowupTrajectory, x0: f64, y0: f64, target_eps: f64) -> f64 {
+    let reached = |t: f64| -> bool {
+        let s = traj.sep.eval(&t);
+        if !s.is_finite() || t.hypot(s) >= 1.0 {
+            return true;
+        }
+        let [cx, cy] = blow_down_xy(traj, t, s);
+        if !cx.is_finite() || !cy.is_finite() {
+            return true;
+        }
+        (cx - x0).hypot(cy - y0) >= target_eps
+    };
+
+    let mut lo = 0.0_f64;
+    let mut hi = 1e-4_f64;
+    for _ in 0..20 {
+        if reached(hi) || hi >= 1.0 {
+            break;
+        }
+        hi = (hi * 2.0).min(1.0);
+    }
+    for _ in 0..64 {
+        let mid = 0.5 * (lo + hi);
+        if reached(mid) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+        if (hi - lo) <= 1e-12 * hi.max(1.0) {
+            break;
+        }
+    }
+    let [hx, hy] = blow_down_point(traj, hi);
+    if hx.is_finite() && hy.is_finite() {
+        0.5 * (lo + hi)
+    } else {
+        lo
+    }
 }
 
 fn gcf_is_negative(
@@ -287,87 +328,55 @@ pub fn plot_singularity_separatrices(
         } => {
             for traj in trajectories {
                 let reduced_stable = matches!(traj.stype, 2 | 4 | 6 | 8 | 11 | 12 | 15 | 16);
-                let reduced_dir = if reduced_stable { -1i8 } else { 1i8 };
                 let target_eps = (*epsilon).max(1e-6);
-
-                // Check physical half-space sign for infinite charts
-                if *chart != ChartKind::R2 {
-                    let probe = blow_down_point(traj, 1e-3);
-                    if probe[1] < 0.0 {
-                        continue;
-                    }
+                let t_exit = find_blowup_exit_parameter(traj, *x0, *y0, target_eps);
+                if t_exit <= 0.0 {
+                    continue;
+                }
+                let [exit_cx, exit_cy] = blow_down_point(traj, t_exit);
+                if !exit_cx.is_finite() || !exit_cy.is_finite() {
+                    continue;
+                }
+                if *chart != ChartKind::R2 && exit_cy < 0.0 {
+                    continue;
                 }
 
-                let mut local_pts = Vec::with_capacity(64);
-                let origin_sp = chart_to_sphere(*x0, *y0, *chart, sys.comp)?;
-                local_pts.push(OrbitPoint {
-                    point: origin_sp,
-                    chart: *chart,
-                    connected: false,
-                    dir: reduced_dir,
-                });
-
-                // Integrate in the desingularized blow-up vector field until reaching physical distance >= epsilon
-                let t0 = 1e-4_f64;
-                let mut state = [t0, traj.sep.eval(&t0)];
-                let mut hh = 1e-3_f64 * (reduced_dir as f64);
-                let mut stepper = Dop853Stepper::new();
-                let mut exit_xy = [*x0, *y0];
-                let max_blow_steps = 500usize;
-                for _ in 0..max_blow_steps {
-                    let [cx, cy] = blow_down_xy(traj, state[0], state[1]);
-                    if cx.is_finite() && cy.is_finite() {
-                        if *chart != ChartKind::R2 && cy < 0.0 {
-                            break;
-                        }
-                        exit_xy = [cx, cy];
-                        let sp = chart_to_sphere(cx, cy, *chart, sys.comp)?;
-                        local_pts.push(OrbitPoint {
-                            point: sp,
-                            chart: *chart,
-                            connected: true,
-                            dir: reduced_dir,
-                        });
-                        if (cx - *x0).hypot(cy - *y0) >= target_eps
-                            || state[0].hypot(state[1]) >= 1.0
-                        {
-                            break;
-                        }
-                    }
-                    let step_ok = stepper.step(
-                        &mut |s| {
-                            [
-                                traj.local_vf.p.eval(&s[0], &s[1]),
-                                traj.local_vf.q.eval(&s[0], &s[1]),
-                            ]
-                        },
-                        &mut state,
-                        &mut hh,
-                        1e-8,
-                        0.05,
-                        1e-8,
-                    );
-                    if step_ok.is_err()
-                        || state[0] <= 0.0
-                        || !state[0].is_finite()
-                        || !state[1].is_finite()
-                    {
-                        break;
-                    }
-                }
-
-                let flip =
-                    gcf_is_negative(sys, *chart, exit_xy, [*x0, *y0], params.use_original_vf);
+                let flip = gcf_is_negative(
+                    sys,
+                    *chart,
+                    [exit_cx, exit_cy],
+                    [*x0, *y0],
+                    params.use_original_vf,
+                );
                 let stable = if flip {
                     !reduced_stable
                 } else {
                     reduced_stable
                 };
                 let dir = if stable { -1i8 } else { 1i8 };
-                if flip {
-                    for pt in &mut local_pts {
-                        pt.dir = dir;
+
+                let mut local_pts = Vec::with_capacity(64);
+                let origin_sp = chart_to_sphere(*x0, *y0, *chart, sys.comp)?;
+                let steps = 40usize;
+                let h = t_exit / (steps as f64);
+                let mut t = 0.0_f64;
+                for i in 0..=steps {
+                    let [cx, cy] = if i == 0 {
+                        [*x0, *y0]
+                    } else {
+                        blow_down_point(traj, t)
+                    };
+                    if !cx.is_finite() || !cy.is_finite() || (*chart != ChartKind::R2 && cy < 0.0) {
+                        break;
                     }
+                    let sp = chart_to_sphere(cx, cy, *chart, sys.comp)?;
+                    local_pts.push(OrbitPoint {
+                        point: sp,
+                        chart: *chart,
+                        connected: i > 0,
+                        dir,
+                    });
+                    t += h;
                 }
 
                 let seed: SpherePoint = local_pts.last().map(|p| p.point).unwrap_or(origin_sp);
