@@ -35,7 +35,6 @@ None — all audited P1 bugs have been resolved.
   - None — all audited P2 bugs in this group have been resolved.
 - **Engine, export & desktop (`crates/p4-engine/`, `crates/p4-export/`, `crates/p4-wasm/`, `src-tauri/`):**
   - `crates/p4-export/src/lib.rs:191, 216`, `crates/p4-export/src/png.rs:593-597, 964`: `width = 8192, height = 8192, png_scale = 4` allocates ~6.5 GB peak across canvas and scanline buffers, unconditionally aborting with OOM on 32-bit `wasm32`.
-  - `crates/p4-export/src/tikz.rs:719`: Title comment escaping replaces `\n` but not `\r` (CR is TeX end-of-line catcode 5, terminating `%` comments).
   - `crates/p4-export/src/{svg.rs:589, pdf.rs:647, tikz.rs:711, png.rs:956}`: Single-row legend overflows the right margin for 11-entry piecewise scenes (~829 px) even at default `width = 800`, and for narrow exports (`width < 609`).
   - `crates/p4-engine/src/inp.rs:161-167, 250-254, 309-345`, `crates/p4-wasm/src/shim.rs:19-22`: `import_inp` / `import_inp_json` / `p4 convert` do not reject `p == 0`, `q == 0`, `num_vf == 0`, or non-finite floats (`NaN`/`inf`), and can misread `numParams` as `num_points` if the final separating curve omits `numPoints`.
   - `crates/p4-engine/src/session.rs:105-116, 881-903`: `validate_view` does not reject inverted/degenerate bounds (`x_min >= x_max` or `y_min >= y_max`), and `compute_arbitrary_curve` lacks the `NotStudied` guard (evaluating against empty `shared_params`).
