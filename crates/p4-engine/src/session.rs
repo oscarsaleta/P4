@@ -823,6 +823,19 @@ impl Session {
         Ok(OrbitDto::from_orbit(last, comp, vm, None, None))
     }
 
+    /// Collect non-virtual singularities along with their original indices in `self.singularities`.
+    fn active_singularities(&self) -> (Vec<usize>, Vec<Singularity>) {
+        let mut orig_indices = Vec::new();
+        let mut raw_sings = Vec::new();
+        for (orig_idx, (s, _, _, is_virt)) in self.singularities.iter().enumerate() {
+            if !*is_virt {
+                orig_indices.push(orig_idx);
+                raw_sings.push(s.clone());
+            }
+        }
+        (orig_indices, raw_sings)
+    }
+
     /// Integrate all separatrices of all non-virtual studied singularities.
     pub fn plot_all_separatrices(
         &mut self,
@@ -832,16 +845,14 @@ impl Session {
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
         let vm = view_mode_of(vs);
-        let raw_sings: Vec<Singularity> = self
-            .singularities
-            .iter()
-            .filter(|(_, _, _, is_virt)| !*is_virt)
-            .map(|(s, _, _, _)| s.clone())
-            .collect();
-        let traces = {
+        let (orig_indices, raw_sings) = self.active_singularities();
+        let mut traces = {
             let sys = self.compiled_for_comp(comp)?;
             plot_all_separatrices(&sys, &raw_sings, &params)?
         };
+        for t in &mut traces {
+            t.sing_index = t.sing_index.and_then(|i| orig_indices.get(i).copied());
+        }
         let conns = detect_saddle_connections(&traces, comp, 0.035);
         let dtos = traces
             .iter()
@@ -863,17 +874,23 @@ impl Session {
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
         let vm = view_mode_of(vs);
-        let raw_sings: Vec<Singularity> = self
-            .singularities
-            .iter()
-            .filter(|(_, _, _, is_virt)| !*is_virt)
-            .map(|(s, _, _, _)| s.clone())
-            .collect();
+        let (orig_indices, raw_sings) = self.active_singularities();
         let ap_cfg = AutoPortraitConfig::for_view(vm, density);
-        let res = {
+        let mut res = {
             let sys = self.compiled_for_comp(comp)?;
             compute_auto_portrait(&sys, &raw_sings, vm, &params, &ap_cfg)?
         };
+        for t in &mut res.separatrices {
+            t.sing_index = t.sing_index.and_then(|i| orig_indices.get(i).copied());
+        }
+        for c in &mut res.connections {
+            if let Some(&orig) = orig_indices.get(c.from_sing) {
+                c.from_sing = orig;
+            }
+            if let Some(&orig) = orig_indices.get(c.to_sing) {
+                c.to_sing = orig;
+            }
+        }
         let orbits = res
             .orbits
             .iter()
@@ -920,10 +937,13 @@ impl Session {
         let vs = view.as_ref().unwrap_or(&self.project.view);
         let comp = compactification_for_view(&self.project, vs)?;
         let vm = view_mode_of(vs);
-        let traces = {
+        let mut traces = {
             let sys = self.compiled_for_comp(comp)?;
             plot_singularity_separatrices(&sys, sing, &params)?
         };
+        for t in &mut traces {
+            t.sing_index = Some(sing_index);
+        }
         let dtos = traces
             .iter()
             .map(|t| separatrix_to_dto(t, comp, vm))
