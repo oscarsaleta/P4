@@ -1269,3 +1269,67 @@ fn separatrix_flips_direction_when_gcf_is_negative() {
         }
     }
 }
+
+#[test]
+fn piecewise_limit_cycle_stops_at_crossing_for_accurate_return_map() {
+    // Van der Pol (mu = 0.6) split across x = 0 with a strong jump in speed on x > 0 vs x < 0:
+    //   x < 0: (y, 0.6*(1 - x^2)*y - x)
+    //   x > 0: 2 * (y, 0.6*(1 - x^2)*y - x)
+    // The geometric orbits and exact stable limit cycle (amplitude ≈ 2.0) are unchanged,
+    // while the O(h) overshoot across x = 0 before our fix corrupts P(s) and Floquet multipliers.
+    let p_l = parse_poly2_exact("y").unwrap().to_f64();
+    let q_l = parse_poly2_exact("0.6*(1 - x^2)*y - x").unwrap().to_f64();
+    let p_r = parse_poly2_exact("2*y").unwrap().to_f64();
+    let q_r = parse_poly2_exact("1.2*(1 - x^2)*y - 2*x").unwrap().to_f64();
+    let one = parse_poly2_exact("1").unwrap().to_f64();
+    let sep = parse_poly2_exact("x").unwrap().to_f64();
+
+    let vf_l = Vf2 {
+        p: p_l.clone(),
+        q: q_l.clone(),
+    };
+    let vf_r = Vf2 {
+        p: p_r.clone(),
+        q: q_r.clone(),
+    };
+    let pw = PiecewiseSystem {
+        vector_fields: vec![vf_l.clone(), vf_r.clone()],
+        reduced_fields: vec![vf_l, vf_r],
+        gcf_factors: vec![one.clone(), one],
+        separating_curves: vec![sep],
+        vf_regions: vec![(0, vec![-1]), (1, vec![1])],
+    };
+    let comp = Compactification::Poincare { projection: -1.0 };
+    let sys = CompiledSystem::compile(pw, comp).unwrap();
+    let cfg = LimitCycleConfig {
+        p0: [0.5, 0.0],
+        p1: [3.2, 0.0],
+        grid_samples: 18,
+        tol: 1e-6,
+        ..LimitCycleConfig::default()
+    };
+    let params = IntParams {
+        h_max: 0.2,
+        step_size: 0.05,
+        tolerance: 1e-8,
+        ..IntParams::default()
+    };
+    let cycles = find_limit_cycles(&sys, &cfg, &params).unwrap();
+    assert_eq!(
+        cycles.len(),
+        1,
+        "expected 1 piecewise Van der Pol cycle, got {cycles:?}"
+    );
+    let lc = &cycles[0];
+    assert_eq!(lc.stability, CycleStability::Stable);
+    assert!(
+        (lc.seed_r2[0] - 2.0).abs() < 0.08,
+        "expected amplitude ~2.0, got {}",
+        lc.seed_r2[0]
+    );
+    assert!(
+        lc.floquet_multiplier.is_finite() && lc.floquet_multiplier.abs() < 0.5,
+        "expected well-behaved stable Floquet multiplier, got {}",
+        lc.floquet_multiplier
+    );
+}

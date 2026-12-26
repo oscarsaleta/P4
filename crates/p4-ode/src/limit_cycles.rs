@@ -403,11 +403,107 @@ fn poincare_return(
             if let Ok(Some(ev)) = cross {
                 match ev.mode {
                     FilippovMode::Sliding | FilippovMode::Escaping => return None,
-                    _ => {
-                        if state.vf_idx != ev.to_region {
-                            state.vf_idx = ev.to_region;
-                            stepper.reset();
+                    FilippovMode::Crossing | FilippovMode::Tangent => {
+                        let cross_state = StepState {
+                            y: ev.point,
+                            ..prev_state
+                        };
+                        let cross_sp = cross_state.to_sphere(sys)?;
+                        let cross_uv = project_to_view(cross_sp, sys.comp, view);
+                        let l_cross = cross_uv.map(line_val).filter(|v| v.is_finite());
+
+                        // Check if the Poincaré section was crossed before the switching curve.
+                        if left_section && prev_l != 0.0 {
+                            if let Some(lc) = l_cross {
+                                let crossing_pos_to_neg = prev_l > 0.0 && lc <= 0.0;
+                                if prev_l * lc <= 0.0 && crossing_pos_to_neg == want_pos_to_neg {
+                                    let dense = stepper.dense_output(&mut deriv, &step_info);
+                                    let l_at = |theta: f64| -> Option<(f64, [f64; 2], [f64; 2])> {
+                                        let y_mid = dense.eval(theta);
+                                        let mid_state = StepState {
+                                            y: y_mid,
+                                            ..prev_state
+                                        };
+                                        let mid_sp = mid_state.to_sphere(sys)?;
+                                        let mid_uv = project_to_view(mid_sp, sys.comp, view)?;
+                                        let lm = line_val(mid_uv);
+                                        lm.is_finite().then_some((lm, mid_uv, y_mid))
+                                    };
+                                    let (mut hit_uv, mut hit_h, mut hit_y) =
+                                        (cross_uv.unwrap_or(uv0), ev.alpha * step_h, ev.point);
+                                    let hi = ev.alpha.clamp(0.0, 1.0);
+                                    if prev_l * lc <= 0.0 && hi > 0.0 {
+                                        let g = |theta: f64| {
+                                            l_at(theta).map(|t| t.0).unwrap_or(f64::NAN)
+                                        };
+                                        if let Ok(theta_star) = brent_root(&g, 0.0, hi, 1e-12, 48) {
+                                            if let Some((_, m_uv, m_y)) = l_at(theta_star) {
+                                                hit_uv = m_uv;
+                                                hit_h = theta_star * step_h;
+                                                hit_y = m_y;
+                                            }
+                                        }
+                                    }
+                                    let partial_dt = hit_h.abs()
+                                        * 0.5
+                                        * (prev_state.time_scale(
+                                            sys,
+                                            prev_state.y,
+                                            params.use_original_vf,
+                                        ) + prev_state.time_scale(
+                                            sys,
+                                            hit_y,
+                                            params.use_original_vf,
+                                        ));
+                                    let s_ret = proj_s(hit_uv);
+                                    let total_period = elapsed + partial_dt;
+                                    if s_ret.is_finite() && total_period.is_finite() {
+                                        return Some((s_ret, vel_sign, total_period));
+                                    }
+                                }
+                            }
                         }
+
+                        // Commit only the partial step up to `ev.point`, then nudge into `ev.to_region`.
+                        let partial_dt = (ev.alpha.clamp(0.0, 1.0) * step_h).abs()
+                            * 0.5
+                            * (prev_state.time_scale(sys, prev_state.y, params.use_original_vf)
+                                + cross_state.time_scale(
+                                    sys,
+                                    cross_state.y,
+                                    params.use_original_vf,
+                                ));
+                        elapsed += partial_dt;
+
+                        let sdx = next_y[0] - ev.point[0];
+                        let sdy = next_y[1] - ev.point[1];
+                        let slen = sdx.hypot(sdy);
+                        let (ux, uy) = if slen.is_finite() && slen >= 1e-12 {
+                            (sdx / slen, sdy / slen)
+                        } else {
+                            let f_dir = prev_state.eval_rhs(sys, ev.point, params.use_original_vf);
+                            let flen = f_dir[0].hypot(f_dir[1]);
+                            if !flen.is_finite() || flen < 1e-12 {
+                                return None;
+                            }
+                            let sign = if hh < 0.0 { -1.0 } else { 1.0 };
+                            (sign * f_dir[0] / flen, sign * f_dir[1] / flen)
+                        };
+                        let eps = 1e-7;
+                        state.y = [ev.point[0] + ux * eps, ev.point[1] + uy * eps];
+                        state.vf_idx = ev.to_region;
+                        stepper.reset();
+                        let (next_state, _) = state.advance_chart(sys)?;
+                        state = next_state;
+                        if let Some(lc) = l_cross {
+                            if step > 2 && lc.abs() > leave_thresh {
+                                left_section = true;
+                            }
+                            prev_l = lc;
+                        } else {
+                            prev_l = 0.0;
+                        }
+                        continue;
                     }
                 }
             }
