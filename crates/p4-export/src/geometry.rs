@@ -278,92 +278,109 @@ pub fn flow_arrow_triangles(
     cam: ExportCamera,
     size: f64,
 ) -> Vec<[[f64; 2]; 3]> {
-    if line.points.len() < 3 {
+    if line.points.len() < 2 {
         return Vec::new();
     }
     let dir_sign = if line.flow_dir < 0 { -1.0 } else { 1.0 };
-    let mut pts = Vec::with_capacity(line.points.len());
+    // Split on non-finite gaps so arrows never bridge across embedded NaN/Inf breaks.
+    let mut runs: Vec<Vec<[f64; 2]>> = Vec::new();
+    let mut cur: Vec<[f64; 2]> = Vec::new();
     for &[u, v] in &line.points {
         if u.is_finite() && v.is_finite() {
-            pts.push(world_to_screen(u, v, width, height, cam));
+            cur.push(world_to_screen(u, v, width, height, cam));
+        } else if cur.len() >= 2 {
+            runs.push(std::mem::take(&mut cur));
+        } else {
+            cur.clear();
         }
     }
-    if pts.len() < 3 {
-        return Vec::new();
+    if cur.len() >= 2 {
+        runs.push(cur);
     }
-    let mut total_len = 0.0;
-    let mut seg_lens = Vec::with_capacity(pts.len().saturating_sub(1));
-    let mut vis_pts = Vec::with_capacity(pts.len());
-    // Skip segments entirely far outside the viewport so huge plane-view coordinates
-    // cannot explode arrow spacing allocation.
-    let margin = 40.0;
-    for pair in pts.windows(2) {
-        let (x0, y0) = (pair[0][0], pair[0][1]);
-        let (x1, y1) = (pair[1][0], pair[1][1]);
-        let off = (x0 < -margin && x1 < -margin)
-            || (x0 > width + margin && x1 > width + margin)
-            || (y0 < -margin && y1 < -margin)
-            || (y0 > height + margin && y1 > height + margin);
-        if off {
-            continue;
-        }
-        let len = (x1 - x0).hypot(y1 - y0);
-        if len.is_finite() && len > 1e-6 {
-            let clamped = len.min(width + height + 2.0 * margin);
-            total_len += clamped;
-            seg_lens.push(clamped);
-            vis_pts.push((pair[0], pair[1], len));
-        }
-    }
-    if vis_pts.is_empty() || total_len < 36.0 {
+    if runs.is_empty() {
         return Vec::new();
     }
 
+    let margin = 40.0;
     let spacing = 120.0;
     let max_arrows = 64usize;
-    let mut targets = Vec::new();
-    if total_len < spacing {
-        targets.push(total_len * 0.5);
-    } else {
-        let mut d = spacing * 0.5;
-        while d < total_len - 20.0 && targets.len() < max_arrows {
-            targets.push(d);
-            d += spacing;
-        }
-    }
+    let mut tris = Vec::new();
 
-    let mut tris = Vec::with_capacity(targets.len());
-    let mut t_idx = 0usize;
-    let mut accum = 0.0;
-    for ((p0, p1, raw_len), seg_len) in vis_pts.into_iter().zip(seg_lens) {
-        if t_idx >= targets.len() {
+    for pts in runs {
+        let remaining = max_arrows.saturating_sub(tris.len());
+        if remaining == 0 {
             break;
         }
-        let (x0, y0) = (p0[0], p0[1]);
-        let (x1, y1) = (p1[0], p1[1]);
-        while t_idx < targets.len() && accum + seg_len >= targets[t_idx] {
-            let f = ((targets[t_idx] - accum) / seg_len).clamp(0.0, 1.0);
-            let ax = x0 + f * (x1 - x0);
-            let ay = y0 + f * (y1 - y0);
-            if ax >= -10.0 && ax <= width + 10.0 && ay >= -10.0 && ay <= height + 10.0 {
-                let tx = ((x1 - x0) / raw_len) * dir_sign;
-                let ty = ((y1 - y0) / raw_len) * dir_sign;
-                let px = -ty;
-                let py = tx;
-                let v1 = [ax + size * tx, ay + size * ty];
-                let v2 = [
-                    ax - 0.8 * size * tx + 0.55 * size * px,
-                    ay - 0.8 * size * ty + 0.55 * size * py,
-                ];
-                let v3 = [
-                    ax - 0.8 * size * tx - 0.55 * size * px,
-                    ay - 0.8 * size * ty - 0.55 * size * py,
-                ];
-                tris.push([v1, v2, v3]);
+        let mut total_len = 0.0;
+        let mut seg_lens = Vec::with_capacity(pts.len().saturating_sub(1));
+        let mut vis_pts = Vec::with_capacity(pts.len());
+        // Skip segments entirely far outside the viewport so huge plane-view coordinates
+        // cannot explode arrow spacing allocation.
+        for pair in pts.windows(2) {
+            let (x0, y0) = (pair[0][0], pair[0][1]);
+            let (x1, y1) = (pair[1][0], pair[1][1]);
+            let off = (x0 < -margin && x1 < -margin)
+                || (x0 > width + margin && x1 > width + margin)
+                || (y0 < -margin && y1 < -margin)
+                || (y0 > height + margin && y1 > height + margin);
+            if off {
+                continue;
             }
-            t_idx += 1;
+            let len = (x1 - x0).hypot(y1 - y0);
+            if len.is_finite() && len > 1e-6 {
+                let clamped = len.min(width + height + 2.0 * margin);
+                total_len += clamped;
+                seg_lens.push(clamped);
+                vis_pts.push((pair[0], pair[1], len));
+            }
         }
-        accum += seg_len;
+        if vis_pts.is_empty() || total_len < 36.0 {
+            continue;
+        }
+
+        let mut targets = Vec::new();
+        if total_len < spacing {
+            targets.push(total_len * 0.5);
+        } else {
+            let mut d = spacing * 0.5;
+            while d < total_len - 20.0 && targets.len() < remaining {
+                targets.push(d);
+                d += spacing;
+            }
+        }
+
+        let mut t_idx = 0usize;
+        let mut accum = 0.0;
+        for ((p0, p1, raw_len), seg_len) in vis_pts.into_iter().zip(seg_lens) {
+            if t_idx >= targets.len() {
+                break;
+            }
+            let (x0, y0) = (p0[0], p0[1]);
+            let (x1, y1) = (p1[0], p1[1]);
+            while t_idx < targets.len() && accum + seg_len >= targets[t_idx] {
+                let f = ((targets[t_idx] - accum) / seg_len).clamp(0.0, 1.0);
+                let ax = x0 + f * (x1 - x0);
+                let ay = y0 + f * (y1 - y0);
+                if ax >= -10.0 && ax <= width + 10.0 && ay >= -10.0 && ay <= height + 10.0 {
+                    let tx = ((x1 - x0) / raw_len) * dir_sign;
+                    let ty = ((y1 - y0) / raw_len) * dir_sign;
+                    let px = -ty;
+                    let py = tx;
+                    let v1 = [ax + size * tx, ay + size * ty];
+                    let v2 = [
+                        ax - 0.8 * size * tx + 0.55 * size * px,
+                        ay - 0.8 * size * ty + 0.55 * size * py,
+                    ];
+                    let v3 = [
+                        ax - 0.8 * size * tx - 0.55 * size * px,
+                        ay - 0.8 * size * ty - 0.55 * size * py,
+                    ];
+                    tris.push([v1, v2, v3]);
+                }
+                t_idx += 1;
+            }
+            accum += seg_len;
+        }
     }
     tris
 }

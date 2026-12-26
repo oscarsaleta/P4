@@ -295,3 +295,35 @@ fn default_camera_rejects_nan_overflowing_and_inverted_view_bounds() {
         ));
     }
 }
+
+#[test]
+fn flow_arrows_split_across_nan_gaps_without_bridging() {
+    let cam = p4_export::ExportCamera {
+        cx: 0.0,
+        cy: 0.0,
+        scale: 100.0,
+    };
+    let line = p4_engine::PolylineDto {
+        // Two short horizontal runs near x = -3 and x = +3 separated by NaN.
+        points: vec![
+            [-3.5, 0.0],
+            [-2.5, 0.0],
+            [f64::NAN, f64::NAN],
+            [2.5, 0.0],
+            [3.5, 0.0],
+        ],
+        stable: None,
+        label: None,
+        filippov_mode: None,
+        flow_dir: 1,
+    };
+    let tris = p4_export::geometry::flow_arrow_triangles(&line, 800.0, 600.0, cam, 5.0);
+    assert_eq!(tris.len(), 2, "expected one arrow per finite run");
+    for tri in tris {
+        let tip_x = tri[0][0];
+        assert!(
+            tip_x < 200.0 || tip_x > 600.0,
+            "arrow bridged into NaN gap at x={tip_x}"
+        );
+    }
+}
