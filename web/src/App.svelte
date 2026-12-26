@@ -15,6 +15,7 @@
   import ZoomWindow from './components/ZoomWindow.svelte';
   import { CancelledError, EngineClient } from './lib/engineClient';
   import { triggerDownload } from './lib/exportSvg';
+  import { syncOnAddCurve, syncOnRemoveCurve, syncOnRemoveVf } from './lib/piecewiseRegions';
   import { resolveShortcut } from './lib/shortcuts';
   import { decodeProjectFromHash, encodeProjectToHash } from './lib/urlState';
   import {
@@ -1263,7 +1264,12 @@
             {refreshLimitCyclesOnScrub}
             isbusy={busy || paramRefreshRunning}
             onaddvf={() => project.vector_fields.push({ xdot: 'x', ydot: '-y', gcf: '0', params: [] })}
-            onremovevf={(i) => { if (project.vector_fields.length > 1) project.vector_fields.splice(i, 1); }}
+            onremovevf={(i) => {
+              if (project.vector_fields.length > 1) {
+                project.vector_fields.splice(i, 1);
+                syncOnRemoveVf(project, i);
+              }
+            }}
             onaddparam={(vfIdx) => project.vector_fields[vfIdx].params.push({ label: 'a', value: '1' })}
             onremoveparam={(vfIdx, pIdx) => project.vector_fields[vfIdx].params.splice(pIdx, 1)}
             onchangeparam={onParamSliderChange}
@@ -1273,10 +1279,24 @@
           <PiecewiseEditor
             bind:separatingCurves={project.separating_curves}
             bind:vfRegions={project.vf_regions}
-            onaddcurve={() => project.separating_curves.push({ expr: 'x', num_points: 400 })}
-            onremovecurve={(i) => project.separating_curves.splice(i, 1)}
+            bind:curveRegions={project.curve_regions}
+            vfCount={project.vector_fields.length}
+            onaddcurve={() => {
+              project.separating_curves.push({ expr: 'x', num_points: 400 });
+              syncOnAddCurve(project);
+            }}
+            onremovecurve={(i) => {
+              project.separating_curves.splice(i, 1);
+              syncOnRemoveCurve(project, i);
+            }}
             onaddregion={() => project.vf_regions.push({ index: 0, signs: project.separating_curves.map(() => 1) })}
             onremoveregion={(i) => project.vf_regions.splice(i, 1)}
+            onaddcurveregion={() =>
+              project.curve_regions.push({
+                index: 0,
+                signs: project.separating_curves.map((_, idx) => (idx === 0 ? 0 : 1)),
+              })}
+            onremovecurveregion={(i) => project.curve_regions.splice(i, 1)}
           />
         {:else if sidebarTab === 'study'}
           <StudySettingsPanel bind:study={project.study} />
