@@ -21,7 +21,7 @@ P4 (**v9.2.0**, LGPLv3+) is a **Maple-free, Qt-free pure-Rust** engine (`dashu`,
 | `src-tauri/` | Thin Tauri v2 desktop wrapper around `web/dist` (native Save dialogs) | Excluded from root Cargo workspace; releases built via `.github/workflows/release.yml` |
 | `assets/` | Master vector app icon (`icon.svg`) used to generate PWA and desktop icons | Rasterized into `web/public/icons/` and `src-tauri/icons/` |
 | `justfile` | Optional development task runner (`setup`, `run`, `build`, `test`, `lint`, `clean`) | Requires optional [`just`](https://github.com/casey/just); raw `cargo`/`wasm-pack`/`npm` commands also work |
-| `docs/` | User guide, math theory, engineering standards, and archived historical legacy docs | See routing table below |
+| `docs/` | User guide, math theory, file formats, CLI tools, engineering standards, and technical debt | See routing table below |
 
 ---
 
@@ -34,12 +34,10 @@ Read **only** the docs relevant to your task before editing code:
 | End-user web app usage, plot tools, import/export | [`docs/user-guide.md`](docs/user-guide.md) |
 | Building from source, architecture, desktop dev, releasing | [`docs/development.md`](docs/development.md) |
 | Equations, compactifications, singularity classification, Lyapunov theory, blow-ups, limit cycles | [`docs/mathematics.md`](docs/mathematics.md) |
-| `.inp`, JSON project schema, legacy `P4LYP_*`/`P4SEP_*` IPC schemas | [`docs/file-formats-and-ipc.md`](docs/file-formats-and-ipc.md) |
+| JSON project schema, `.inp` import, `P4LYP_*`/`P4SEP_*` CLI IPC schemas | [`docs/file-formats-and-ipc.md`](docs/file-formats-and-ipc.md) |
 | Numerical rigor, perf rules, Rust hygiene, canonical ODE benchmark suite, PR workflow | [`docs/engineering-standards.md`](docs/engineering-standards.md) |
-| Roadmap & modernization record | [`docs/modernization-and-rust-roadmap.md`](docs/modernization-and-rust-roadmap.md) |
-| Post-v9.0 roadmap, deferred items, and proposed enhancements | [`docs/next-steps-plan.md`](docs/next-steps-plan.md) |
 | Active bugs, edge cases, and technical debt audit | [`docs/known-bugs-and-debt.md`](docs/known-bugs-and-debt.md) |
-| `p4-tools` CLIs & archived legacy C++/Qt/Maple reference | [`docs/standalone-tools.md`](docs/standalone-tools.md), `docs/architecture.md`, `docs/numerical-core.md`, `docs/symbolic-maple.md`, `docs/build-and-macos-porting.md` |
+| `p4-tools` CLIs (`p4`, `lyapunov`, `lyapunov_mpf`, `separatrice`) | [`docs/standalone-tools.md`](docs/standalone-tools.md) |
 
 ---
 

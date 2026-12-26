@@ -424,7 +424,7 @@ pub fn build_mpf_problem(
     ))
 }
 
-/// Format a [`LyapunovResult`] in P4's `MAPLE` output schema (`docs/file-formats-and-ipc.md` §6.1).
+/// Format a [`LyapunovResult`] in P4's `MAPLE` output schema (`docs/file-formats-and-ipc.md` §3.1).
 pub fn format_lyapunov_output_maple<T>(
     result: &LyapunovResult<T>,
     fmt_val: impl Fn(&T) -> String,
@@ -441,7 +441,7 @@ pub fn format_lyapunov_output_maple<T>(
     out
 }
 
-/// Format a [`LyapunovResult`] in P4's `REDUCE` output schema (`docs/file-formats-and-ipc.md` §6.1).
+/// Format a [`LyapunovResult`] in P4's `REDUCE` output schema (`docs/file-formats-and-ipc.md` §3.1).
 pub fn format_lyapunov_output_reduce<T>(
     result: &LyapunovResult<T>,
     fmt_val: impl Fn(&T) -> String,

@@ -749,7 +749,4 @@ P4's interactive parameter sliders enable real-time exploration of classical cod
 
 - [`docs/development.md`](development.md) — pure-Rust crate map and build guide.
 - [`docs/engineering-standards.md`](engineering-standards.md) — canonical ODE verification benchmarks and rigor rules.
-- [`docs/next-steps-plan.md`](next-steps-plan.md) — post-v9.0 numerical and diagnostic enhancements.
-- [`docs/numerical-core.md`](numerical-core.md) — *(archived)* legacy C++ implementation comparison.
-- [`docs/symbolic-maple.md`](symbolic-maple.md) — *(archived)* legacy Maple procedure reference.
-- [`docs/standalone-tools.md`](standalone-tools.md) — pure-Rust `p4-tools` CLIs and archived legacy tool notes.
+- [`docs/standalone-tools.md`](standalone-tools.md) — pure-Rust `p4-tools` CLIs.

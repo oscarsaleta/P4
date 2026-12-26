@@ -251,7 +251,7 @@ fn find_step(series: &Poly1<f64>, r_target: f64, direction: i8) -> Result<f64, A
     ))
 }
 
-/// Parse a P4 `P4SEP_*.TMP` file strictly (`docs/file-formats-and-ipc.md` §6.2).
+/// Parse a P4 `P4SEP_*.TMP` file strictly (`docs/file-formats-and-ipc.md` §3.2).
 ///
 /// Accepts `0`-term polynomials without reading past EOF, rejects negative exponents,
 /// invalid `direction`/`stable` flags, and trailing garbage.
