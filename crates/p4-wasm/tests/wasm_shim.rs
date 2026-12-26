@@ -136,6 +136,7 @@ fn session_full_json_workflow() {
     // Invalid JSON returns Err
     assert!(shim::parse_project_json("{").is_err());
     assert!(shim::import_inp_json("").is_err());
+    assert!(shim::import_inp_json("0\n1\n8\n0.01\n1\n10 10 10 5\n0 1\nx\n-y\n0\n0\n").is_err());
 }
 
 #[test]

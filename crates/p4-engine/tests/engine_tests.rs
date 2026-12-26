@@ -1016,3 +1016,47 @@ b*y
         vec![("a", "3"), ("b", "4")]
     );
 }
+
+#[test]
+fn import_inp_rejects_invalid_weights_counts_floats_and_preserves_final_curve_omitting_points() {
+    // p == 0
+    assert!(import_inp("0\n1\n8\n0.01\n1\n10 10 10 5\n0 1\nx\n-y\n0\n0\n").is_err());
+    // q == 0
+    assert!(import_inp("0\n1\n8\n0.01\n1\n10 10 10 5\n1 0\nx\n-y\n0\n0\n").is_err());
+    // Non-finite epsilon
+    assert!(import_inp("0\n1\n8\nNaN\n1\n10 10 10 5\n1 1\nx\n-y\n0\n0\n").is_err());
+    assert!(import_inp("0\n1\n8\ninf\n1\n10 10 10 5\n1 1\nx\n-y\n0\n0\n").is_err());
+    // Non-finite x0 in OnePoint mode
+    assert!(import_inp("3\n1\n8\n0.01\n1\n10 10 10 5\ninf 0\nx\n-y\n0\n0\n").is_err());
+    // P5 num_vf == 0
+    assert!(import_inp("P5\n0\n1 1\n0 0\n0\n0\n0\n").is_err());
+    // P5 p == 0
+    assert!(import_inp("P5\n0\n0 1\n1 0\n0\n0\n0\n").is_err());
+
+    // P5 where final separating curve omits numPoints and numParams = 1 precedes label "a"
+    let p5_no_pts = "\
+P5
+0
+1 1
+1 1
+x
+1
+a
+0
+0
+1 8 0.01 0
+10 10 10 5
+a*x
+-y
+0
+2
+0
+";
+    let proj = import_inp(p5_no_pts).unwrap();
+    assert_eq!(proj.separating_curves.len(), 1);
+    assert_eq!(proj.separating_curves[0].expr, "x");
+    assert_eq!(proj.separating_curves[0].num_points, 400);
+    assert_eq!(proj.vector_fields[0].params.len(), 1);
+    assert_eq!(proj.vector_fields[0].params[0].label, "a");
+    assert_eq!(proj.vector_fields[0].params[0].value, "2");
+}
