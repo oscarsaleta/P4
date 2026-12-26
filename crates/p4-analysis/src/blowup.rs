@@ -457,7 +457,7 @@ fn real_roots_sorted_f64(
             // Also catch f64-perturbed even-multiplicity roots via critical points of deriv()
             if poly_r.degree().unwrap_or(0) >= 2 {
                 let d_poly = poly_r.deriv();
-                let res_tol = tol.max(1e-8) * max_c.max(1.0);
+                let res_tol = tol.max(1e-8) * max_c;
                 if let Ok(crit_roots) = isolate_real_roots_rbig(&d_poly, config.working_digits()) {
                     for rc in crit_roots {
                         let rf = rc.to_f64();
@@ -1054,4 +1054,47 @@ pub fn analyze_non_elementary(
         pb_index: res.pb_index,
         chart,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn real_roots_sorted_f64_scales_residual_tol_with_small_coeffs() {
+        // 1e-9 * (1 + v^2)^2 = 1e-9 * (1 + 2v^2 + v^4) has NO real roots,
+        // yet has a critical point at v = 0 with value 1e-9.
+        let poly = Poly1::from_dense(vec![1e-9, 0.0, 2e-9, 0.0, 1e-9]);
+        let cfg = StudyConfig {
+            precision: 12,
+            ..StudyConfig::default()
+        };
+        let roots = real_roots_sorted_f64(&poly, cfg.tol_f64(), 1, &cfg).unwrap();
+        assert!(
+            roots.is_empty(),
+            "expected no spurious roots, got {roots:?}"
+        );
+    }
+
+    #[test]
+    fn blow_up_singularity_is_scale_invariant_for_small_coeffs() {
+        let p = Poly2::from_terms(vec![(2, 0, 1.0)]);
+        let q = Poly2::from_terms(vec![(1, 1, 1.0)]);
+        let vf = Vf2 { p, q };
+        let scale = 1e-9_f64;
+        let vf_scaled = Vf2 {
+            p: vf.p.scale(&scale),
+            q: vf.q.scale(&scale),
+        };
+        let cfg = StudyConfig {
+            precision: 12,
+            ..StudyConfig::default()
+        };
+
+        let r1 = blow_up_singularity(&vf, 0.0, 0.0, &cfg).unwrap();
+        let r2 = blow_up_singularity(&vf_scaled, 0.0, 0.0, &cfg).unwrap();
+        assert_eq!(r1.sectors, r2.sectors);
+        assert_eq!(r1.pb_index, r2.pb_index);
+        assert_eq!(r1.trajectories.len(), r2.trajectories.len());
+    }
 }
