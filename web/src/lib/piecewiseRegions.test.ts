@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  adjustVfIndexOnRemove,
+  clampVfIndex,
   parseRegionSigns,
   syncOnAddCurve,
   syncOnRemoveCurve,
@@ -61,5 +63,15 @@ describe('piecewiseRegions helpers', () => {
       { index: 0, signs: [-1] },
       { index: 1, signs: [1] },
     ]);
+  });
+
+  it('clamps and adjusts selected VF index across removals and invalid values', () => {
+    expect(clampVfIndex(5, 2)).toBe(1);
+    expect(clampVfIndex(-3, 2)).toBe(0);
+    expect(clampVfIndex(Number.NaN, 3)).toBe(0);
+    expect(clampVfIndex(2, 0)).toBe(0);
+    expect(adjustVfIndexOnRemove(2, 0, 2)).toBe(1);
+    expect(adjustVfIndexOnRemove(2, 2, 2)).toBe(1);
+    expect(adjustVfIndexOnRemove(0, 1, 2)).toBe(0);
   });
 });
