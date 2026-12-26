@@ -5,9 +5,9 @@ use std::fmt::Write as _;
 use p4_engine::{PolylineDto, SingularityDto, ViewKind};
 
 use crate::geometry::{
-    direction_arrow_len, flow_arrow_triangles, format_tick, legend_entries, nice_axis_ticks,
-    singularity_color, singularity_shape, split_screen_runs, world_to_screen, ExportCamera,
-    LegendGlyph, Rgb, SingularityShape, PL_ANNULUS_RADIUS,
+    direction_arrow_len, flow_arrow_triangles, format_tick, nice_axis_ticks, singularity_color,
+    singularity_shape, split_screen_runs, world_to_screen, ExportCamera, LegendGlyph, Rgb,
+    SingularityShape, PL_ANNULUS_RADIUS,
 };
 use crate::{ExportError, ExportOptions, ExportScene};
 
@@ -221,7 +221,7 @@ pub(crate) fn render_svg(
     scene: &ExportScene,
     options: &ExportOptions,
 ) -> Result<String, ExportError> {
-    let layout = options.resolve(&scene.view)?;
+    let layout = options.resolve(scene)?;
     let w = layout.width;
     let h = layout.height;
     let total_h = layout.total_height;
@@ -497,8 +497,7 @@ pub(crate) fn render_svg(
         );
     }
 
-    if options.include_legend {
-        let ly = h + 22.0;
+    if let Some(ref legend) = layout.legend {
         let _ = writeln!(
             out,
             "<line x1=\"0\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{fg}\" stroke-opacity=\"0.18\" stroke-width=\"1\" />",
@@ -510,8 +509,10 @@ pub(crate) fn render_svg(
             out,
             "<g font-family=\"system-ui, sans-serif\" font-size=\"11\" fill=\"{fg}\">"
         );
-        let mut x = 14.0;
-        for entry in legend_entries(pal, scene.is_piecewise()) {
+        for item in &legend.items {
+            let entry = &item.entry;
+            let x = item.x;
+            let ly = h + item.y_offset + 4.0;
             let c = validate_hex(&entry.color)?;
             match entry.glyph {
                 LegendGlyph::Square => {
@@ -604,7 +605,6 @@ pub(crate) fn render_svg(
                 fmt(ly),
                 esc(entry.label),
             );
-            x += 18.0 + (entry.label.len() as f64) * 6.5 + 10.0;
         }
         out.push_str("</g>\n");
     }

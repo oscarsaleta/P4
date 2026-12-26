@@ -174,13 +174,15 @@ pub(crate) struct ResolvedLayout {
     pub width: f64,
     pub height: f64,
     pub total_height: f64,
+    pub legend: Option<geometry::LegendLayout>,
     pub cam: ExportCamera,
     pub line_scale: f64,
     pub png_scale: u32,
 }
 
 impl ExportOptions {
-    pub(crate) fn resolve(&self, view: &ViewSettings) -> Result<ResolvedLayout, ExportError> {
+    pub(crate) fn resolve(&self, scene: &ExportScene) -> Result<ResolvedLayout, ExportError> {
+        let view = &scene.view;
         if self.width < 100 || self.height < 100 || self.width > 8192 || self.height > 8192 {
             return Err(ExportError::InvalidDimensions {
                 width: self.width,
@@ -220,12 +222,16 @@ impl ExportOptions {
                 scale: cam.scale,
             });
         }
-        let legend_height = if self.include_legend { 38.0 } else { 0.0 };
+        let legend = self
+            .include_legend
+            .then(|| geometry::layout_legend(&scene.palette, scene.is_piecewise(), width));
+        let legend_height = legend.as_ref().map_or(0.0, |l| l.height);
         let png_scale = u32::from(self.png_scale.clamp(1, 4));
         Ok(ResolvedLayout {
             width,
             height,
             total_height: height + legend_height,
+            legend,
             cam,
             line_scale: self.line_scale.clamp(0.25, 4.0),
             png_scale,

@@ -520,6 +520,50 @@ pub fn legend_entries(palette: &ColorPalette, is_piecewise: bool) -> Vec<LegendE
     entries
 }
 
+/// Positioned legend entry inside the footer strip.
+#[derive(Clone, Debug)]
+pub struct LegendItemLayout {
+    pub entry: LegendEntry,
+    pub x: f64,
+    /// Vertical center offset from the top of the legend strip (in logical px/pt).
+    pub y_offset: f64,
+}
+
+/// Wrapped multi-row legend layout sized to fit within `width`.
+#[derive(Clone, Debug)]
+pub struct LegendLayout {
+    pub items: Vec<LegendItemLayout>,
+    pub height: f64,
+}
+
+/// Lay out legend entries across one or more rows so items never overflow `width`.
+pub fn layout_legend(palette: &ColorPalette, is_piecewise: bool, width: f64) -> LegendLayout {
+    let pad_x = 14.0;
+    let pad_y = 8.0;
+    let row_h = 22.0;
+    let gap = 10.0;
+    let max_x = (width - pad_x).max(pad_x);
+
+    let entries = legend_entries(palette, is_piecewise);
+    let mut items = Vec::with_capacity(entries.len());
+    let mut x = pad_x;
+    let mut row = 0usize;
+
+    for entry in entries {
+        let entry_w = 18.0 + (entry.label.len() as f64) * 6.5;
+        if x > pad_x && x + entry_w > max_x {
+            row += 1;
+            x = pad_x;
+        }
+        let y_offset = pad_y + (row as f64 + 0.5) * row_h;
+        items.push(LegendItemLayout { entry, x, y_offset });
+        x += entry_w + gap;
+    }
+
+    let height = pad_y * 2.0 + ((row + 1) as f64) * row_h;
+    LegendLayout { items, height }
+}
+
 /// Direction-field arrow segment length in screen pixels matching `renderer.ts`.
 pub fn direction_arrow_len(width: f64, height: f64, count: usize) -> f64 {
     let denom = 12.0_f64.max((count as f64).sqrt() * 2.1);
