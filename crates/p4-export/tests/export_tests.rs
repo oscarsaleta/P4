@@ -429,3 +429,35 @@ fn narrow_piecewise_height(pal: &p4_engine::ColorPalette) -> u32 {
         .height
         .round() as u32
 }
+
+#[test]
+fn png_enforces_pixel_budget_without_allocating() {
+    let scene = build_scene("Linear Saddle", None);
+    let huge = ExportOptions {
+        width: 8192,
+        height: 8192,
+        png_scale: 4,
+        ..ExportOptions::default()
+    };
+    assert!(matches!(
+        render(&scene, &huge, ExportFormat::Png),
+        Err(ExportError::InvalidDimensions { .. })
+    ));
+    let huge_1x = ExportOptions {
+        png_scale: 1,
+        ..huge
+    };
+    assert!(matches!(
+        render(&scene, &huge_1x, ExportFormat::Png),
+        Err(ExportError::InvalidDimensions { .. })
+    ));
+
+    let ok_4x = ExportOptions {
+        width: 800,
+        height: 600,
+        png_scale: 4,
+        ..ExportOptions::default()
+    };
+    let png = render(&scene, &ok_4x, ExportFormat::Png).unwrap();
+    assert_eq!(&png[0..8], b"\x89PNG\r\n\x1a\n");
+}

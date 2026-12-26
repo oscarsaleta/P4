@@ -34,7 +34,6 @@ None — all audited P1 bugs have been resolved.
 - **ODE & integration (`crates/p4-ode/`):**
   - None — all audited P2 bugs in this group have been resolved.
 - **Engine, export & desktop (`crates/p4-engine/`, `crates/p4-export/`, `crates/p4-wasm/`, `src-tauri/`):**
-  - `crates/p4-export/src/lib.rs:191, 216`, `crates/p4-export/src/png.rs:593-597, 964`: `width = 8192, height = 8192, png_scale = 4` allocates ~6.5 GB peak across canvas and scanline buffers, unconditionally aborting with OOM on 32-bit `wasm32`.
   - `crates/p4-engine/src/inp.rs:161-167, 250-254, 309-345`, `crates/p4-wasm/src/shim.rs:19-22`: `import_inp` / `import_inp_json` / `p4 convert` do not reject `p == 0`, `q == 0`, `num_vf == 0`, or non-finite floats (`NaN`/`inf`), and can misread `numParams` as `num_points` if the final separating curve omits `numPoints`.
   - `crates/p4-engine/src/session.rs:105-116, 881-903`: `validate_view` does not reject inverted/degenerate bounds (`x_min >= x_max` or `y_min >= y_max`), and `compute_arbitrary_curve` lacks the `NotStudied` guard (evaluating against empty `shared_params`).
   - `src-tauri/src/lib.rs:79-89`: Desktop `save_file` dialog registers filters for `.json`, `.svg`, and `.png` but omits `.pdf` and `.tex`.
