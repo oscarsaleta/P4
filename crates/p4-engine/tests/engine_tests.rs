@@ -1060,3 +1060,56 @@ a*x
     assert_eq!(proj.vector_fields[0].params[0].label, "a");
     assert_eq!(proj.vector_fields[0].params[0].value, "2");
 }
+
+#[test]
+fn session_rejects_inverted_view_bounds_and_guards_unstudied_arbitrary_curve() {
+    let bad_x = Project {
+        view: p4_engine::ViewSettings {
+            x_min: 2.0,
+            x_max: 2.0,
+            ..p4_engine::ViewSettings::default()
+        },
+        ..Project::default()
+    };
+    assert!(Session::new(bad_x).is_err());
+
+    let bad_y = Project {
+        view: p4_engine::ViewSettings {
+            y_min: 3.0,
+            y_max: -1.0,
+            ..p4_engine::ViewSettings::default()
+        },
+        ..Project::default()
+    };
+    assert!(Session::new(bad_y).is_err());
+
+    let proj = Project {
+        vector_fields: vec![p4_engine::VectorFieldSpec {
+            xdot: "a*x".into(),
+            ydot: "-y".into(),
+            gcf: "0".into(),
+            params: vec![p4_engine::ParamSpec {
+                label: "a".into(),
+                value: "2".into(),
+            }],
+        }],
+        ..Project::default()
+    };
+    let mut session = Session::new(proj).unwrap();
+    assert!(matches!(
+        session.compute_arbitrary_curve("x - a", [-3.0, 3.0, -3.0, 3.0], None),
+        Err(p4_engine::EngineError::NotStudied)
+    ));
+    let _ = session.study(&mut |_, _| {}, &|| false).unwrap();
+    assert!(session
+        .project_full_scene(&p4_engine::ViewSettings {
+            x_min: 5.0,
+            x_max: -5.0,
+            ..p4_engine::ViewSettings::default()
+        })
+        .is_err());
+    let curve = session
+        .compute_arbitrary_curve("x - a", [-3.0, 3.0, -3.0, 3.0], None)
+        .unwrap();
+    assert!(!curve.is_empty());
+}

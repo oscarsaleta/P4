@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **View-bound validation and arbitrary-curve study guard** (`p4-engine`): `validate_view` now rejects inverted or degenerate bounds (`x_min >= x_max` or `y_min >= y_max`), and `Session::compute_arbitrary_curve` now returns `EngineError::NotStudied` before `study()` instead of evaluating against empty parameters.
 - **Legacy `.inp` validation and final curve `numPoints` lookahead** (`p4-engine`, `p4-wasm`, `p4-tools`): `import_inp` now rejects zero `p`/`q` weights, `num_vf == 0`, and non-finite floats (`NaN`/`inf`), avoids misreading `numParams` as `num_points` when the final P5 separating curve omits `numPoints`, and validates imported projects through `Session::new` in `import_inp_json` and `p4 convert`.
 - **PNG pixel budget guard** (`p4-export`): `render_png` now enforces `MAX_PNG_PIXELS` (`33,554,432` px) with checked multiplication before allocating the canvas buffer, returning `ExportError::InvalidDimensions` instead of OOM-aborting on `wasm32` at extreme `width × height × png_scale` settings.
 - **Multi-row export legend layout** (`p4-export`): SVG, PDF, TikZ, and PNG exports now wrap legend entries across multiple rows via `layout_legend` and expand the footer height automatically, preventing right-margin overflow on 11-entry piecewise scenes and narrow exports.
