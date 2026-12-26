@@ -145,6 +145,7 @@ pub fn plot_singularity_separatrices(
     sing: &Singularity,
     params: &IntParams,
 ) -> Result<Vec<SeparatrixTrace>, OdeError> {
+    params.validate()?;
     let mut traces = Vec::new();
     match sing {
         Singularity::Saddle {
@@ -446,6 +447,7 @@ pub fn continue_separatrix(
     trace: &mut SeparatrixTrace,
     params: &IntParams,
 ) -> Result<(), OdeError> {
+    params.validate()?;
     let Some(last) = trace.orbit.points.last().copied() else {
         return Ok(());
     };

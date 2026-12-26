@@ -67,7 +67,10 @@ impl AutoPortraitConfig {
             } => (x_max - x_min).abs().max((y_max - y_min).abs()).max(1.0),
             ViewMode::Chart(_) => 6.0,
         };
-        let rel = density.unwrap_or(0.075).clamp(0.03, 0.25);
+        let rel = density
+            .filter(|d| d.is_finite())
+            .unwrap_or(0.075)
+            .clamp(0.03, 0.25);
         let d_sep = span * rel;
         Self {
             d_sep,
@@ -264,30 +267,45 @@ impl SpatialGrid {
         }
     }
 
-    fn key(&self, p: [f64; 2]) -> (i32, i32) {
-        (
-            (p[0] / self.cell).floor() as i32,
-            (p[1] / self.cell).floor() as i32,
-        )
+    fn key(&self, p: [f64; 2]) -> Option<(i32, i32)> {
+        if !p[0].is_finite() || !p[1].is_finite() {
+            return None;
+        }
+        let sx = (p[0] / self.cell).floor();
+        let sy = (p[1] / self.cell).floor();
+        const MIN_KEY: f64 = (i32::MIN + 1) as f64;
+        const MAX_KEY: f64 = (i32::MAX - 1) as f64;
+        if !sx.is_finite()
+            || !sy.is_finite()
+            || !(MIN_KEY..=MAX_KEY).contains(&sx)
+            || !(MIN_KEY..=MAX_KEY).contains(&sy)
+        {
+            return None;
+        }
+        Some((sx as i32, sy as i32))
     }
 
     fn insert(&mut self, p: [f64; 2]) {
-        if !p[0].is_finite() || !p[1].is_finite() {
+        let Some(k) = self.key(p) else {
             return;
-        }
-        let k = self.key(p);
+        };
         self.buckets.entry(k).or_default().push(p);
     }
 
     fn is_far(&self, p: [f64; 2], min_dist: f64) -> bool {
-        if !p[0].is_finite() || !p[1].is_finite() {
+        let Some((cx, cy)) = self.key(p) else {
             return false;
-        }
+        };
         let md2 = min_dist * min_dist;
-        let (cx, cy) = self.key(p);
         for dx in -1..=1 {
+            let Some(nx) = cx.checked_add(dx) else {
+                continue;
+            };
             for dy in -1..=1 {
-                if let Some(bucket) = self.buckets.get(&(cx + dx, cy + dy)) {
+                let Some(ny) = cy.checked_add(dy) else {
+                    continue;
+                };
+                if let Some(bucket) = self.buckets.get(&(nx, ny)) {
                     for q in bucket {
                         let d2 = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]);
                         if d2 < md2 {
@@ -355,6 +373,23 @@ fn trim_orbit_against_grid(
         else {
             break;
         };
+        if let ViewMode::Plane {
+            x_min,
+            x_max,
+            y_min,
+            y_max,
+        } = view
+        {
+            let span = (x_max - x_min).abs().max((y_max - y_min).abs()).max(1.0);
+            let cx = 0.5 * x_min + 0.5 * x_max;
+            let cy = 0.5 * y_min + 0.5 * y_max;
+            if (uv[0] - cx).abs() > 10.0 * span || (uv[1] - cy).abs() > 10.0 * span {
+                break;
+            }
+        }
+        if grid.key(uv).is_none() {
+            break;
+        }
         if let Some(puv) = prev_uv {
             traveled += (uv[0] - puv[0]).hypot(uv[1] - puv[1]);
         }
@@ -440,6 +475,7 @@ pub fn compute_auto_portrait(
     params: &IntParams,
     cfg: &AutoPortraitConfig,
 ) -> Result<AutoPortraitResult, OdeError> {
+    params.validate()?;
     let separatrices = plot_all_separatrices(sys, sings, params)?;
     let connections = detect_saddle_connections(&separatrices, sys.comp, cfg.connection_tol);
 
@@ -670,5 +706,15 @@ mod tests {
                 "expected uniform dir == +1 on smooth auto-portrait orbit"
             );
         }
+    }
+
+    #[test]
+    fn spatial_grid_guards_extreme_i32_overflow_coords() {
+        let mut grid = SpatialGrid::new(0.1);
+        grid.insert([1e15, -1e15]);
+        grid.insert([f64::NAN, 0.0]);
+        assert!(!grid.is_far([1e15, -1e15], 0.1));
+        assert!(!grid.is_far([i32::MAX as f64, 0.0], 0.1));
+        assert!(!grid.is_far([i32::MIN as f64, 0.0], 0.1));
     }
 }

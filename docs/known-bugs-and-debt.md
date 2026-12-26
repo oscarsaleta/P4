@@ -24,11 +24,6 @@ None — all audited P0 bugs have been resolved.
 
 ## 3. P1 — High-Severity Bugs (Wrong Math, Panics, UI Corruption, Freezes)
 
-### ODE & Integration (`crates/p4-ode/`)
-| File & Line | Bug & Impact | Recommended Fix |
-|---|---|---|
-| `crates/p4-ode/src/{portrait.rs:287-289, orbits.rs:173,753,1311, limit_cycles.rs:361, piecewise.rs:123-134, charts.rs:171-172}` | Unchecked panic hazards on extreme or unvalidated public inputs: `SpatialGrid::is_far` `cx + dx` `i32` overflow on escaping Plane-view orbits (`|x| >= 2^31 * cell`), `.clamp(h_min, h_max)` panic on inverted/`NaN` bounds, `.len() - 1` underflow on empty VF/chart vectors or mismatched `reduced_fields.len()`, and `(2 * p - 1)` / `(2 * q - 1)` `usize` underflow in `solve_pl_radius` when `p == 0` or `q == 0`. | Use saturating/checked arithmetic, clip to view bounds before grid lookup, and validate inputs returning `Err(OdeError::...)`. |
-
 ### Engine, Import & Export (`crates/p4-engine/`, `crates/p4-export/`)
 | File & Line | Bug & Impact | Recommended Fix |
 |---|---|---|

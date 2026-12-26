@@ -1502,3 +1502,83 @@ fn non_elementary_blowup_separatrix_marches_to_epsilon() {
         );
     }
 }
+
+#[test]
+fn ode_validation_rejects_invalid_inputs_without_panicking() {
+    // 1. Empty / mismatched PiecewiseSystem
+    let empty_pw = PiecewiseSystem {
+        vector_fields: Vec::new(),
+        reduced_fields: Vec::new(),
+        gcf_factors: Vec::new(),
+        separating_curves: Vec::new(),
+        vf_regions: Vec::new(),
+    };
+    assert!(empty_pw.eval_r2(0.0, 0.0, 0, true)[0].is_nan());
+    assert_eq!(empty_pw.eval_gcf(0.0, 0.0, 0), 1.0);
+    assert!(matches!(
+        CompiledSystem::compile(empty_pw, Compactification::Poincare { projection: -1.0 }),
+        Err(OdeError::InvalidInput(_))
+    ));
+
+    let vf = Vf2 {
+        p: parse_poly2_exact("x").unwrap().to_f64(),
+        q: parse_poly2_exact("y").unwrap().to_f64(),
+    };
+    let one = parse_poly2_exact("1").unwrap().to_f64();
+    let mismatched = PiecewiseSystem {
+        vector_fields: vec![vf.clone()],
+        reduced_fields: Vec::new(),
+        gcf_factors: vec![one.clone()],
+        separating_curves: Vec::new(),
+        vf_regions: Vec::new(),
+    };
+    assert!(matches!(
+        CompiledSystem::compile(mismatched, Compactification::Poincare { projection: -1.0 }),
+        Err(OdeError::InvalidInput(_))
+    ));
+
+    // 2. Zero PL weights (p == 0 or q == 0) must not underflow
+    let single = PiecewiseSystem::single(vf.clone(), vf, one);
+    assert!(matches!(
+        CompiledSystem::compile(
+            single.clone(),
+            Compactification::PoincareLyapunov { p: 0, q: 1 }
+        ),
+        Err(OdeError::InvalidInput(_))
+    ));
+    let _ = r2_to_plsphere(10.0, 10.0, 0, 1);
+    assert!(matches!(
+        p4_ode::chart_to_sphere(
+            0.0,
+            0.0,
+            ChartKind::U1,
+            Compactification::PoincareLyapunov { p: 1, q: 0 }
+        ),
+        Err(OdeError::InvalidInput(_))
+    ));
+
+    // 3. Inverted or NaN IntParams must return Err(InvalidInput), never panic in clamp()
+    let comp = Compactification::Poincare { projection: -1.0 };
+    let sys = CompiledSystem::compile(single, comp).unwrap();
+    let bad_inverted = IntParams {
+        h_min: 1.0,
+        h_max: 0.1,
+        ..IntParams::default()
+    };
+    let bad_nan = IntParams {
+        tolerance: f64::NAN,
+        ..IntParams::default()
+    };
+    assert!(matches!(
+        integrate_orbit(&sys, r2_to_sphere(1.0, 0.0, comp), 1, &bad_inverted),
+        Err(OdeError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        integrate_orbit(&sys, r2_to_sphere(1.0, 0.0, comp), 1, &bad_nan),
+        Err(OdeError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        find_limit_cycles(&sys, &LimitCycleConfig::default(), &bad_inverted),
+        Err(OdeError::InvalidInput(_))
+    ));
+}

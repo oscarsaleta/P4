@@ -161,6 +161,8 @@ pub fn select_poincare_chart(p: [f64; 3]) -> ChartKind {
 
 /// Solve `x^2 * z^(2p) + y^2 * z^(2q) = 1` for `z ∈ (0, 1]` using safeguarded bisection+Newton.
 fn solve_pl_radius(x: f64, y: f64, p: usize, q: usize) -> f64 {
+    let p = p.max(1);
+    let q = q.max(1);
     let x2 = x * x;
     let y2 = y * y;
     if x2 + y2 <= 1.0 {
@@ -417,6 +419,11 @@ pub fn chart_to_sphere(
             Ok(SpherePoint::Poincare(chart_to_psphere(z1, z2, chart)))
         }
         Compactification::PoincareLyapunov { p, q } => {
+            if p == 0 || q == 0 {
+                return Err(OdeError::InvalidInput(
+                    "Poincare-Lyapunov weights p and q must be >= 1".into(),
+                ));
+            }
             if chart == ChartKind::R2 {
                 return Ok(r2_to_plsphere(z1, z2, p, q));
             }
