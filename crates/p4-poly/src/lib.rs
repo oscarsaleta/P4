@@ -32,8 +32,8 @@ pub use gcd::{
 };
 pub use hom_poly::HomPoly2;
 pub use parser::{
-    parse_decimal_exact, parse_param_value, parse_poly2_exact, parse_poly2_expr, ParamValue,
-    ParsedPoly,
+    parse_decimal_exact, parse_param_value, parse_poly2_exact, parse_poly2_expr, resolve_params,
+    ParamValue, ParsedPoly,
 };
 pub use poly1::Poly1;
 pub use poly2::{format_poly2_f64, format_poly2_rbig, Poly2};

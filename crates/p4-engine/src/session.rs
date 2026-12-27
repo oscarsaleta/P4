@@ -15,7 +15,7 @@ use p4_ode::{
     AutoPortraitConfig, Compactification, CompiledSystem, IntParams, LimitCycle, LimitCycleConfig,
     Orbit, PiecewiseSystem, SaddleConnection, SectionSpace, SeparatrixTrace, ViewMode,
 };
-use p4_poly::parser::{parse_param_value, parse_poly2_expr, ParamValue, ParsedPoly};
+use p4_poly::parser::{parse_poly2_expr, resolve_params, ParamValue, ParsedPoly};
 use p4_poly::{Poly2, RBig, Vf2};
 
 use crate::project::{
@@ -218,16 +218,12 @@ struct ParsedVfSpec {
 }
 
 fn parse_vf_spec(spec: &VectorFieldSpec, prec_digits: usize) -> Result<ParsedVfSpec, EngineError> {
-    let mut params: BTreeMap<String, ParamValue> = BTreeMap::new();
-    let mut used_num = false;
-    for ps in &spec.params {
-        if ps.label.trim().is_empty() {
-            continue;
-        }
-        let (val, num) = parse_param_value(&ps.value, &params, prec_digits)?;
-        used_num |= num;
-        params.insert(ps.label.trim().to_owned(), val);
-    }
+    let defs: Vec<(&str, &str)> = spec
+        .params
+        .iter()
+        .map(|ps| (ps.label.as_str(), ps.value.as_str()))
+        .collect();
+    let (params, mut used_num) = resolve_params(&defs, prec_digits)?;
     let p = parse_poly2_expr(&spec.xdot, &params, prec_digits)?;
     let q = parse_poly2_expr(&spec.ydot, &params, prec_digits)?;
     used_num |= p.used_numeric_constants() || q.used_numeric_constants();

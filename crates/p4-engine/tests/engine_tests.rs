@@ -1113,3 +1113,93 @@ fn session_rejects_inverted_view_bounds_and_guards_unstudied_arbitrary_curve() {
         .unwrap();
     assert!(!curve.is_empty());
 }
+
+#[test]
+fn imports_and_studies_inp_with_forward_param_references() {
+    let inp = [
+        "0",
+        "1",
+        "8",
+        "0.01",
+        "0",
+        "6",
+        "10",
+        "20",
+        "4",
+        "1",
+        "1",
+        "y+l1*x^2+l2*x*y",
+        "x^2+l3*x*y+l4*y^2",
+        "0",
+        "4",
+        "l1",
+        "0",
+        "l2",
+        "l4+1",
+        "l3",
+        "l1+2",
+        "l4",
+        "(l3^2+1)/4",
+    ]
+    .join("\r\n");
+
+    let project = import_inp(&inp).unwrap();
+    assert_eq!(project.vector_fields[0].params.len(), 4);
+    assert_eq!(project.vector_fields[0].params[1].label, "l2");
+    assert_eq!(project.vector_fields[0].params[1].value, "l4+1");
+    assert_eq!(project.vector_fields[0].params[3].label, "l4");
+    assert_eq!(project.vector_fields[0].params[3].value, "(l3^2+1)/4");
+
+    let mut session = Session::new(project).unwrap();
+    let res = session.study(&mut |_, _| {}, &|| false).unwrap();
+    assert!(!res.singularities.is_empty());
+    assert!(!res.used_numeric_constants);
+}
+
+#[test]
+fn imports_and_studies_cherkas30_inp_with_forward_param_references() {
+    let inp = [
+        "0",
+        "1",
+        "8",
+        ".01",
+        "0",
+        "6",
+        "10",
+        "20",
+        "4",
+        "1",
+        "1",
+        "1+x*y",
+        "a00+a10*x+a01*y+a20*x^2+a11*x*y+a02*y^2",
+        "1",
+        "6",
+        "a00",
+        "a01+a11-a10-a20-a02",
+        "a10",
+        "15.28",
+        "a01",
+        "8.4",
+        "a20",
+        "-12",
+        "a11",
+        "-1.398",
+        "a02",
+        "3",
+    ]
+    .join("\r\n");
+
+    let project = import_inp(&inp).unwrap();
+    assert_eq!(project.vector_fields[0].params.len(), 6);
+    assert_eq!(project.vector_fields[0].params[0].label, "a00");
+    assert_eq!(
+        project.vector_fields[0].params[0].value,
+        "a01+a11-a10-a20-a02"
+    );
+
+    let mut session = Session::new(project).unwrap();
+    let res = session.study(&mut |_, _| {}, &|| false).unwrap();
+    assert_eq!(res.singularities.len(), 8);
+    assert!(!res.used_numeric_constants);
+    assert!(res.poincare_hopf.as_ref().is_some_and(|ph| ph.valid));
+}
