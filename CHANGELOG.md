@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.2.2] - 2026-12-27
+
+Patch release introducing high-contrast P4 Classic color palettes and palette persistence, degenerate infinity styling, per-degree center-manifold dust pruning and eigenvector hardening, and topological forward parameter reference resolution.
+
 ### Added
 - **High-contrast P4 Classic color palette, degenerate infinity styling, and palette persistence** (`p4-ode`, `p4-engine`, `p4-export`, `web`, `docs/file-formats-and-ipc.md`, `docs/user-guide.md`):
   - Replaced colliding default colors with **P4 Classic Light** and **P4 Classic Dark** palettes matching classic P4 (`v7.0.1`) semantics (e.g., green light-mode / yellow dark-mode orbits distinct from royal-blue stable separatrices, green saddles and centers, magenta saddle-node triangles, crimson unstable nodes/separatrices, cyan/amber center separatrices, and darkened light-mode GCF/arbitrary curves for legibility on white exports).
@@ -302,7 +306,8 @@ Pre-release merging P4 and P5 into a single program.
 ### Added
 - Initial 64-bit GitHub binary release (Linux Qt 5.7.0 / Windows mingw-qt5).
 
-[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.2.1...HEAD
+[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.2.2...HEAD
+[9.2.2]: https://github.com/oscarsaleta/P4/compare/v9.2.1...v9.2.2
 [9.2.1]: https://github.com/oscarsaleta/P4/compare/v9.2.0...v9.2.1
 [9.2.0]: https://github.com/oscarsaleta/P4/compare/v9.1.0...v9.2.0
 [9.1.0]: https://github.com/oscarsaleta/P4/compare/v9.0.0...v9.1.0
