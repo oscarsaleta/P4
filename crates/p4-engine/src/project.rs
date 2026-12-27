@@ -125,7 +125,7 @@ impl Default for StudySettings {
         Self {
             mode: StudyMode::All,
             numeric: true,
-            precision: 8,
+            precision: 15,
             precision0: 0,
             epsilon: 0.01,
             test_sep: false,

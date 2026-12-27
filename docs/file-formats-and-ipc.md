@@ -21,7 +21,7 @@ Canonical schema defined in [`crates/p4-engine/src/project.rs`](../crates/p4-eng
   "study": {
     "mode": "all",
     "numeric": true,
-    "precision": 8,
+    "precision": 15,
     "precision0": 0,
     "epsilon": 0.01,
     "test_sep": false,
@@ -60,6 +60,7 @@ Canonical schema defined in [`crates/p4-engine/src/project.rs`](../crates/p4-eng
 ```
 
 - `study.mode`: `"all"` | `"finite_only"` | `"infinite_only"` | `"one_point"`.
+- `study.precision` / `study.precision0`: `study.precision` is the zero-test tolerance exponent $10^{-n}$ (legacy P4 *Accuracy*, default `15`); `study.precision0` sets working decimal digits for arbitrary-precision `MpFloat` arithmetic (`0` = automatic `max(2 * precision + 20, 40)`, default `0`).
 - `view.kind`: `"disc"` | `"plane"` | `"u1"` | `"u2"` | `"v1"` | `"v2"`.
 - `vf_regions` / `curve_regions`: `{ "index": usize, "signs": Vec<-1 | 1> }` where `signs.len() == separating_curves.len()`.
 - Scene output DTOs (`StudyResult`, `SingularityDto`, `PoincareHopfDto`, `BendixsonDulacDto`, `OrbitDto`, `PolylineDto`, `CrossingDto`, `LimitCycleDto`, `LimitCycleSearchDto`, `ReturnMapSampleDto`, `DirectionArrowDto`, `SaddleConnectionDto`, `AutoPortraitDto`) are defined in [`crates/p4-engine/src/scene.rs`](../crates/p4-engine/src/scene.rs).

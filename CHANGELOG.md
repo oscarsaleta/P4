@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Study precision labels, tooltips, and default zero tolerance** (`p4-analysis`, `p4-engine`, `web`, `docs/user-guide.md`, `docs/file-formats-and-ipc.md`):
+  - Renamed `Precision` and `Precision0` in `StudySettingsPanel` to **Zero tol. (`10⁻ⁿ`)** and **Working digits (`0=auto`)** with descriptive tooltips (preserving underlying JSON keys `study.precision` and `study.precision0`) and documented both fields.
+  - Raised the default zero-test tolerance exponent `study.precision` from `8` (`1e-8`) to `15` (`1e-15`, matching IEEE-754 `f64` precision and raising automatic `MpFloat` working precision from `40` to `50` digits) in lockstep across `StudyConfig`, `StudySettings`, and `defaultProject()`.
+
 ## [9.2.2] - 2026-12-27
 
 Patch release introducing high-contrast P4 Classic color palettes and palette persistence, degenerate infinity styling, per-degree center-manifold dust pruning and eigenvector hardening, and topological forward parameter reference resolution.

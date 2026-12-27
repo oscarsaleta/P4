@@ -322,7 +322,7 @@ export function defaultProject(): Project {
     study: {
       mode: 'all',
       numeric: true,
-      precision: 8,
+      precision: 15,
       precision0: 0,
       epsilon: 0.01,
       test_sep: true,
