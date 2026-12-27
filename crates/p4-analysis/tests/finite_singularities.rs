@@ -1,6 +1,7 @@
 use p4_analysis::classify::{
     analyze_finite_singularities_rbig, classify_finite_singularity_rbig,
-    compute_center_manifold_jet,
+    compute_center_manifold_jet, eigenvector_2x2, jacobian_at, normalize_1000, transform_vf,
+    translate_vf,
 };
 use p4_analysis::{CenterReason, ChartKind, Singularity, Stability, StudyConfig, WeakFocusKind};
 use p4_poly::parser::parse_poly2_exact;
@@ -316,4 +317,83 @@ fn manifold_jet_escalates_degree_before_shrinking_epsilon() {
         }
         other => panic!("expected saddle, got {other:?}"),
     }
+}
+
+#[test]
+fn center_manifold_preserves_low_degree_leading_term_under_high_order_growth() {
+    // AA16.inp at (15/416, -5/416): l2 = -1/13 is small while quadratic terms are large,
+    // so high-order center-manifold coefficients grow past 1e15.
+    let p = parse_poly2_exact("x^2 + 6*x*y + 9*y^2").unwrap().to_f64();
+    let q = parse_poly2_exact("y + 11/5*x^2 - 62/5*x*y + 131/5*y^2 + 1/1000*(x^2 + 6*x*y + 9*y^2)")
+        .unwrap()
+        .to_f64();
+    let x0 = 15.0 / 416.0;
+    let y0 = -5.0 / 416.0;
+    let [a, b, c, d] = jacobian_at(&p, &q, &x0, &y0);
+    let rho = a + d;
+    let v1 = eigenvector_2x2(a, b, c, d, 1e-8);
+    let v2 = eigenvector_2x2(a - rho, b, c, d - rho, 1e-8);
+    let ff = translate_vf(&p, &q, &x0, &y0);
+    let g = normalize_1000(&transform_vf(&ff, v1[0], v2[0], v1[1], v2[1]).unwrap());
+
+    for taylor_level in [6, 10] {
+        let cfg = StudyConfig {
+            taylor_level,
+            max_level: 20,
+            ..StudyConfig::default()
+        };
+        let (_sep, stype1) = compute_center_manifold_jet(&g, &cfg, true);
+        assert_eq!(
+            stype1, 2,
+            "expected saddle-node (stype1=2) at taylor_level={taylor_level}, got {stype1}"
+        );
+    }
+}
+
+#[test]
+fn center_manifold_prunes_cancellation_dust_and_escalates_degree() {
+    let cfg = StudyConfig {
+        taylor_level: 2,
+        max_level: 10,
+        ..StudyConfig::default()
+    };
+
+    // Degree 2 vanishes (up to tiny dust); substitution y = x^2 yields dx = -x^3 => stype1 = 8.
+    let vf_cubic = Vf2 {
+        p: parse_poly2_exact("-x*y + 1/10000000000000000*x^2")
+            .unwrap()
+            .to_f64(),
+        q: parse_poly2_exact("-y + x^2").unwrap().to_f64(),
+    };
+    let (_sep, stype_cubic) = compute_center_manifold_jet(&vf_cubic, &cfg, true);
+    assert_eq!(stype_cubic, 8);
+
+    // Degrees 2 and 3 vanish (up to tiny dust); substitution y = x^2 yields dx = x^4 => stype1 = 2.
+    let vf_quartic = Vf2 {
+        p: parse_poly2_exact("x^2*y + 1/10000000000000000*x^2")
+            .unwrap()
+            .to_f64(),
+        q: parse_poly2_exact("-y + x^2").unwrap().to_f64(),
+    };
+    let (_sep, stype_quartic) = compute_center_manifold_jet(&vf_quartic, &cfg, true);
+    assert_eq!(stype_quartic, 2);
+}
+
+#[test]
+fn eigenvector_2x2_selects_better_conditioned_row() {
+    let v = eigenvector_2x2(1e-7, 1e-7, 1.0, 1.0, 1e-8);
+    let expected = [
+        std::f64::consts::FRAC_1_SQRT_2,
+        -std::f64::consts::FRAC_1_SQRT_2,
+    ];
+    assert!(
+        (v[0] - expected[0]).abs() < 1e-12 && (v[1] - expected[1]).abs() < 1e-12,
+        "expected {expected:?}, got {v:?}"
+    );
+
+    let v_tiny_b = eigenvector_2x2(1.0, 1e-310, 0.0, 0.0, 1e-8);
+    assert!(v_tiny_b[0].is_finite() && v_tiny_b[1].is_finite());
+    assert!((v_tiny_b[0].hypot(v_tiny_b[1]) - 1.0).abs() < 1e-12);
+
+    assert_eq!(eigenvector_2x2(2.0, 0.0, 0.0, 0.0, 1e-8), [0.0, 1.0]);
 }
