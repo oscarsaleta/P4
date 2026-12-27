@@ -9,9 +9,9 @@ use std::fmt::Write as _;
 use p4_engine::{PolylineDto, SingularityDto, ViewKind};
 
 use crate::geometry::{
-    direction_arrow_len, flow_arrow_triangles, format_tick, nice_axis_ticks, singularity_color,
-    singularity_shape, split_screen_runs, world_to_screen, ExportCamera, LegendGlyph, Rgb,
-    SingularityShape, PL_ANNULUS_RADIUS,
+    direction_arrow_len, flow_arrow_triangles, format_tick, nice_axis_ticks, separatrix_color,
+    singularity_color, singularity_shape, split_screen_runs, world_to_screen, ExportCamera,
+    LegendGlyph, Rgb, SingularityShape, PL_ANNULUS_RADIUS,
 };
 use crate::{ExportError, ExportOptions, ExportScene};
 
@@ -346,11 +346,19 @@ pub(crate) fn render_pdf(
     }
 
     if scene.view.kind == ViewKind::Disc {
-        content.push_str("q /GS85 gs\n");
-        set_stroke(&mut content, &pal.foreground)?;
-        let _ = writeln!(content, "{:.2} w [] 0 d", 1.6 * ls);
-        push_circle_path(&mut content, ox, oy, cam.scale);
-        content.push_str("S\nQ\n");
+        if scene.has_sing_inf() {
+            content.push_str("q\n");
+            set_stroke(&mut content, &pal.degenerate_inf)?;
+            let _ = writeln!(content, "{:.2} w [] 0 d", 2.2 * ls);
+            push_circle_path(&mut content, ox, oy, cam.scale);
+            content.push_str("S\nQ\n");
+        } else {
+            content.push_str("q /GS85 gs\n");
+            set_stroke(&mut content, &pal.foreground)?;
+            let _ = writeln!(content, "{:.2} w [] 0 d", 1.6 * ls);
+            push_circle_path(&mut content, ox, oy, cam.scale);
+            content.push_str("S\nQ\n");
+        }
 
         if let Some(ref st) = scene.study {
             if st.p != 1 || st.q != 1 {
@@ -497,11 +505,7 @@ pub(crate) fn render_pdf(
     }
     for sep in &scene.separatrices {
         for seg in &sep.segments {
-            let col = if seg.stable == Some(false) {
-                &pal.sep_unstable
-            } else {
-                &pal.sep_stable
-            };
+            let col = separatrix_color(seg, pal);
             emit_line(&mut content, seg, w, h, total_h, cam, col, 1.8 * ls, None)?;
             if options.show_flow_arrows {
                 emit_flow_arrows(&mut content, seg, w, h, total_h, cam, col, ls)?;

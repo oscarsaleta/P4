@@ -46,12 +46,20 @@
     type UpdateCheckResult,
   } from './lib/updater';
   import {
+    clearUserPalette,
+    loadUserPalette,
+    parsePaletteJson,
+    saveUserPalette,
+    serializePaletteJson,
+  } from './lib/paletteStorage';
+  import {
     THEME_STORAGE_KEY,
     adaptPaletteForTheme,
     applyThemeToDocument,
     darkPalette,
-    isPaletteEqual,
+    isDefaultOrLegacyPalette,
     loadThemePreference,
+    normalizePalette,
     paletteForTheme,
     resolveTheme,
     saveThemePreference,
@@ -187,13 +195,19 @@
   let mainPlot: PlotCanvas | undefined = $state();
 
   function loadSavedProject(theme: ResolvedTheme): Project {
+    const themeDefault = paletteForTheme(theme);
+    const savedUser = loadUserPalette(themeDefault);
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Project;
         if (parsed && Array.isArray(parsed.vector_fields) && parsed.vector_fields.length > 0) {
-          if (theme === 'dark' && parsed.colors && isPaletteEqual(parsed.colors, defaultPalette())) {
-            parsed.colors = darkPalette();
+          if (savedUser) {
+            parsed.colors = savedUser;
+          } else if (!parsed.colors || isDefaultOrLegacyPalette(parsed.colors)) {
+            parsed.colors = themeDefault;
+          } else {
+            parsed.colors = normalizePalette(parsed.colors, themeDefault);
           }
           return parsed;
         }
@@ -201,7 +215,7 @@
     } catch {
       // ignore invalid localStorage
     }
-    return { ...defaultProject(), colors: paletteForTheme(theme) };
+    return { ...defaultProject(), colors: savedUser ?? themeDefault };
   }
 
   $effect(() => {
@@ -236,11 +250,15 @@
     if (next !== lastAppliedTheme) {
       const prev = lastAppliedTheme;
       lastAppliedTheme = next;
-      project.colors = adaptPaletteForTheme(
+      const adapted = adaptPaletteForTheme(
         untrack(() => project.colors),
         prev,
         next,
       );
+      project.colors = adapted;
+      if (loadUserPalette(paletteForTheme(next))) {
+        saveUserPalette(adapted);
+      }
     }
   });
 
@@ -257,7 +275,7 @@
     if (!decoded) return false;
     try {
       const normalized = await engine.parseProject(JSON.stringify(decoded));
-      project = applyThemePaletteToProject(normalized);
+      project = applyThemePaletteToProject(normalized, false);
       isoVfIndex = 0;
       return true;
     } catch (err) {
@@ -508,11 +526,65 @@
     statusMsg = 'Cancelled';
   }
 
-  function applyThemePaletteToProject(nextProj: Project): Project {
-    if (resolvedTheme === 'dark' && isPaletteEqual(nextProj.colors, defaultPalette())) {
-      return { ...nextProj, colors: darkPalette() };
+  function applyThemePaletteToProject(nextProj: Project, preserveUserPalette = false): Project {
+    const themeDef = paletteForTheme(resolvedTheme);
+    const savedUser = loadUserPalette(themeDef);
+    if (preserveUserPalette) {
+      return { ...nextProj, colors: savedUser ?? themeDef };
     }
-    return nextProj;
+    if (!nextProj.colors || isDefaultOrLegacyPalette(nextProj.colors)) {
+      return { ...nextProj, colors: savedUser ?? themeDef };
+    }
+    return { ...nextProj, colors: normalizePalette(nextProj.colors, themeDef) };
+  }
+
+  function handleColorChange(key: keyof ColorPalette, value: string): void {
+    const next: ColorPalette = { ...project.colors, [key]: value };
+    project.colors = next;
+    saveUserPalette(next);
+  }
+
+  function applyLightPreset(): void {
+    const next = defaultPalette();
+    project.colors = next;
+    saveUserPalette(next);
+  }
+
+  function applyDarkPreset(): void {
+    const next = darkPalette();
+    project.colors = next;
+    saveUserPalette(next);
+  }
+
+  function resetPalette(): void {
+    clearUserPalette();
+    project.colors = paletteForTheme(resolvedTheme);
+  }
+
+  async function savePaletteFile(): Promise<void> {
+    try {
+      const json = serializePaletteJson($state.snapshot(project.colors) as ColorPalette);
+      await triggerDownload(
+        new Blob([json], { type: 'application/json' }),
+        'p4-palette.json',
+      );
+      statusMsg = 'Saved custom palette JSON';
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function loadPaletteFile(file: File): Promise<void> {
+    errorMsg = null;
+    try {
+      const text = await file.text();
+      const parsed = parsePaletteJson(text, paletteForTheme(resolvedTheme));
+      project.colors = parsed;
+      saveUserPalette(parsed);
+      statusMsg = `Loaded custom palette from ${file.name}`;
+    } catch (err) {
+      errorMsg = err instanceof Error ? err.message : String(err);
+    }
   }
 
   async function loadExample(idx: number): Promise<void> {
@@ -520,7 +592,7 @@
     const ex = examples[idx];
     if (!ex) return;
     cancelPendingParamRefresh();
-    project = applyThemePaletteToProject(structuredClone($state.snapshot(ex)) as Project);
+    project = applyThemePaletteToProject(structuredClone($state.snapshot(ex)) as Project, true);
     isoVfIndex = 0;
     await runStudy();
   }
@@ -1089,10 +1161,11 @@
     errorMsg = null;
     try {
       const text = await file.text();
-      const imported = file.name.toLowerCase().endsWith('.inp')
+      const isInp = file.name.toLowerCase().endsWith('.inp');
+      const imported = isInp
         ? await engine.importInp(text)
         : await engine.parseProject(text);
-      project = applyThemePaletteToProject(imported);
+      project = applyThemePaletteToProject(imported, isInp);
       isoVfIndex = 0;
       await runStudy();
     } catch (err) {
@@ -1417,15 +1490,18 @@
         {:else if sidebarTab === 'view'}
           <ViewPalettePanel
             bind:view={project.view}
-            bind:colors={project.colors}
+            colors={project.colors}
             bind:showDirectionField
             bind:dirFieldDensity
             bind:showFlowArrows
             onviewchange={handleViewChange}
             onrefreshdirectionfield={refreshDirectionField}
-            onapplylightpreset={() => (project.colors = defaultPalette())}
-            onapplydarkpreset={() => (project.colors = darkPalette())}
-            onresetpalette={() => (project.colors = paletteForTheme(resolvedTheme))}
+            oncolorchange={handleColorChange}
+            onapplylightpreset={applyLightPreset}
+            onapplydarkpreset={applyDarkPreset}
+            onresetpalette={resetPalette}
+            onsavepalette={savePaletteFile}
+            onloadpalette={loadPaletteFile}
           />
         {/if}
       </div>
@@ -1512,6 +1588,7 @@
         <Legend
           palette={project.colors}
           isPiecewise={project.vector_fields.length > 1 && project.separating_curves.length > 0}
+          singInf={studyResult?.sing_inf ?? false}
         />
       </div>
 

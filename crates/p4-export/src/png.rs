@@ -8,9 +8,9 @@
 use p4_engine::{PolylineDto, SingularityDto, ViewKind};
 
 use crate::geometry::{
-    direction_arrow_len, flow_arrow_triangles, format_tick, nice_axis_ticks, singularity_color,
-    singularity_shape, split_screen_runs, world_to_screen, ExportCamera, LegendGlyph, Rgb,
-    SingularityShape, PL_ANNULUS_RADIUS,
+    direction_arrow_len, flow_arrow_triangles, format_tick, nice_axis_ticks, separatrix_color,
+    singularity_color, singularity_shape, split_screen_runs, world_to_screen, ExportCamera,
+    LegendGlyph, Rgb, SingularityShape, PL_ANNULUS_RADIUS,
 };
 use crate::{ExportError, ExportOptions, ExportScene};
 
@@ -738,16 +738,30 @@ pub(crate) fn render_png(
     }
 
     if scene.view.kind == ViewKind::Disc {
-        canvas.stroke_circle(
-            ox * s,
-            oy * s,
-            cam.scale * s,
-            fg,
-            1.6 * ls * s,
-            0.85,
-            None,
-            true,
-        );
+        if scene.has_sing_inf() {
+            let deg_inf = Rgb::from_hex(&pal.degenerate_inf)?;
+            canvas.stroke_circle(
+                ox * s,
+                oy * s,
+                cam.scale * s,
+                deg_inf,
+                2.2 * ls * s,
+                1.0,
+                None,
+                true,
+            );
+        } else {
+            canvas.stroke_circle(
+                ox * s,
+                oy * s,
+                cam.scale * s,
+                fg,
+                1.6 * ls * s,
+                0.85,
+                None,
+                true,
+            );
+        }
         if let Some(ref st) = scene.study {
             if st.p != 1 || st.q != 1 {
                 let dash = [4.0 * s, 4.0 * s];
@@ -886,15 +900,9 @@ pub(crate) fn render_png(
         }
     }
 
-    let sep_s = Rgb::from_hex(&pal.sep_stable)?;
-    let sep_u = Rgb::from_hex(&pal.sep_unstable)?;
     for sep in &scene.separatrices {
         for seg in &sep.segments {
-            let col = if seg.stable == Some(false) {
-                sep_u
-            } else {
-                sep_s
-            };
+            let col = Rgb::from_hex(separatrix_color(seg, pal))?;
             draw_scaled_line(&mut canvas, seg, w, h, cam, s, col, 1.8 * ls, None);
             if options.show_flow_arrows {
                 draw_scaled_arrows(&mut canvas, seg, w, h, cam, s, col, ls);

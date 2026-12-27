@@ -1,5 +1,6 @@
 import {
   renderScene,
+  separatrixColor,
   singularityColor,
   singularityShape,
   worldToScreen,
@@ -173,8 +174,13 @@ export function sceneToSvg(
 
   // Poincaré disc boundary / PL inner annulus
   if (view.kind === 'disc') {
+    const discStroke = study?.sing_inf
+      ? escapeXml(palette.degenerate_inf ?? palette.gcf)
+      : fg;
+    const discOpacity = study?.sing_inf ? '1' : '0.85';
+    const discWidth = study?.sing_inf ? '2.2' : '1.6';
     body.push(
-      `<circle cx="${fmt(ox)}" cy="${fmt(oy)}" r="${fmt(cam.scale)}" fill="none" stroke="${fg}" stroke-opacity="0.85" stroke-width="1.6" />`,
+      `<circle cx="${fmt(ox)}" cy="${fmt(oy)}" r="${fmt(cam.scale)}" fill="none" stroke="${discStroke}" stroke-opacity="${discOpacity}" stroke-width="${discWidth}" />`,
     );
     if (study && (study.p !== 1 || study.q !== 1)) {
       body.push(
@@ -244,7 +250,7 @@ export function sceneToSvg(
   }
   for (const sep of scene.separatrices) {
     for (const seg of sep.segments) {
-      const col = seg.stable === false ? palette.sep_unstable : palette.sep_stable;
+      const col = separatrixColor(seg, palette);
       emitLine(seg, col, 1.8);
       if (showArrows) {
         const fa = flowArrowsSvg(seg, w, h, cam, col);
@@ -297,6 +303,9 @@ export function sceneToSvg(
       { label: 'Semi-elem.', color: palette.semi_elementary, kind: 'tr' },
       { label: 'Non-elem.', color: palette.non_elementary, kind: 'x' },
       { label: 'Orbit', color: palette.orbit, kind: 'ln' },
+      ...(study?.sing_inf
+        ? [{ label: 'Sing. at ∞', color: palette.degenerate_inf ?? palette.gcf, kind: 'ln' }]
+        : []),
     ];
     let x = 14;
     body.push(

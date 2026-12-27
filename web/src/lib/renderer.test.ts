@@ -4,6 +4,7 @@ import {
   findHoveredSingularity,
   renderScene,
   screenToWorld,
+  separatrixColor,
   singularityColor,
   singularityShape,
   viewToR2,
@@ -492,5 +493,147 @@ describe('renderer geometry', () => {
     expect(fill).toHaveBeenCalledTimes(1);
     expect(closePath.mock.calls.length).toBeGreaterThan(0);
     expect(closePath.mock.calls.length).toBeLessThanOrEqual(64);
+  });
+
+  it('colors semi-elementary subtypes, undetermined weak focus, and center/selected separatrices', () => {
+    const pal = defaultPalette();
+    const base: SingularityDto = {
+      index: 0,
+      kind: 'semi_elementary',
+      label: 'se',
+      chart: 'R2',
+      x0: 0,
+      y0: 0,
+      view_pos: [0, 0],
+      stability: null,
+      weakness_order: null,
+      center_reason: null,
+      pb_index: null,
+      stype1: 1,
+      is_infinite: false,
+    };
+    expect(singularityColor({ ...base, stype1: 1 }, pal)).toBe(pal.semi_elementary);
+    expect(singularityColor({ ...base, stype1: 4 }, pal)).toBe(pal.semi_elementary);
+    expect(singularityColor({ ...base, stype1: 5 }, pal)).toBe(pal.node_unstable);
+    expect(singularityColor({ ...base, stype1: 6 }, pal)).toBe(pal.saddle);
+    expect(singularityColor({ ...base, stype1: 7 }, pal)).toBe(pal.saddle);
+    expect(singularityColor({ ...base, stype1: 8 }, pal)).toBe(pal.node_stable);
+
+    expect(singularityColor({ ...base, kind: 'weak_focus', stability: null }, pal)).toBe(
+      pal.weak_focus_unknown,
+    );
+    expect(singularityColor({ ...base, kind: 'weak_focus', stability: 'stable' }, pal)).toBe(
+      pal.focus_stable,
+    );
+    expect(singularityColor({ ...base, kind: 'weak_focus', stability: 'unstable' }, pal)).toBe(
+      pal.focus_unstable,
+    );
+
+    expect(
+      separatrixColor({ points: [], stable: true, label: null, sep_kind: 'center_stable' }, pal),
+    ).toBe(pal.sep_center_stable);
+    expect(
+      separatrixColor({ points: [], stable: false, label: null, sep_kind: 'center_unstable' }, pal),
+    ).toBe(pal.sep_center_unstable);
+    expect(
+      separatrixColor({ points: [], stable: true, label: null, sep_kind: 'stable' }, pal),
+    ).toBe(pal.sep_stable);
+    expect(
+      separatrixColor({ points: [], stable: false, label: null, sep_kind: 'unstable' }, pal),
+    ).toBe(pal.sep_unstable);
+    expect(separatrixColor({ points: [], stable: false, label: null }, pal)).toBe(pal.sep_unstable);
+
+    const strokes: string[] = [];
+    let currentStroke = '';
+    const ctx = {
+      save: vi.fn(),
+      restore: vi.fn(),
+      fillRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      arc: vi.fn(),
+      stroke: vi.fn(() => {
+        strokes.push(currentStroke);
+      }),
+      fill: vi.fn(),
+      closePath: vi.fn(),
+      setLineDash: vi.fn(),
+      fillText: vi.fn(),
+      fillStyle: '',
+      get strokeStyle() {
+        return currentStroke;
+      },
+      set strokeStyle(v: string) {
+        currentStroke = v;
+      },
+      lineWidth: 1,
+      lineJoin: 'round',
+      lineCap: 'round',
+      globalAlpha: 1,
+      font: '',
+    } as unknown as CanvasRenderingContext2D;
+
+    const view = defaultProject().view;
+    const cam = defaultCamera(400, 400, view);
+    renderScene(ctx, 400, 400, cam, {
+      study: {
+        singularities: [],
+        gcf_curves: [],
+        separating_curves: [],
+        fin_log: '',
+        inf_log: '',
+        used_numeric_constants: false,
+        sing_inf: true,
+        p: 1,
+        q: 2,
+      },
+      orbits: [],
+      separatrices: [
+        {
+          segments: [
+            {
+              points: [
+                [0, 0],
+                [0.5, 0],
+              ],
+              stable: true,
+              label: null,
+              sep_kind: 'center_stable',
+            },
+          ],
+          crossings: [],
+          stop_reason: 'max_points',
+        },
+        {
+          segments: [
+            {
+              points: [
+                [0, 0.2],
+                [0.5, 0.2],
+              ],
+              stable: false,
+              label: null,
+              sep_kind: 'unstable',
+            },
+          ],
+          crossings: [],
+          stop_reason: 'max_points',
+        },
+      ],
+      selectedSeparatrixIndex: 1,
+      arbitraryCurves: [],
+      isoclines: [],
+      limitCycles: [],
+      view,
+      palette: pal,
+      showFlowArrows: false,
+    });
+    // axes (foreground), outer circle (degenerate_inf), PL inner annulus (foreground), center_stable, selected_sep
+    expect(strokes).toContain(pal.degenerate_inf);
+    expect(strokes).toContain(pal.sep_center_stable);
+    expect(strokes).toContain(pal.selected_sep);
+    const degIdx = strokes.indexOf(pal.degenerate_inf!);
+    expect(strokes[degIdx + 1]).toBe(pal.foreground);
   });
 });

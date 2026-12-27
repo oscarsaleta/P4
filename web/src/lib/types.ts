@@ -71,7 +71,9 @@ export interface ColorPalette {
   sep_unstable: string;
   sep_center_stable: string;
   sep_center_unstable: string;
+  selected_sep?: string;
   gcf: string;
+  degenerate_inf?: string;
   separating_curve: string;
   arbitrary_curve: string;
   isocline: string;
@@ -82,6 +84,7 @@ export interface ColorPalette {
   node_unstable: string;
   focus_stable: string;
   focus_unstable: string;
+  weak_focus_unknown?: string;
   center: string;
   semi_elementary: string;
   non_elementary: string;
@@ -137,6 +140,7 @@ export interface PolylineDto {
   stable: boolean | null;
   label: string | null;
   filippov_mode?: string | null;
+  sep_kind?: 'stable' | 'unstable' | 'center_stable' | 'center_unstable' | string | null;
   flow_dir?: number;
 }
 
@@ -277,26 +281,29 @@ export interface ExportOptionsDto {
 export function defaultPalette(): ColorPalette {
   return {
     background: '#ffffff',
-    foreground: '#111827',
-    orbit: '#1d4ed8',
-    sep_stable: '#2563eb',
+    foreground: '#0f172a',
+    orbit: '#15803d',
+    sep_stable: '#1d4ed8',
     sep_unstable: '#dc2626',
     sep_center_stable: '#0891b2',
-    sep_center_unstable: '#ea580c',
-    gcf: '#7c3aed',
+    sep_center_unstable: '#d97706',
+    selected_sep: '#ca8a04',
+    gcf: '#059669',
+    degenerate_inf: '#059669',
     separating_curve: '#0f766e',
-    arbitrary_curve: '#9333ea',
-    isocline: '#65a30d',
-    limit_cycle_stable: '#15803d',
-    limit_cycle_unstable: '#b91c1c',
-    saddle: '#dc2626',
-    node_stable: '#2563eb',
-    node_unstable: '#ea580c',
-    focus_stable: '#0d9488',
-    focus_unstable: '#d97706',
-    center: '#7c3aed',
-    semi_elementary: '#0f172a',
-    non_elementary: '#be123c',
+    arbitrary_curve: '#0e7490',
+    isocline: '#ec4899',
+    limit_cycle_stable: '#a21caf',
+    limit_cycle_unstable: '#9f1239',
+    saddle: '#16a34a',
+    node_stable: '#1d4ed8',
+    node_unstable: '#dc2626',
+    focus_stable: '#0284c7',
+    focus_unstable: '#ea580c',
+    weak_focus_unknown: '#0f172a',
+    center: '#16a34a',
+    semi_elementary: '#c026d3',
+    non_elementary: '#0f172a',
     filippov_sliding: '#d97706',
     filippov_escaping: '#be185d',
     pseudo_equilibrium: '#059669',

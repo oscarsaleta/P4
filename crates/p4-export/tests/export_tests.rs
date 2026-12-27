@@ -225,6 +225,7 @@ fn png_handles_extreme_offscreen_coords_without_overflow_panic() {
             stable: None,
             label: None,
             filippov_mode: None,
+            sep_kind: None,
             flow_dir: 1,
         }],
         crossings: Vec::new(),
@@ -319,6 +320,7 @@ fn flow_arrows_split_across_nan_gaps_without_bridging() {
         stable: None,
         label: None,
         filippov_mode: None,
+        sep_kind: None,
         flow_dir: 1,
     };
     let tris = p4_export::geometry::flow_arrow_triangles(&line, 800.0, 600.0, cam, 5.0);
@@ -459,5 +461,227 @@ fn png_enforces_pixel_budget_without_allocating() {
         ..ExportOptions::default()
     };
     let png = render(&scene, &ok_4x, ExportFormat::Png).unwrap();
+    assert_eq!(&png[0..8], b"\x89PNG\r\n\x1a\n");
+}
+
+#[test]
+fn singularity_and_separatrix_colors_cover_subtypes_and_center_branches() {
+    let pal = p4_engine::ColorPalette::default();
+    let base = p4_engine::SingularityDto {
+        index: 0,
+        kind: "semi_elementary".to_owned(),
+        label: String::new(),
+        chart: "R2".to_owned(),
+        x0: 0.0,
+        y0: 0.0,
+        view_pos: Some([0.0, 0.0]),
+        stability: None,
+        weakness_order: None,
+        center_reason: None,
+        pb_index: None,
+        stype1: Some(1),
+        is_infinite: false,
+        is_virtual: false,
+        poincare_index: 0,
+    };
+    for st in [Some(1), Some(2), Some(3), Some(4), None] {
+        let s = p4_engine::SingularityDto {
+            stype1: st,
+            ..base.clone()
+        };
+        assert_eq!(
+            p4_export::geometry::singularity_color(&s, &pal),
+            pal.semi_elementary.as_str()
+        );
+    }
+    assert_eq!(
+        p4_export::geometry::singularity_color(
+            &p4_engine::SingularityDto {
+                stype1: Some(5),
+                ..base.clone()
+            },
+            &pal
+        ),
+        pal.node_unstable.as_str()
+    );
+    for st in [Some(6), Some(7)] {
+        assert_eq!(
+            p4_export::geometry::singularity_color(
+                &p4_engine::SingularityDto {
+                    stype1: st,
+                    ..base.clone()
+                },
+                &pal
+            ),
+            pal.saddle.as_str()
+        );
+    }
+    assert_eq!(
+        p4_export::geometry::singularity_color(
+            &p4_engine::SingularityDto {
+                stype1: Some(8),
+                ..base.clone()
+            },
+            &pal
+        ),
+        pal.node_stable.as_str()
+    );
+
+    let wf_unknown = p4_engine::SingularityDto {
+        kind: "weak_focus".to_owned(),
+        stability: None,
+        stype1: None,
+        ..base
+    };
+    assert_eq!(
+        p4_export::geometry::singularity_color(&wf_unknown, &pal),
+        pal.weak_focus_unknown.as_str()
+    );
+    assert_eq!(
+        p4_export::geometry::singularity_color(
+            &p4_engine::SingularityDto {
+                stability: Some("stable".to_owned()),
+                ..wf_unknown.clone()
+            },
+            &pal
+        ),
+        pal.focus_stable.as_str()
+    );
+    assert_eq!(
+        p4_export::geometry::singularity_color(
+            &p4_engine::SingularityDto {
+                stability: Some("unstable".to_owned()),
+                ..wf_unknown
+            },
+            &pal
+        ),
+        pal.focus_unstable.as_str()
+    );
+
+    let seg = p4_engine::PolylineDto {
+        points: vec![[0.0, 0.0], [0.5, 0.0]],
+        stable: Some(true),
+        label: None,
+        filippov_mode: None,
+        sep_kind: Some("center_stable".to_owned()),
+        flow_dir: 1,
+    };
+    assert_eq!(
+        p4_export::geometry::separatrix_color(&seg, &pal),
+        pal.sep_center_stable.as_str()
+    );
+    assert_eq!(
+        p4_export::geometry::separatrix_color(
+            &p4_engine::PolylineDto {
+                stable: Some(false),
+                sep_kind: Some("center_unstable".to_owned()),
+                ..seg.clone()
+            },
+            &pal
+        ),
+        pal.sep_center_unstable.as_str()
+    );
+    assert_eq!(
+        p4_export::geometry::separatrix_color(
+            &p4_engine::PolylineDto {
+                sep_kind: Some("stable".to_owned()),
+                ..seg.clone()
+            },
+            &pal
+        ),
+        pal.sep_stable.as_str()
+    );
+    assert_eq!(
+        p4_export::geometry::separatrix_color(
+            &p4_engine::PolylineDto {
+                stable: Some(false),
+                sep_kind: Some("unstable".to_owned()),
+                ..seg.clone()
+            },
+            &pal
+        ),
+        pal.sep_unstable.as_str()
+    );
+    assert_eq!(
+        p4_export::geometry::separatrix_color(
+            &p4_engine::PolylineDto {
+                stable: Some(false),
+                sep_kind: None,
+                ..seg
+            },
+            &pal
+        ),
+        pal.sep_unstable.as_str()
+    );
+}
+
+#[test]
+fn degenerate_inf_and_center_separatrix_export_across_all_formats() {
+    let mut proj = Project::default();
+    proj.vector_fields[0].xdot = "-y - x + x^2".to_owned();
+    proj.vector_fields[0].ydot = "x - y + x*y".to_owned();
+    let mut scene = build_scene_from_project(proj, None);
+    assert!(
+        scene.study.as_ref().is_some_and(|st| st.sing_inf),
+        "expected freddy01 system to have sing_inf = true"
+    );
+    // Use distinctive custom colors to verify all 4 exporters wire them directly.
+    scene.palette.degenerate_inf = "#11aa44".to_owned();
+    scene.palette.sep_center_stable = "#22bbcc".to_owned();
+    scene.palette.sep_center_unstable = "#ee7711".to_owned();
+    scene.separatrices.push(p4_engine::OrbitDto {
+        segments: vec![
+            p4_engine::PolylineDto {
+                points: vec![[-0.4, 0.1], [0.0, 0.1]],
+                stable: Some(true),
+                label: None,
+                filippov_mode: None,
+                sep_kind: Some("center_stable".to_owned()),
+                flow_dir: -1,
+            },
+            p4_engine::PolylineDto {
+                points: vec![[0.0, -0.1], [0.4, -0.1]],
+                stable: Some(false),
+                label: None,
+                filippov_mode: None,
+                sep_kind: Some("center_unstable".to_owned()),
+                flow_dir: 1,
+            },
+        ],
+        crossings: Vec::new(),
+        stop_reason: "max_points".to_owned(),
+    });
+
+    let opts = ExportOptions {
+        width: 400,
+        height: 300,
+        include_legend: true,
+        png_scale: 1,
+        ..ExportOptions::default()
+    };
+
+    let svg = render_svg(&scene, &opts).unwrap();
+    assert!(svg.contains("stroke=\"#11aa44\" stroke-opacity=\"1\""));
+    assert!(svg.contains("Sing. at inf."));
+    assert!(svg.contains("#22bbcc"));
+    assert!(svg.contains("#ee7711"));
+
+    let tikz = render_tikz(&scene, &opts).unwrap();
+    assert!(tikz.contains("{11AA44}"));
+    assert!(tikz.contains("Sing. at inf."));
+    assert!(tikz.contains("{22BBCC}"));
+    assert!(tikz.contains("{EE7711}"));
+
+    let pdf = render_pdf(&scene, &opts).unwrap();
+    let pdf_str = String::from_utf8_lossy(&pdf);
+    assert!(pdf_str.contains("Sing. at inf."));
+    // #11aa44 -> 0.0667 0.6667 0.2667 RG
+    assert!(pdf_str.contains("0.0667 0.6667 0.2667 RG"));
+    // #22bbcc -> 0.1333 0.7333 0.8000 RG
+    assert!(pdf_str.contains("0.1333 0.7333 0.8000 RG"));
+    // #ee7711 -> 0.9333 0.4667 0.0667 RG
+    assert!(pdf_str.contains("0.9333 0.4667 0.0667 RG"));
+
+    let png = render_png(&scene, &opts).unwrap();
     assert_eq!(&png[0..8], b"\x89PNG\r\n\x1a\n");
 }

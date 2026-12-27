@@ -1,14 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  LEGACY_V92_DARK_PALETTE,
+  LEGACY_V92_LIGHT_PALETTE,
   THEME_COLOR_DARK,
   THEME_COLOR_LIGHT,
   THEME_STORAGE_KEY,
   adaptPaletteForTheme,
   applyThemeToDocument,
   darkPalette,
+  isDefaultOrLegacyPalette,
+  isLegacyDefaultPalette,
   isPaletteEqual,
   loadThemePreference,
   nextThemePreference,
+  normalizePalette,
   paletteForTheme,
   parseThemePreference,
   resolveTheme,
@@ -155,13 +160,15 @@ describe('resolveTheme and applyThemeToDocument', () => {
 });
 
 describe('palette helpers', () => {
-  it('returns matching light and dark palettes', () => {
+  it('returns matching P4 Classic light and dark palettes', () => {
     const light = defaultPalette();
     const dark = darkPalette();
     expect(paletteForTheme('light')).toEqual(light);
     expect(paletteForTheme('dark')).toEqual(dark);
+    expect(light.orbit).toBe('#15803d');
     expect(dark.background).toBe('#0f172a');
-    expect(dark.foreground).toBe('#e2e8f0');
+    expect(dark.foreground).toBe('#f8fafc');
+    expect(dark.orbit).toBe('#facc15');
     expect(isPaletteEqual(light, { ...light, background: '#FFFFFF' })).toBe(true);
     expect(isPaletteEqual(light, dark)).toBe(false);
   });
@@ -185,14 +192,28 @@ describe('palette helpers', () => {
     expect(backToLight).toEqual(custom);
   });
 
-  it('upgrades partial legacy dark preset keys cleanly when switching back to light', () => {
-    const legacyDark = {
+  it('detects legacy v9.2 default palettes and normalizes aliases', () => {
+    expect(isLegacyDefaultPalette(LEGACY_V92_LIGHT_PALETTE)).toBe(true);
+    expect(isLegacyDefaultPalette(LEGACY_V92_DARK_PALETTE)).toBe(true);
+    expect(isLegacyDefaultPalette({ ...LEGACY_V92_LIGHT_PALETTE, orbit: '#00ff00' })).toBe(false);
+    expect(isDefaultOrLegacyPalette(defaultPalette())).toBe(true);
+    expect(isDefaultOrLegacyPalette(darkPalette())).toBe(true);
+    expect(isDefaultOrLegacyPalette(LEGACY_V92_LIGHT_PALETTE)).toBe(true);
+    expect(isDefaultOrLegacyPalette({ ...defaultPalette(), saddle: '#123456' })).toBe(false);
+
+    const normalized = normalizePalette({ saddle_node: '#ff00ff' }, defaultPalette());
+    expect(normalized.semi_elementary).toBe('#ff00ff');
+    expect(normalized.selected_sep).toBe(defaultPalette().selected_sep);
+  });
+
+  it('upgrades partial dark preset keys cleanly when switching back to light', () => {
+    const partialDark = {
       ...defaultPalette(),
       background: '#0f172a',
-      foreground: '#e2e8f0',
-      semi_elementary: '#cbd5e1',
+      foreground: '#f8fafc',
+      semi_elementary: '#e879f9',
     };
-    const toLight = adaptPaletteForTheme(legacyDark, 'dark', 'light');
+    const toLight = adaptPaletteForTheme(partialDark, 'dark', 'light');
     expect(toLight).toEqual(defaultPalette());
   });
 });

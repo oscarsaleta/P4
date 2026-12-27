@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { darkPalette } from './theme';
-import { defaultProject, type Project } from './types';
+import { defaultPalette, defaultProject, type Project } from './types';
 import {
   MAX_DECODED_BYTES,
   URL_HASH_PREFIX,
+  compactProjectDelta,
   decodeProjectFromHash,
   encodeProjectToHash,
 } from './urlState';
@@ -77,5 +78,15 @@ describe('urlState', () => {
       .replace(/\//g, '_')
       .replace(/=+$/g, '');
     expect(await decodeProjectFromHash(`#p4=j1.${badJson}`)).toBeNull();
+  });
+
+  it('strips default light/dark palettes and round-trips custom palettes', async () => {
+    expect(compactProjectDelta({ ...defaultProject(), colors: defaultPalette() }).colors).toBeUndefined();
+    expect(compactProjectDelta({ ...defaultProject(), colors: darkPalette() }).colors).toBeUndefined();
+
+    const custom = { ...defaultProject(), colors: { ...defaultPalette(), orbit: '#123456' } };
+    const hash = await encodeProjectToHash(custom);
+    const decoded = await decodeProjectFromHash(hash);
+    expect(decoded?.colors.orbit).toBe('#123456');
   });
 });

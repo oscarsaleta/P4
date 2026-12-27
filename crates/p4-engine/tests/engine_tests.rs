@@ -1269,3 +1269,60 @@ fn imports_and_studies_aa16_inp_with_valid_poincare_hopf() {
     assert!(ph.valid);
     assert_eq!(ph.sphere_sum, 2);
 }
+
+#[test]
+fn palette_json_deserializes_v92_defaults_and_saddle_node_alias() {
+    let legacy_json = r##"{
+        "background": "#ffffff",
+        "foreground": "#111827",
+        "orbit": "#1d4ed8",
+        "sep_stable": "#2563eb",
+        "sep_unstable": "#dc2626",
+        "sep_center_stable": "#0891b2",
+        "sep_center_unstable": "#ea580c",
+        "gcf": "#7c3aed",
+        "separating_curve": "#0f766e",
+        "arbitrary_curve": "#9333ea",
+        "isocline": "#65a30d",
+        "limit_cycle_stable": "#15803d",
+        "limit_cycle_unstable": "#b91c1c",
+        "saddle": "#dc2626",
+        "node_stable": "#2563eb",
+        "node_unstable": "#ea580c",
+        "focus_stable": "#0d9488",
+        "focus_unstable": "#d97706",
+        "center": "#7c3aed",
+        "saddle_node": "#ff00ff",
+        "non_elementary": "#be123c"
+    }"##;
+    let pal: p4_engine::ColorPalette = serde_json::from_str(legacy_json).unwrap();
+    let defaults = p4_engine::ColorPalette::default();
+    assert_eq!(pal.semi_elementary, "#ff00ff");
+    assert_eq!(pal.selected_sep, defaults.selected_sep);
+    assert_eq!(pal.weak_focus_unknown, defaults.weak_focus_unknown);
+    assert_eq!(pal.degenerate_inf, defaults.degenerate_inf);
+    assert_eq!(pal.filippov_sliding, defaults.filippov_sliding);
+}
+
+#[test]
+fn semi_elementary_separatrices_emit_center_sep_kind() {
+    let mut proj = Project::default();
+    proj.vector_fields[0].xdot = "x^2".to_owned();
+    proj.vector_fields[0].ydot = "-y".to_owned();
+    let mut session = Session::new(proj).unwrap();
+    let _ = session.study(&mut |_, _| {}, &|| false).unwrap();
+    let seps = session.plot_all_separatrices(None).unwrap();
+    let kinds: std::collections::BTreeSet<_> = seps
+        .iter()
+        .flat_map(|o| o.segments.iter())
+        .filter_map(|s| s.sep_kind.as_deref())
+        .collect();
+    assert!(
+        kinds.contains("center_stable") || kinds.contains("center_unstable"),
+        "expected center separatrix kind, got {kinds:?}"
+    );
+    assert!(
+        kinds.contains("stable") || kinds.contains("unstable"),
+        "expected hyperbolic separatrix kind, got {kinds:?}"
+    );
+}

@@ -209,7 +209,7 @@ impl Default for ViewSettings {
     }
 }
 
-/// Colour palette echoing legacy `src-gui/p4/color.cpp`.
+/// High-contrast colour palette echoing classic P4 (`v7.0.1`) semantic conventions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ColorPalette {
@@ -220,7 +220,11 @@ pub struct ColorPalette {
     pub sep_unstable: String,
     pub sep_center_stable: String,
     pub sep_center_unstable: String,
+    #[serde(default = "default_selected_sep")]
+    pub selected_sep: String,
     pub gcf: String,
+    #[serde(default = "default_degenerate_inf")]
+    pub degenerate_inf: String,
     pub separating_curve: String,
     pub arbitrary_curve: String,
     pub isocline: String,
@@ -231,7 +235,10 @@ pub struct ColorPalette {
     pub node_unstable: String,
     pub focus_stable: String,
     pub focus_unstable: String,
+    #[serde(default = "default_weak_focus_unknown")]
+    pub weak_focus_unknown: String,
     pub center: String,
+    #[serde(alias = "saddle_node")]
     pub semi_elementary: String,
     pub non_elementary: String,
     #[serde(default = "default_filippov_sliding")]
@@ -244,6 +251,15 @@ pub struct ColorPalette {
     pub fold_point: String,
 }
 
+fn default_selected_sep() -> String {
+    "#ca8a04".to_owned()
+}
+fn default_weak_focus_unknown() -> String {
+    "#0f172a".to_owned()
+}
+fn default_degenerate_inf() -> String {
+    "#059669".to_owned()
+}
 fn default_filippov_sliding() -> String {
     "#d97706".to_owned()
 }
@@ -261,26 +277,29 @@ impl Default for ColorPalette {
     fn default() -> Self {
         Self {
             background: "#ffffff".to_owned(),
-            foreground: "#111827".to_owned(),
-            orbit: "#1d4ed8".to_owned(),
-            sep_stable: "#2563eb".to_owned(),
+            foreground: "#0f172a".to_owned(),
+            orbit: "#15803d".to_owned(),
+            sep_stable: "#1d4ed8".to_owned(),
             sep_unstable: "#dc2626".to_owned(),
             sep_center_stable: "#0891b2".to_owned(),
-            sep_center_unstable: "#ea580c".to_owned(),
-            gcf: "#7c3aed".to_owned(),
+            sep_center_unstable: "#d97706".to_owned(),
+            selected_sep: default_selected_sep(),
+            gcf: "#059669".to_owned(),
+            degenerate_inf: default_degenerate_inf(),
             separating_curve: "#0f766e".to_owned(),
-            arbitrary_curve: "#9333ea".to_owned(),
-            isocline: "#65a30d".to_owned(),
-            limit_cycle_stable: "#15803d".to_owned(),
-            limit_cycle_unstable: "#b91c1c".to_owned(),
-            saddle: "#dc2626".to_owned(),
-            node_stable: "#2563eb".to_owned(),
-            node_unstable: "#ea580c".to_owned(),
-            focus_stable: "#0d9488".to_owned(),
-            focus_unstable: "#d97706".to_owned(),
-            center: "#7c3aed".to_owned(),
-            semi_elementary: "#0f172a".to_owned(),
-            non_elementary: "#be123c".to_owned(),
+            arbitrary_curve: "#0e7490".to_owned(),
+            isocline: "#ec4899".to_owned(),
+            limit_cycle_stable: "#a21caf".to_owned(),
+            limit_cycle_unstable: "#9f1239".to_owned(),
+            saddle: "#16a34a".to_owned(),
+            node_stable: "#1d4ed8".to_owned(),
+            node_unstable: "#dc2626".to_owned(),
+            focus_stable: "#0284c7".to_owned(),
+            focus_unstable: "#ea580c".to_owned(),
+            weak_focus_unknown: default_weak_focus_unknown(),
+            center: "#16a34a".to_owned(),
+            semi_elementary: "#c026d3".to_owned(),
+            non_elementary: "#0f172a".to_owned(),
             filippov_sliding: default_filippov_sliding(),
             filippov_escaping: default_filippov_escaping(),
             pseudo_equilibrium: default_pseudo_equilibrium(),
