@@ -1326,3 +1326,16 @@ fn semi_elementary_separatrices_emit_center_sep_kind() {
         "expected hyperbolic separatrix kind, got {kinds:?}"
     );
 }
+
+#[test]
+fn study_settings_default_precision_is_15_and_preserves_explicit_values() {
+    let settings = p4_engine::StudySettings::default();
+    assert_eq!(settings.precision, 15);
+    assert_eq!(Project::default().study.precision, 15);
+
+    let omitted: p4_engine::StudySettings = serde_json::from_str("{}").unwrap();
+    assert_eq!(omitted.precision, 15);
+
+    let explicit: p4_engine::StudySettings = serde_json::from_str(r#"{"precision": 8}"#).unwrap();
+    assert_eq!(explicit.precision, 8);
+}
