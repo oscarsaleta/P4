@@ -34,7 +34,8 @@ fn to_study_config(project: &Project) -> StudyConfig {
     StudyConfig {
         numeric: s.numeric,
         precision: s.precision.clamp(1, 30),
-        precision0: s.precision0,
+        // Working decimal digits are always sized automatically: max(2 * precision + 20, 40).
+        precision0: 0,
         epsilon: s.epsilon.max(1e-8),
         test_sep: s.test_sep,
         taylor_level: s.taylor_level.clamp(2, 32),
