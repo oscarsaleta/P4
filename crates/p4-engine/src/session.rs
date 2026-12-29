@@ -10,10 +10,11 @@ use p4_curves::{
     isocline_poly, trace_poly_bundle_f64, trace_poly_bundle_rbig, CurveTraces, TraceConfig,
 };
 use p4_ode::{
-    compute_auto_portrait, detect_saddle_connections, find_limit_cycles, inspect_limit_cycles,
-    integrate_orbit, plot_all_separatrices, plot_singularity_separatrices, r2_to_sphere,
-    AutoPortraitConfig, Compactification, CompiledSystem, IntParams, LimitCycle, LimitCycleConfig,
-    Orbit, PiecewiseSystem, SaddleConnection, SectionSpace, SeparatrixTrace, ViewMode,
+    compute_auto_portrait, continue_separatrix, detect_saddle_connections, find_limit_cycles,
+    inspect_limit_cycles, integrate_orbit, list_singularity_branches, plot_all_separatrices,
+    plot_single_separatrix, plot_singularity_separatrices, r2_to_sphere, AutoPortraitConfig,
+    Compactification, CompiledSystem, IntParams, LimitCycle, LimitCycleConfig, Orbit,
+    PiecewiseSystem, SaddleConnection, SectionSpace, SeparatrixTrace, ViewMode,
 };
 use p4_poly::parser::{parse_poly2_expr, resolve_params, ParamValue, ParsedPoly};
 use p4_poly::{Poly2, RBig, Vf2};
@@ -22,10 +23,10 @@ use crate::project::{
     IntegrationSettings, Project, StudyMode, VectorFieldSpec, ViewKind, ViewSettings,
 };
 use crate::scene::{
-    classify_separating_curve_polylines, project_curve_traces, separatrix_to_dto, AutoPortraitDto,
-    BendixsonDulacDto, DirectionArrowDto, LimitCycleDto, LimitCycleSearchDto, OrbitDto,
-    PoincareHopfDto, PolylineDto, ReturnMapSampleDto, SaddleConnectionDto, SceneSnapshot,
-    SingularityDto, StudyResult,
+    classify_separating_curve_polylines, project_curve_traces, separatrix_to_dto, stop_reason_str,
+    AutoPortraitDto, BendixsonDulacDto, DirectionArrowDto, LimitCycleDto, LimitCycleSearchDto,
+    OrbitDto, PoincareHopfDto, PolylineDto, ReturnMapSampleDto, SaddleConnectionDto, SceneSnapshot,
+    SeparatrixBranchInfo, SeparatrixUpdateDto, SingularityDto, StudyResult,
 };
 use crate::EngineError;
 
@@ -244,6 +245,39 @@ fn parse_vf_spec(spec: &VectorFieldSpec, prec_digits: usize) -> Result<ParsedVfS
         params,
         used_num,
     })
+}
+
+fn compile_for_comp(
+    compiled: Option<&CompiledSystem>,
+    comp: Compactification,
+) -> Result<std::borrow::Cow<'_, CompiledSystem>, EngineError> {
+    let sys = compiled.ok_or(EngineError::NotStudied)?;
+    if sys.comp == comp {
+        Ok(std::borrow::Cow::Borrowed(sys))
+    } else {
+        match (sys.comp, comp) {
+            (Compactification::Poincare { .. }, Compactification::Poincare { .. }) => {
+                let mut cloned = sys.clone();
+                cloned.comp = comp;
+                Ok(std::borrow::Cow::Owned(cloned))
+            }
+            _ => Ok(std::borrow::Cow::Owned(CompiledSystem::compile(
+                sys.piecewise.clone(),
+                comp,
+            )?)),
+        }
+    }
+}
+
+fn validate_epsilon_override(epsilon_override: Option<f64>) -> Result<(), EngineError> {
+    if let Some(eps) = epsilon_override {
+        if !eps.is_finite() || eps <= 0.0 {
+            return Err(EngineError::InvalidProject(
+                "separatrix epsilon must be finite and positive".into(),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Interactive stateful session owning compiled ODE system, study results, and
@@ -730,22 +764,7 @@ impl Session {
         &self,
         comp: Compactification,
     ) -> Result<std::borrow::Cow<'_, CompiledSystem>, EngineError> {
-        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
-        if sys.comp == comp {
-            Ok(std::borrow::Cow::Borrowed(sys))
-        } else {
-            match (sys.comp, comp) {
-                (Compactification::Poincare { .. }, Compactification::Poincare { .. }) => {
-                    let mut cloned = sys.clone();
-                    cloned.comp = comp;
-                    Ok(std::borrow::Cow::Owned(cloned))
-                }
-                _ => Ok(std::borrow::Cow::Owned(CompiledSystem::compile(
-                    sys.piecewise.clone(),
-                    comp,
-                )?)),
-            }
-        }
+        compile_for_comp(self.compiled.as_ref(), comp)
     }
 
     pub fn integrate_orbit(
@@ -918,7 +937,200 @@ impl Session {
         })
     }
 
-    /// Integrate separatrices for a single singularity by index.
+    fn build_separatrix_update(
+        &self,
+        sing_index: usize,
+        comp: Compactification,
+        vm: ViewMode,
+    ) -> Result<SeparatrixUpdateDto, EngineError> {
+        let separatrices = self
+            .separatrices
+            .iter()
+            .map(|t| separatrix_to_dto(t, comp, vm))
+            .collect();
+        let connections = self
+            .connections
+            .iter()
+            .map(|c| SaddleConnectionDto::from_connection(c, comp, vm))
+            .collect();
+        let branches = self.list_singularity_branches(sing_index)?;
+        Ok(SeparatrixUpdateDto {
+            separatrices,
+            connections,
+            branches,
+        })
+    }
+
+    /// Enumerate all integrable separatrix branches for `sing_index` along with
+    /// their current plotted status, active `epsilon`, point count, and stop reason.
+    pub fn list_singularity_branches(
+        &self,
+        sing_index: usize,
+    ) -> Result<Vec<SeparatrixBranchInfo>, EngineError> {
+        let sys = self.compiled.as_ref().ok_or(EngineError::NotStudied)?;
+        if sing_index >= self.singularities.len()
+            && sing_index < self.singularities.len() + self.filippov_points.len()
+        {
+            return Ok(Vec::new());
+        }
+        let (sing, _, _, _) = self.singularities.get(sing_index).ok_or_else(|| {
+            EngineError::InvalidProject(format!("invalid singularity index {sing_index}"))
+        })?;
+        let descs = list_singularity_branches(sys, sing, self.project.integration.use_original_vf);
+        let branches = descs
+            .into_iter()
+            .map(|desc| {
+                let plotted = self.separatrices.iter().find(|t| {
+                    t.sing_index == Some(sing_index) && t.branch_index == Some(desc.branch_index)
+                });
+                match plotted {
+                    Some(tr) => SeparatrixBranchInfo {
+                        sing_index,
+                        branch_index: desc.branch_index,
+                        kind: tr.kind().as_str().to_owned(),
+                        source: desc.source.as_str().to_owned(),
+                        chart: desc.chart.label().to_owned(),
+                        default_epsilon: desc.default_epsilon,
+                        active_epsilon: tr.epsilon,
+                        plotted: true,
+                        stop_reason: Some(stop_reason_str(tr.orbit.stop_reason).to_owned()),
+                        point_count: tr.orbit.points.len(),
+                    },
+                    None => SeparatrixBranchInfo {
+                        sing_index,
+                        branch_index: desc.branch_index,
+                        kind: desc.kind.as_str().to_owned(),
+                        source: desc.source.as_str().to_owned(),
+                        chart: desc.chart.label().to_owned(),
+                        default_epsilon: desc.default_epsilon,
+                        active_epsilon: desc.default_epsilon,
+                        plotted: false,
+                        stop_reason: None,
+                        point_count: 0,
+                    },
+                }
+            })
+            .collect();
+        Ok(branches)
+    }
+
+    /// Integrate a single separatrix branch of `sing_index`, replacing any existing
+    /// trace for `(sing_index, branch_index)` instead of duplicating it.
+    pub fn plot_single_separatrix(
+        &mut self,
+        sing_index: usize,
+        branch_index: usize,
+        epsilon_override: Option<f64>,
+        view: Option<ViewSettings>,
+    ) -> Result<SeparatrixUpdateDto, EngineError> {
+        if self.compiled.is_none() {
+            return Err(EngineError::NotStudied);
+        }
+        if sing_index >= self.singularities.len()
+            && sing_index < self.singularities.len() + self.filippov_points.len()
+        {
+            return Err(EngineError::InvalidProject(
+                "Filippov boundary points do not have separatrices".into(),
+            ));
+        }
+        validate_epsilon_override(epsilon_override)?;
+        let (sing, _, _, _) = self.singularities.get(sing_index).ok_or_else(|| {
+            EngineError::InvalidProject(format!("invalid singularity index {sing_index}"))
+        })?;
+        let params = to_int_params(&self.project);
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        let mut trace = {
+            let sys = self.compiled_for_comp(comp)?;
+            plot_single_separatrix(&sys, sing, branch_index, epsilon_override, &params)?
+        };
+        trace.sing_index = Some(sing_index);
+        trace.branch_index = Some(branch_index);
+
+        if let Some(slot) = self
+            .separatrices
+            .iter_mut()
+            .find(|t| t.sing_index == Some(sing_index) && t.branch_index == Some(branch_index))
+        {
+            *slot = trace;
+        } else {
+            self.separatrices.push(trace);
+        }
+        self.connections = detect_saddle_connections(&self.separatrices, comp, 0.035);
+        self.build_separatrix_update(sing_index, comp, vm)
+    }
+
+    /// Continue an already-plotted separatrix branch using the current `IntParams`.
+    pub fn continue_separatrix_branch(
+        &mut self,
+        sing_index: usize,
+        branch_index: usize,
+        view: Option<ViewSettings>,
+    ) -> Result<SeparatrixUpdateDto, EngineError> {
+        if self.compiled.is_none() {
+            return Err(EngineError::NotStudied);
+        }
+        if sing_index >= self.singularities.len()
+            && sing_index < self.singularities.len() + self.filippov_points.len()
+        {
+            return Err(EngineError::InvalidProject(
+                "Filippov boundary points do not have separatrices".into(),
+            ));
+        }
+        if sing_index >= self.singularities.len() {
+            return Err(EngineError::InvalidProject(format!(
+                "invalid singularity index {sing_index}"
+            )));
+        }
+        let params = to_int_params(&self.project);
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        let pos = self
+            .separatrices
+            .iter()
+            .position(|t| t.sing_index == Some(sing_index) && t.branch_index == Some(branch_index))
+            .ok_or_else(|| {
+                EngineError::InvalidProject(format!(
+                    "separatrix branch #{branch_index} for singularity #{sing_index} is not plotted"
+                ))
+            })?;
+        {
+            let sys = compile_for_comp(self.compiled.as_ref(), comp)?;
+            continue_separatrix(&sys, &mut self.separatrices[pos], &params)?;
+        }
+        self.connections = detect_saddle_connections(&self.separatrices, comp, 0.035);
+        self.build_separatrix_update(sing_index, comp, vm)
+    }
+
+    /// Remove a single plotted separatrix branch for `sing_index`.
+    pub fn remove_separatrix_branch(
+        &mut self,
+        sing_index: usize,
+        branch_index: usize,
+        view: Option<ViewSettings>,
+    ) -> Result<SeparatrixUpdateDto, EngineError> {
+        if self.compiled.is_none() {
+            return Err(EngineError::NotStudied);
+        }
+        if sing_index >= self.singularities.len() + self.filippov_points.len() {
+            return Err(EngineError::InvalidProject(format!(
+                "invalid singularity index {sing_index}"
+            )));
+        }
+        let vs = view.as_ref().unwrap_or(&self.project.view);
+        let comp = compactification_for_view(&self.project, vs)?;
+        let vm = view_mode_of(vs);
+        self.separatrices.retain(|t| {
+            !(t.sing_index == Some(sing_index) && t.branch_index == Some(branch_index))
+        });
+        self.connections = detect_saddle_connections(&self.separatrices, comp, 0.035);
+        self.build_separatrix_update(sing_index, comp, vm)
+    }
+
+    /// Integrate separatrices for a single singularity by index, replacing any existing
+    /// traces for that singularity instead of duplicating them.
     pub fn plot_singularity_separatrices(
         &mut self,
         sing_index: usize,
@@ -950,7 +1162,10 @@ impl Session {
             .iter()
             .map(|t| separatrix_to_dto(t, comp, vm))
             .collect();
+        self.separatrices
+            .retain(|t| t.sing_index != Some(sing_index));
         self.separatrices.extend(traces);
+        self.connections = detect_saddle_connections(&self.separatrices, comp, 0.035);
         Ok(dtos)
     }
 

@@ -1741,3 +1741,62 @@ fn strongly_repelling_limit_cycle_uses_backward_floquet_fallback() {
         "expected traced orbit of repelling cycle to stay near r = 1"
     );
 }
+
+#[test]
+fn single_separatrix_branch_enumeration_override_and_validation() {
+    let p = parse_poly2_exact("x").unwrap();
+    let q = parse_poly2_exact("-y + x^2").unwrap();
+    let study = study_vector_field_rbig(
+        &p,
+        &q,
+        None,
+        &StudyType::FiniteOnly,
+        &StudyConfig::default(),
+    )
+    .unwrap();
+    let sing = &study.finite_singularities[0];
+    let field = Vf2 {
+        p: p.to_f64(),
+        q: q.to_f64(),
+    };
+    let comp = Compactification::default();
+    let sys = CompiledSystem::compile(
+        PiecewiseSystem::single(field.clone(), field, Poly2::from_scalar(1.0)),
+        comp,
+    )
+    .unwrap();
+
+    let branches = p4_ode::list_singularity_branches(&sys, sing, true);
+    assert_eq!(branches.len(), 4);
+    for (i, b) in branches.iter().enumerate() {
+        assert_eq!(b.branch_index, i);
+        assert_eq!(b.source, p4_ode::SeparatrixSource::Hyperbolic);
+        assert_eq!(b.chart, ChartKind::R2);
+    }
+
+    let params = IntParams {
+        max_points: 60,
+        h_max: 0.05,
+        ..IntParams::default()
+    };
+    let mut tr_default = p4_ode::plot_single_separatrix(&sys, sing, 0, None, &params).unwrap();
+    assert_eq!(tr_default.branch_index, Some(0));
+    assert!((tr_default.epsilon - branches[0].default_epsilon).abs() < 1e-12);
+    let len_before = tr_default.orbit.points.len();
+    p4_ode::continue_separatrix(&sys, &mut tr_default, &params).unwrap();
+    assert_eq!(
+        tr_default.orbit.points.len(),
+        len_before + params.max_points
+    );
+
+    let tr_override = p4_ode::plot_single_separatrix(&sys, sing, 0, Some(0.15), &params).unwrap();
+    assert!((tr_override.epsilon - 0.15).abs() < 1e-12);
+    assert_eq!(tr_override.branch_index, Some(0));
+
+    // Validation guards
+    assert!(p4_ode::plot_single_separatrix(&sys, sing, 99, None, &params).is_err());
+    assert!(p4_ode::plot_single_separatrix(&sys, sing, 0, Some(0.0), &params).is_err());
+    assert!(p4_ode::plot_single_separatrix(&sys, sing, 0, Some(-0.1), &params).is_err());
+    assert!(p4_ode::plot_single_separatrix(&sys, sing, 0, Some(f64::NAN), &params).is_err());
+    assert!(p4_ode::plot_single_separatrix(&sys, sing, 0, Some(f64::INFINITY), &params).is_err());
+}

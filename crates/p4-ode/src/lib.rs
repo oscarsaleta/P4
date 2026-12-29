@@ -35,6 +35,7 @@ pub use portrait::{
     ConnectionKind, SaddleConnection,
 };
 pub use separatrices::{
-    continue_separatrix, find_exit_parameter, plot_all_separatrices, plot_singularity_separatrices,
-    SeparatrixKind, SeparatrixTrace,
+    continue_separatrix, find_exit_parameter, list_singularity_branches, plot_all_separatrices,
+    plot_single_separatrix, plot_singularity_separatrices, SeparatrixBranchDesc, SeparatrixKind,
+    SeparatrixSource, SeparatrixTrace,
 };

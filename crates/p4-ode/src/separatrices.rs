@@ -30,7 +30,7 @@ impl SeparatrixKind {
         }
     }
 
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Stable => "stable",
             Self::Unstable => "unstable",
@@ -38,6 +38,34 @@ impl SeparatrixKind {
             Self::CenterUnstable => "center_unstable",
         }
     }
+}
+
+/// Origin manifold family for a separatrix branch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeparatrixSource {
+    Hyperbolic,
+    Center,
+    Blowup,
+}
+
+impl SeparatrixSource {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Hyperbolic => "hyperbolic",
+            Self::Center => "center",
+            Self::Blowup => "blowup",
+        }
+    }
+}
+
+/// Metadata describing one integrable separatrix branch of a singularity.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeparatrixBranchDesc {
+    pub branch_index: usize,
+    pub kind: SeparatrixKind,
+    pub source: SeparatrixSource,
+    pub chart: ChartKind,
+    pub default_epsilon: f64,
 }
 
 /// A computed separatrix branch ready for plotting/continuation.
@@ -51,6 +79,10 @@ pub struct SeparatrixTrace {
     pub is_center: bool,
     /// Optional index of the owning singularity in the study result.
     pub sing_index: Option<usize>,
+    /// Optional 0-based branch index within the owning singularity.
+    pub branch_index: Option<usize>,
+    /// Effective `epsilon` used when seeding this separatrix branch.
+    pub epsilon: f64,
     pub orbit: Orbit,
 }
 
@@ -59,6 +91,30 @@ impl SeparatrixTrace {
     pub fn kind(&self) -> SeparatrixKind {
         SeparatrixKind::from_flags(self.stable, self.is_center)
     }
+}
+
+enum BranchGeometry<'a> {
+    Taylor {
+        x0: f64,
+        y0: f64,
+        matrix: [f64; 4],
+        series: &'a Poly1<f64>,
+        swapped: bool,
+        sign: f64,
+        reduced_stable: bool,
+        is_center: bool,
+    },
+    Blowup {
+        x0: f64,
+        y0: f64,
+        traj: &'a BlowupTrajectory,
+        reduced_stable: bool,
+    },
+}
+
+struct BranchSpec<'a> {
+    desc: SeparatrixBranchDesc,
+    geometry: BranchGeometry<'a>,
 }
 
 /// Find exit parameter `t_exit > 0` where `t^2 + g(t)^2 ≈ epsilon^2`.
@@ -115,12 +171,14 @@ fn blow_down_point(traj: &BlowupTrajectory, t: f64) -> [f64; 2] {
     blow_down_xy(traj, t, traj.sep.eval(&t))
 }
 
-/// Find exit parameter `t_exit ∈ (0, 1]` along `traj.sep` where the blown-down
+/// Find exit parameter `t_exit ∈ (0, max_t]` along `traj.sep` where the blown-down
 /// point reaches physical distance `target_eps` from `(x0, y0)`.
 fn find_blowup_exit_parameter(traj: &BlowupTrajectory, x0: f64, y0: f64, target_eps: f64) -> f64 {
+    let max_t = (target_eps * 4.0).clamp(1.0, 8.0);
+    let max_local_r = (target_eps * 8.0).clamp(1.0, 16.0);
     let reached = |t: f64| -> bool {
         let s = traj.sep.eval(&t);
-        if !s.is_finite() || t.hypot(s) >= 1.0 {
+        if !s.is_finite() || t.hypot(s) >= max_local_r {
             return true;
         }
         let [cx, cy] = blow_down_xy(traj, t, s);
@@ -131,12 +189,12 @@ fn find_blowup_exit_parameter(traj: &BlowupTrajectory, x0: f64, y0: f64, target_
     };
 
     let mut lo = 0.0_f64;
-    let mut hi = 1e-4_f64;
-    for _ in 0..20 {
-        if reached(hi) || hi >= 1.0 {
+    let mut hi = 1e-4_f64.min(max_t);
+    for _ in 0..24 {
+        if reached(hi) || hi >= max_t {
             break;
         }
-        hi = (hi * 2.0).min(1.0);
+        hi = (hi * 2.0).min(max_t);
     }
     for _ in 0..64 {
         let mid = 0.5 * (lo + hi);
@@ -149,9 +207,10 @@ fn find_blowup_exit_parameter(traj: &BlowupTrajectory, x0: f64, y0: f64, target_
             break;
         }
     }
-    let [hx, hy] = blow_down_point(traj, hi);
-    if hx.is_finite() && hy.is_finite() {
-        0.5 * (lo + hi)
+    let mid = 0.5 * (lo + hi);
+    let [mx, my] = blow_down_point(traj, mid);
+    if mx.is_finite() && my.is_finite() {
+        mid
     } else {
         lo
     }
@@ -177,14 +236,12 @@ fn gcf_is_negative(
     g_orig.is_finite() && g_orig < 0.0
 }
 
-/// Integrate all separatrix branches of a single singularity.
-pub fn plot_singularity_separatrices(
+fn collect_branch_specs<'a>(
     sys: &CompiledSystem,
-    sing: &Singularity,
-    params: &IntParams,
-) -> Result<Vec<SeparatrixTrace>, OdeError> {
-    params.validate()?;
-    let mut traces = Vec::new();
+    sing: &'a Singularity,
+    use_original_vf: bool,
+) -> Vec<BranchSpec<'a>> {
+    let mut specs = Vec::new();
     match sing {
         Singularity::Saddle {
             x0,
@@ -197,13 +254,14 @@ pub fn plot_singularity_separatrices(
         } => {
             for (b_idx, branch) in branches.iter().enumerate() {
                 let reduced_stable = branch.stype < 0;
+                let swapped = b_idx != 0;
                 let t_exit = find_exit_parameter(&branch.series, *epsilon);
                 for sign in [1.0_f64, -1.0_f64] {
                     let s_exit = branch.series.eval(&(sign * t_exit));
-                    let (ex, ey) = if b_idx == 0 {
-                        (sign * t_exit, s_exit)
-                    } else {
+                    let (ex, ey) = if swapped {
                         (s_exit, sign * t_exit)
+                    } else {
+                        (sign * t_exit, s_exit)
                     };
                     let [exit_cx, exit_cy] = map_local_to_chart(*x0, *y0, *matrix, ex, ey);
                     if *chart != ChartKind::R2 && exit_cy < 0.0 {
@@ -214,48 +272,32 @@ pub fn plot_singularity_separatrices(
                         *chart,
                         [exit_cx, exit_cy],
                         [*x0, *y0],
-                        params.use_original_vf,
+                        use_original_vf,
                     );
                     let stable = if flip {
                         !reduced_stable
                     } else {
                         reduced_stable
                     };
-                    let dir = if stable { -1i8 } else { 1i8 };
-                    let mut local_pts = Vec::with_capacity(64);
-                    let steps = 40usize;
-                    let h = sign * t_exit / (steps as f64);
-                    let mut t = 0.0_f64;
-                    for i in 0..=steps {
-                        let s = branch.series.eval(&t);
-                        let (lx, ly) = if b_idx == 0 { (t, s) } else { (s, t) };
-                        let [cx, cy] = map_local_to_chart(*x0, *y0, *matrix, lx, ly);
-                        let sp = chart_to_sphere(cx, cy, *chart, sys.comp)?;
-                        local_pts.push(OrbitPoint {
-                            point: sp,
+                    let branch_index = specs.len();
+                    specs.push(BranchSpec {
+                        desc: SeparatrixBranchDesc {
+                            branch_index,
+                            kind: SeparatrixKind::from_flags(stable, false),
+                            source: SeparatrixSource::Hyperbolic,
                             chart: *chart,
-                            connected: i > 0,
-                            dir,
-                        });
-                        t += h;
-                    }
-                    let seed = local_pts
-                        .last()
-                        .map(|p| p.point)
-                        .unwrap_or_else(|| r2_to_sphere(*x0, *y0, sys.comp));
-                    let mut orbit = integrate_orbit(sys, seed, dir, params)?;
-                    if let Some(first) = orbit.points.first_mut() {
-                        first.connected = true;
-                    }
-                    local_pts.append(&mut orbit.points);
-                    orbit.points = local_pts;
-                    traces.push(SeparatrixTrace {
-                        origin: [*x0, *y0],
-                        chart: *chart,
-                        stable,
-                        is_center: false,
-                        sing_index: None,
-                        orbit,
+                            default_epsilon: *epsilon,
+                        },
+                        geometry: BranchGeometry::Taylor {
+                            x0: *x0,
+                            y0: *y0,
+                            matrix: *matrix,
+                            series: &branch.series,
+                            swapped,
+                            sign,
+                            reduced_stable,
+                            is_center: false,
+                        },
                     });
                 }
             }
@@ -273,7 +315,7 @@ pub fn plot_singularity_separatrices(
             ..
         } => {
             let hyp_stable = matches!(stype1, 2 | 4 | 6 | 8);
-            let mut branches: Vec<(&Poly1<f64>, bool, bool)> = Vec::new();
+            let mut branches: Vec<(&'a Poly1<f64>, bool, bool)> = Vec::new();
             if *chart == ChartKind::R2 {
                 branches.push((center_sep, false, false));
                 branches.push((hyperbolic_sep, hyp_stable, true));
@@ -286,6 +328,7 @@ pub fn plot_singularity_separatrices(
             }
             for (series, fixed_stable, swapped) in branches {
                 let t_exit = find_exit_parameter(series, *epsilon);
+                let is_center = !swapped;
                 for sign in [1.0_f64, -1.0_f64] {
                     let reduced_stable = if swapped {
                         fixed_stable
@@ -313,48 +356,36 @@ pub fn plot_singularity_separatrices(
                         *chart,
                         [exit_cx, exit_cy],
                         [*x0, *y0],
-                        params.use_original_vf,
+                        use_original_vf,
                     );
                     let stable = if flip {
                         !reduced_stable
                     } else {
                         reduced_stable
                     };
-                    let dir = if stable { -1i8 } else { 1i8 };
-                    let mut local_pts = Vec::with_capacity(64);
-                    let steps = 40usize;
-                    let h = sign * t_exit / (steps as f64);
-                    let mut t = 0.0_f64;
-                    for i in 0..=steps {
-                        let s = series.eval(&t);
-                        let (lx, ly) = if swapped { (s, t) } else { (t, s) };
-                        let [cx, cy] = map_local_to_chart(*x0, *y0, *matrix, lx, ly);
-                        let sp = chart_to_sphere(cx, cy, *chart, sys.comp)?;
-                        local_pts.push(OrbitPoint {
-                            point: sp,
+                    let branch_index = specs.len();
+                    specs.push(BranchSpec {
+                        desc: SeparatrixBranchDesc {
+                            branch_index,
+                            kind: SeparatrixKind::from_flags(stable, is_center),
+                            source: if is_center {
+                                SeparatrixSource::Center
+                            } else {
+                                SeparatrixSource::Hyperbolic
+                            },
                             chart: *chart,
-                            connected: i > 0,
-                            dir,
-                        });
-                        t += h;
-                    }
-                    let seed = local_pts
-                        .last()
-                        .map(|p| p.point)
-                        .unwrap_or_else(|| r2_to_sphere(*x0, *y0, sys.comp));
-                    let mut orbit = integrate_orbit(sys, seed, dir, params)?;
-                    if let Some(first) = orbit.points.first_mut() {
-                        first.connected = true;
-                    }
-                    local_pts.append(&mut orbit.points);
-                    orbit.points = local_pts;
-                    traces.push(SeparatrixTrace {
-                        origin: [*x0, *y0],
-                        chart: *chart,
-                        stable,
-                        is_center: !swapped,
-                        sing_index: None,
-                        orbit,
+                            default_epsilon: *epsilon,
+                        },
+                        geometry: BranchGeometry::Taylor {
+                            x0: *x0,
+                            y0: *y0,
+                            matrix: *matrix,
+                            series,
+                            swapped,
+                            sign,
+                            reduced_stable,
+                            is_center,
+                        },
                     });
                 }
             }
@@ -367,10 +398,10 @@ pub fn plot_singularity_separatrices(
             chart,
             ..
         } => {
+            let default_eps = (*epsilon).max(1e-6);
             for traj in trajectories {
                 let reduced_stable = matches!(traj.stype, 2 | 4 | 6 | 8 | 11 | 12 | 15 | 16);
-                let target_eps = (*epsilon).max(1e-6);
-                let t_exit = find_blowup_exit_parameter(traj, *x0, *y0, target_eps);
+                let t_exit = find_blowup_exit_parameter(traj, *x0, *y0, default_eps);
                 if t_exit <= 0.0 {
                     continue;
                 }
@@ -381,63 +412,270 @@ pub fn plot_singularity_separatrices(
                 if *chart != ChartKind::R2 && exit_cy < 0.0 {
                     continue;
                 }
-
-                let flip = gcf_is_negative(
-                    sys,
-                    *chart,
-                    [exit_cx, exit_cy],
-                    [*x0, *y0],
-                    params.use_original_vf,
-                );
+                let flip =
+                    gcf_is_negative(sys, *chart, [exit_cx, exit_cy], [*x0, *y0], use_original_vf);
                 let stable = if flip {
                     !reduced_stable
                 } else {
                     reduced_stable
                 };
-                let dir = if stable { -1i8 } else { 1i8 };
-
-                let mut local_pts = Vec::with_capacity(64);
-                let origin_sp = chart_to_sphere(*x0, *y0, *chart, sys.comp)?;
-                let steps = 40usize;
-                let h = t_exit / (steps as f64);
-                let mut t = 0.0_f64;
-                for i in 0..=steps {
-                    let [cx, cy] = if i == 0 {
-                        [*x0, *y0]
-                    } else {
-                        blow_down_point(traj, t)
-                    };
-                    if !cx.is_finite() || !cy.is_finite() || (*chart != ChartKind::R2 && cy < 0.0) {
-                        break;
-                    }
-                    let sp = chart_to_sphere(cx, cy, *chart, sys.comp)?;
-                    local_pts.push(OrbitPoint {
-                        point: sp,
+                let branch_index = specs.len();
+                specs.push(BranchSpec {
+                    desc: SeparatrixBranchDesc {
+                        branch_index,
+                        kind: SeparatrixKind::from_flags(stable, false),
+                        source: SeparatrixSource::Blowup,
                         chart: *chart,
-                        connected: i > 0,
-                        dir,
-                    });
-                    t += h;
-                }
-
-                let seed: SpherePoint = local_pts.last().map(|p| p.point).unwrap_or(origin_sp);
-                let mut orbit = integrate_orbit(sys, seed, dir, params)?;
-                if let Some(first) = orbit.points.first_mut() {
-                    first.connected = true;
-                }
-                local_pts.append(&mut orbit.points);
-                orbit.points = local_pts;
-                traces.push(SeparatrixTrace {
-                    origin: [*x0, *y0],
-                    chart: *chart,
-                    stable,
-                    is_center: false,
-                    sing_index: None,
-                    orbit,
+                        default_epsilon: default_eps,
+                    },
+                    geometry: BranchGeometry::Blowup {
+                        x0: *x0,
+                        y0: *y0,
+                        traj,
+                        reduced_stable,
+                    },
                 });
             }
         }
         _ => {}
+    }
+    specs
+}
+
+fn validate_epsilon_override(epsilon_override: Option<f64>) -> Result<(), OdeError> {
+    if let Some(eps) = epsilon_override {
+        if !eps.is_finite() || eps <= 0.0 {
+            return Err(OdeError::InvalidInput(
+                "separatrix epsilon must be finite and positive".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn integrate_branch_spec(
+    sys: &CompiledSystem,
+    spec: &BranchSpec<'_>,
+    epsilon_override: Option<f64>,
+    params: &IntParams,
+) -> Result<SeparatrixTrace, OdeError> {
+    validate_epsilon_override(epsilon_override)?;
+    let chart = spec.desc.chart;
+    let branch_index = spec.desc.branch_index;
+    match spec.geometry {
+        BranchGeometry::Taylor {
+            x0,
+            y0,
+            matrix,
+            series,
+            swapped,
+            sign,
+            reduced_stable,
+            is_center,
+        } => {
+            let effective_eps = epsilon_override.unwrap_or(spec.desc.default_epsilon);
+            let t_exit = find_exit_parameter(series, effective_eps);
+            let s_exit = series.eval(&(sign * t_exit));
+            let (ex, ey) = if swapped {
+                (s_exit, sign * t_exit)
+            } else {
+                (sign * t_exit, s_exit)
+            };
+            let [exit_cx, exit_cy] = map_local_to_chart(x0, y0, matrix, ex, ey);
+            if !exit_cx.is_finite() || !exit_cy.is_finite() {
+                return Err(OdeError::NonFinite(
+                    "separatrix exit point is non-finite".into(),
+                ));
+            }
+            if chart != ChartKind::R2 && exit_cy < 0.0 {
+                return Err(OdeError::InvalidInput(
+                    "separatrix exit point left chart half-plane".into(),
+                ));
+            }
+            let flip = gcf_is_negative(
+                sys,
+                chart,
+                [exit_cx, exit_cy],
+                [x0, y0],
+                params.use_original_vf,
+            );
+            let stable = if flip {
+                !reduced_stable
+            } else {
+                reduced_stable
+            };
+            let dir = if stable { -1i8 } else { 1i8 };
+            let mut local_pts = Vec::with_capacity(64);
+            let steps = 40usize;
+            let h = sign * t_exit / (steps as f64);
+            let mut t = 0.0_f64;
+            for i in 0..=steps {
+                let s = series.eval(&t);
+                let (lx, ly) = if swapped { (s, t) } else { (t, s) };
+                let [cx, cy] = map_local_to_chart(x0, y0, matrix, lx, ly);
+                if !cx.is_finite() || !cy.is_finite() || (chart != ChartKind::R2 && cy < 0.0) {
+                    break;
+                }
+                let sp = chart_to_sphere(cx, cy, chart, sys.comp)?;
+                local_pts.push(OrbitPoint {
+                    point: sp,
+                    chart,
+                    connected: i > 0,
+                    dir,
+                });
+                t += h;
+            }
+            let seed = local_pts
+                .last()
+                .map(|p| p.point)
+                .unwrap_or_else(|| r2_to_sphere(x0, y0, sys.comp));
+            let mut orbit = integrate_orbit(sys, seed, dir, params)?;
+            if local_pts.is_empty() {
+                local_pts = orbit.points;
+            } else {
+                local_pts.extend(orbit.points.into_iter().skip(1));
+            }
+            orbit.points = local_pts;
+            Ok(SeparatrixTrace {
+                origin: [x0, y0],
+                chart,
+                stable,
+                is_center,
+                sing_index: None,
+                branch_index: Some(branch_index),
+                epsilon: effective_eps,
+                orbit,
+            })
+        }
+        BranchGeometry::Blowup {
+            x0,
+            y0,
+            traj,
+            reduced_stable,
+        } => {
+            let effective_eps = epsilon_override
+                .unwrap_or(spec.desc.default_epsilon)
+                .max(1e-6);
+            let t_exit = find_blowup_exit_parameter(traj, x0, y0, effective_eps);
+            if t_exit <= 0.0 {
+                return Err(OdeError::InvalidInput(
+                    "blow-up separatrix exit parameter collapsed to zero".into(),
+                ));
+            }
+            let [exit_cx, exit_cy] = blow_down_point(traj, t_exit);
+            if !exit_cx.is_finite() || !exit_cy.is_finite() {
+                return Err(OdeError::NonFinite(
+                    "blow-up separatrix exit point is non-finite".into(),
+                ));
+            }
+            if chart != ChartKind::R2 && exit_cy < 0.0 {
+                return Err(OdeError::InvalidInput(
+                    "blow-up separatrix exit point left chart half-plane".into(),
+                ));
+            }
+            let flip = gcf_is_negative(
+                sys,
+                chart,
+                [exit_cx, exit_cy],
+                [x0, y0],
+                params.use_original_vf,
+            );
+            let stable = if flip {
+                !reduced_stable
+            } else {
+                reduced_stable
+            };
+            let dir = if stable { -1i8 } else { 1i8 };
+
+            let mut local_pts = Vec::with_capacity(64);
+            let origin_sp = chart_to_sphere(x0, y0, chart, sys.comp)?;
+            let steps = 40usize;
+            let h = t_exit / (steps as f64);
+            let mut t = 0.0_f64;
+            for i in 0..=steps {
+                let [cx, cy] = if i == 0 {
+                    [x0, y0]
+                } else {
+                    blow_down_point(traj, t)
+                };
+                if !cx.is_finite() || !cy.is_finite() || (chart != ChartKind::R2 && cy < 0.0) {
+                    break;
+                }
+                let sp = chart_to_sphere(cx, cy, chart, sys.comp)?;
+                local_pts.push(OrbitPoint {
+                    point: sp,
+                    chart,
+                    connected: i > 0,
+                    dir,
+                });
+                t += h;
+            }
+
+            let seed: SpherePoint = local_pts.last().map(|p| p.point).unwrap_or(origin_sp);
+            let mut orbit = integrate_orbit(sys, seed, dir, params)?;
+            if local_pts.is_empty() {
+                local_pts = orbit.points;
+            } else {
+                local_pts.extend(orbit.points.into_iter().skip(1));
+            }
+            orbit.points = local_pts;
+            Ok(SeparatrixTrace {
+                origin: [x0, y0],
+                chart,
+                stable,
+                is_center: false,
+                sing_index: None,
+                branch_index: Some(branch_index),
+                epsilon: effective_eps,
+                orbit,
+            })
+        }
+    }
+}
+
+/// Enumerate all integrable separatrix branches of a single singularity.
+pub fn list_singularity_branches(
+    sys: &CompiledSystem,
+    sing: &Singularity,
+    use_original_vf: bool,
+) -> Vec<SeparatrixBranchDesc> {
+    collect_branch_specs(sys, sing, use_original_vf)
+        .into_iter()
+        .map(|spec| spec.desc)
+        .collect()
+}
+
+/// Integrate a single separatrix branch of a singularity with an optional `epsilon` override.
+pub fn plot_single_separatrix(
+    sys: &CompiledSystem,
+    sing: &Singularity,
+    branch_index: usize,
+    epsilon_override: Option<f64>,
+    params: &IntParams,
+) -> Result<SeparatrixTrace, OdeError> {
+    params.validate()?;
+    validate_epsilon_override(epsilon_override)?;
+    let specs = collect_branch_specs(sys, sing, params.use_original_vf);
+    let spec = specs.get(branch_index).ok_or_else(|| {
+        OdeError::InvalidInput(format!(
+            "invalid separatrix branch index {branch_index} (count = {})",
+            specs.len()
+        ))
+    })?;
+    integrate_branch_spec(sys, spec, epsilon_override, params)
+}
+
+/// Integrate all separatrix branches of a single singularity.
+pub fn plot_singularity_separatrices(
+    sys: &CompiledSystem,
+    sing: &Singularity,
+    params: &IntParams,
+) -> Result<Vec<SeparatrixTrace>, OdeError> {
+    params.validate()?;
+    let specs = collect_branch_specs(sys, sing, params.use_original_vf);
+    let mut traces = Vec::with_capacity(specs.len());
+    for spec in &specs {
+        traces.push(integrate_branch_spec(sys, spec, None, params)?);
     }
     Ok(traces)
 }
@@ -494,10 +732,7 @@ pub fn continue_separatrix(
     };
     let dir = if last.dir < 0 { -1i8 } else { 1i8 };
     let mut ext = integrate_orbit(sys, last.point, dir, params)?;
-    if let Some(first) = ext.points.first_mut() {
-        first.connected = true;
-    }
-    trace.orbit.points.append(&mut ext.points);
+    trace.orbit.points.extend(ext.points.into_iter().skip(1));
     trace.orbit.crossings.append(&mut ext.crossings);
     trace.orbit.stop_reason = ext.stop_reason;
     Ok(())

@@ -21,6 +21,7 @@ pub use project::{
 pub use scene::{
     AutoPortraitDto, BendixsonDulacDto, CrossingDto, DirectionArrowDto, LimitCycleDto,
     LimitCycleSearchDto, OrbitDto, PoincareHopfDto, PolylineDto, ReturnMapSampleDto,
-    SaddleConnectionDto, SceneSnapshot, SingularityDto, StudyResult,
+    SaddleConnectionDto, SceneSnapshot, SeparatrixBranchInfo, SeparatrixUpdateDto, SingularityDto,
+    StudyResult,
 };
 pub use session::Session;

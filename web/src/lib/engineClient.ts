@@ -10,6 +10,8 @@ import type {
   PolylineDto,
   Project,
   SceneSnapshot,
+  SeparatrixBranchInfo,
+  SeparatrixUpdateDto,
   StudyResult,
   ViewSettings,
   WorkerRequest,
@@ -134,6 +136,41 @@ export class EngineClient {
 
   plotSingularitySeparatrices(singIndex: number, view?: ViewSettings): Promise<OrbitDto[]> {
     return this.call({ op: 'plot_singularity_separatrices', singIndex, view });
+  }
+
+  listSingularityBranches(singIndex: number): Promise<SeparatrixBranchInfo[]> {
+    return this.call({ op: 'list_singularity_branches', singIndex });
+  }
+
+  plotSingleSeparatrix(
+    singIndex: number,
+    branchIndex: number,
+    epsilonOverride?: number | null,
+    view?: ViewSettings,
+  ): Promise<SeparatrixUpdateDto> {
+    return this.call({
+      op: 'plot_single_separatrix',
+      singIndex,
+      branchIndex,
+      epsilonOverride,
+      view,
+    });
+  }
+
+  continueSeparatrixBranch(
+    singIndex: number,
+    branchIndex: number,
+    view?: ViewSettings,
+  ): Promise<SeparatrixUpdateDto> {
+    return this.call({ op: 'continue_separatrix_branch', singIndex, branchIndex, view });
+  }
+
+  removeSeparatrixBranch(
+    singIndex: number,
+    branchIndex: number,
+    view?: ViewSettings,
+  ): Promise<SeparatrixUpdateDto> {
+    return this.call({ op: 'remove_separatrix_branch', singIndex, branchIndex, view });
   }
 
   computeArbitraryCurve(

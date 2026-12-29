@@ -55,6 +55,28 @@ fn session_full_json_workflow() {
     let one: Vec<OrbitDto> = serde_json::from_str(&one_raw).unwrap();
     assert!(!one.is_empty());
 
+    // Per-branch separatrix shims
+    let branches_raw =
+        shim::list_singularity_branches_json(&session, idx).expect("list_singularity_branches");
+    let branches: Vec<p4_engine::SeparatrixBranchInfo> =
+        serde_json::from_str(&branches_raw).unwrap();
+    assert_eq!(branches.len(), one.len());
+    let upd_raw = shim::plot_single_separatrix_json(&mut session, idx, 0, Some(0.05), None)
+        .expect("plot_single_separatrix");
+    let upd: p4_engine::SeparatrixUpdateDto = serde_json::from_str(&upd_raw).unwrap();
+    assert!(upd.branches[0].plotted);
+    let cont_b_raw = shim::continue_separatrix_branch_json(&mut session, idx, 0, None)
+        .expect("continue_separatrix_branch");
+    let cont_b: p4_engine::SeparatrixUpdateDto = serde_json::from_str(&cont_b_raw).unwrap();
+    assert!(cont_b.branches[0].point_count >= upd.branches[0].point_count);
+    let rm_raw = shim::remove_separatrix_branch_json(&mut session, idx, 0, None)
+        .expect("remove_separatrix_branch");
+    let rm: p4_engine::SeparatrixUpdateDto = serde_json::from_str(&rm_raw).unwrap();
+    assert!(!rm.branches[0].plotted);
+    assert!(shim::plot_single_separatrix_json(&mut session, idx, 99, None, None).is_err());
+    assert!(shim::plot_single_separatrix_json(&mut session, idx, 0, Some(-1.0), None).is_err());
+    assert!(shim::continue_separatrix_branch_json(&mut session, idx, 0, None).is_err());
+
     // Arbitrary curve and isocline
     let curve_raw = shim::compute_arbitrary_curve_json(
         &mut session,

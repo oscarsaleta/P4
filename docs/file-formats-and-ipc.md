@@ -63,9 +63,11 @@ Canonical schema defined in [`crates/p4-engine/src/project.rs`](../crates/p4-eng
 - `study.precision` / `study.precision0`: `study.precision` is the zero-test tolerance exponent $10^{-n}$ (legacy P4 *Accuracy*, default `8`). `study.precision0` is retained for schema compatibility, while the engine always uses automatic arbitrary-precision `MpFloat` working digits (`precision0 = 0`, i.e., `max(2 * precision + 20, 40)`).
 - `view.kind`: `"disc"` | `"plane"` | `"u1"` | `"u2"` | `"v1"` | `"v2"`.
 - `vf_regions` / `curve_regions`: `{ "index": usize, "signs": Vec<-1 | 1> }` where `signs.len() == separating_curves.len()`.
-- Scene output DTOs (`StudyResult`, `SingularityDto`, `PoincareHopfDto`, `BendixsonDulacDto`, `OrbitDto`, `PolylineDto`, `CrossingDto`, `LimitCycleDto`, `LimitCycleSearchDto`, `ReturnMapSampleDto`, `DirectionArrowDto`, `SaddleConnectionDto`, `AutoPortraitDto`) are defined in [`crates/p4-engine/src/scene.rs`](../crates/p4-engine/src/scene.rs).
+- Scene output DTOs (`StudyResult`, `SingularityDto`, `PoincareHopfDto`, `BendixsonDulacDto`, `OrbitDto`, `PolylineDto`, `CrossingDto`, `LimitCycleDto`, `LimitCycleSearchDto`, `ReturnMapSampleDto`, `DirectionArrowDto`, `SaddleConnectionDto`, `AutoPortraitDto`, `SeparatrixBranchInfo`, `SeparatrixUpdateDto`) are defined in [`crates/p4-engine/src/scene.rs`](../crates/p4-engine/src/scene.rs).
   - `StudyResult` includes optional default-backed diagnostics: `poincare_hopf`, `hamiltonian`, and `bendixson_dulac`.
   - `SingularityDto` includes `poincare_index` and supports `kind: "pseudo_equilibrium" | "fold_point"` for piecewise Filippov boundaries.
+  - `OrbitDto` includes optional default-backed `sing_index` and `branch_index` identifiers linking separatrix traces back to their owning singularity and branch.
+  - `SeparatrixBranchInfo` reports per-branch metadata and live status (`sing_index`, `branch_index`, `kind`, `source`, `chart`, `default_epsilon`, `active_epsilon`, `plotted`, `stop_reason`, `point_count`); `SeparatrixUpdateDto` bundles updated `separatrices`, `connections`, and `branches` after per-branch plot, continue, or remove operations.
   - `PolylineDto` includes optional `filippov_mode` (`"crossing" | "sliding" | "escaping" | "tangent"`), `sep_kind` (`"stable" | "unstable" | "center_stable" | "center_unstable"`), and `flow_dir` (`1 | -1`, default `1`).
   - `LimitCycleDto` includes `seed_view` and physical `period`.
   - `SceneSnapshot` includes `connections: Vec<SaddleConnectionDto>`.

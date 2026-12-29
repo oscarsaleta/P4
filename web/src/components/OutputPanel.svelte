@@ -2,6 +2,7 @@
   import ExpandIcon from './ExpandIcon.svelte';
   import MathFormula from './MathFormula.svelte';
   import { exprToLatex, parseStudyLogLines } from '../lib/mathLatex';
+  import { hasSeparatrixBranchesKind } from '../lib/separatrixInspector';
   import type { SaddleConnectionDto, StudyResult } from '../lib/types';
 
   interface Props {
@@ -11,7 +12,9 @@
     expanded?: boolean;
     ontoggleexpand?: () => void;
     highlightedSingularityIndex?: number | null;
+    selectedSingularityIndex?: number | null;
     onhoversingularity?: (index: number | null) => void;
+    onselectsep?: (index: number) => void;
   }
 
   let {
@@ -21,7 +24,9 @@
     expanded = false,
     ontoggleexpand,
     highlightedSingularityIndex = null,
+    selectedSingularityIndex = null,
     onhoversingularity,
+    onselectsep,
   }: Props = $props();
 
   let rawLogs = $state(false);
@@ -156,12 +161,16 @@
       {#if studyResult && studyResult.singularities.length > 0}
         <table>
           <thead>
-            <tr><th>#</th><th>Chart</th><th>Coords</th><th>Type</th><th>Stability</th><th>Index</th><th>Details</th></tr>
+            <tr><th>#</th><th>Chart</th><th>Coords</th><th>Type</th><th>Stability</th><th>Index</th><th>Sep.</th><th>Details</th></tr>
           </thead>
           <tbody>
             {#each studyResult.singularities as s}
               <tr
-                class={{ highlighted: highlightedSingularityIndex === s.index }}
+                class={{
+                  highlighted:
+                    highlightedSingularityIndex === s.index ||
+                    selectedSingularityIndex === s.index,
+                }}
                 tabindex="0"
                 onpointerenter={() => onhoversingularity?.(s.index)}
                 onpointerleave={() => onhoversingularity?.(null)}
@@ -174,6 +183,25 @@
                 <td>{s.kind.replace('_', ' ')}</td>
                 <td>{s.stability ?? '—'}</td>
                 <td class="mono">{s.poincare_index ?? '—'}</td>
+                <td>
+                  {#if onselectsep && hasSeparatrixBranchesKind(s.kind)}
+                    <button
+                      type="button"
+                      class={{
+                        small: true,
+                        'sep-btn': true,
+                        primary: selectedSingularityIndex === s.index,
+                      }}
+                      title="Inspect and integrate separatrices one by one"
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        onselectsep(s.index);
+                      }}
+                    >Sep.</button>
+                  {:else}
+                    —
+                  {/if}
+                </td>
                 <td class="detail">{s.label}</td>
               </tr>
             {/each}
@@ -310,6 +338,12 @@
   .detail {
     max-inline-size: 28rem;
     color: var(--muted);
+  }
+
+  .sep-btn {
+    padding: 0.1rem 0.35rem;
+    font-size: 0.72rem;
+    white-space: nowrap;
   }
 
   tbody tr {
