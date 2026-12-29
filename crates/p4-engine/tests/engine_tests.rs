@@ -1340,3 +1340,221 @@ fn study_settings_default_precision_is_8_and_preserves_explicit_values() {
     let explicit: p4_engine::StudySettings = serde_json::from_str(r#"{"precision": 15}"#).unwrap();
     assert_eq!(explicit.precision, 15);
 }
+
+#[test]
+fn ex02_per_branch_separatrix_stepping_and_epsilon_override() {
+    let inp = [
+        "0",
+        "1",
+        "2",
+        "0.01",
+        "0",
+        "6",
+        "10",
+        "20",
+        "4",
+        "1",
+        "1",
+        "a*x^3+b*x^2*y+c*x*y^2+y^4",
+        "a*x^2*y+b*x*y^2+c*y^3",
+        "0",
+        "3",
+        "a",
+        "1",
+        "b",
+        "2",
+        "c",
+        "-1",
+    ]
+    .join("\r\n");
+    let proj = import_inp(&inp).unwrap();
+    let mut session = Session::new(proj).unwrap();
+    let study = session.study(&mut |_, _| {}, &|| false).unwrap();
+    let origin = study
+        .singularities
+        .iter()
+        .find(|s| s.chart == "R2" && s.x0.hypot(s.y0) < 1e-6)
+        .expect("R2 origin singularity");
+
+    let branches = session.list_singularity_branches(origin.index).unwrap();
+    assert!(
+        !branches.is_empty(),
+        "expected blow-up branches at R2 (0,0)"
+    );
+    assert!(branches.iter().all(|b| !b.plotted && b.source == "blowup"));
+
+    let max_dist = |dto: &p4_engine::OrbitDto| {
+        dto.segments
+            .iter()
+            .flat_map(|s| s.points.iter())
+            .map(|p| p[0].hypot(p[1]))
+            .fold(0.0_f64, f64::max)
+    };
+
+    // Default epsilon = 0.01 stalls near origin
+    let upd_def = session
+        .plot_single_separatrix(origin.index, 0, None, None)
+        .unwrap();
+    assert_eq!(upd_def.separatrices.len(), 1);
+    assert_eq!(
+        upd_def.branches[0].stop_reason.as_deref(),
+        Some("max_points")
+    );
+    let d_def = max_dist(&upd_def.separatrices[0]);
+
+    // Larger epsilon_override replaces in place (still 1 trace) and escapes further
+    let upd_big = session
+        .plot_single_separatrix(origin.index, 0, Some(0.15), None)
+        .unwrap();
+    assert_eq!(upd_big.separatrices.len(), 1);
+    assert!((upd_big.branches[0].active_epsilon - 0.15).abs() < 1e-12);
+    let d_big = max_dist(&upd_big.separatrices[0]);
+    assert!(
+        d_big > d_def * 2.0,
+        "expected epsilon=0.15 branch to escape much further than default (d_big={d_big}, d_def={d_def})"
+    );
+
+    // Continuing extends point count
+    let pts_before = upd_big.branches[0].point_count;
+    let upd_cont = session
+        .continue_separatrix_branch(origin.index, 0, None)
+        .unwrap();
+    assert!(
+        upd_cont.branches[0].point_count > pts_before,
+        "expected continue_separatrix_branch to extend point count"
+    );
+
+    // Removing clears just that branch
+    let upd_rm = session
+        .remove_separatrix_branch(origin.index, 0, None)
+        .unwrap();
+    assert!(upd_rm.separatrices.is_empty());
+    assert!(!upd_rm.branches[0].plotted);
+}
+
+#[test]
+fn aa16_center_manifold_branch_responds_to_epsilon_override() {
+    let inp = [
+        "0",
+        "1",
+        "8",
+        "0.00001",
+        "0",
+        "6",
+        "10",
+        "20",
+        "4",
+        "1",
+        "1",
+        "g*x^2+2*h*x*y+(n-g-2*h)*y^2",
+        "y+cl*x^2+(2*g+2*h-2*cl-n)*x*y+(2*h+cl+2*(n-g-2*h))*y^2+a*(g*x^2+2*h*x*y+(n-g-2*h)*y^2)",
+        "0",
+        "5",
+        "g",
+        "1",
+        "h",
+        "3",
+        "cl",
+        "11/5",
+        "n",
+        "(g+h)^2/g",
+        "a",
+        "0.001",
+    ]
+    .join("\r\n");
+    let proj = import_inp(&inp).unwrap();
+    let mut session = Session::new(proj).unwrap();
+    let study = session.study(&mut |_, _| {}, &|| false).unwrap();
+    let origin = study
+        .singularities
+        .iter()
+        .find(|s| s.chart == "R2" && s.x0.hypot(s.y0) < 1e-6)
+        .expect("R2 origin semi-elementary singularity");
+
+    let branches = session.list_singularity_branches(origin.index).unwrap();
+    let center_idx = branches
+        .iter()
+        .find(|b| b.source == "center")
+        .expect("center branch at AA16 origin")
+        .branch_index;
+
+    let max_dist = |dto: &p4_engine::OrbitDto| {
+        dto.segments
+            .iter()
+            .flat_map(|s| s.points.iter())
+            .map(|p| p[0].hypot(p[1]))
+            .fold(0.0_f64, f64::max)
+    };
+
+    let upd_tiny = session
+        .plot_single_separatrix(origin.index, center_idx, None, None)
+        .unwrap();
+    let d_tiny = max_dist(&upd_tiny.separatrices[0]);
+
+    let upd_larger = session
+        .plot_single_separatrix(origin.index, center_idx, Some(0.02), None)
+        .unwrap();
+    assert_eq!(upd_larger.separatrices.len(), 1);
+    let d_larger = max_dist(&upd_larger.separatrices[0]);
+    assert!(
+        d_larger > d_tiny * 5.0,
+        "expected center branch with epsilon=0.02 to escape further than epsilon=1e-5 (d_larger={d_larger}, d_tiny={d_tiny})"
+    );
+}
+
+#[test]
+fn per_branch_duffing_updates_connections_and_avoids_duplicates() {
+    let mut proj = Project::default();
+    proj.vector_fields[0].xdot = "y".to_owned();
+    proj.vector_fields[0].ydot = "x - x^2".to_owned();
+    proj.integration.max_points = 1200;
+    proj.integration.h_max = 0.05;
+    let mut session = Session::new(proj).unwrap();
+    let study = session.study(&mut |_, _| {}, &|| false).unwrap();
+    let saddle = study
+        .singularities
+        .iter()
+        .find(|s| !s.is_infinite && s.kind == "saddle")
+        .expect("Duffing saddle at origin");
+
+    let branches = session.list_singularity_branches(saddle.index).unwrap();
+    assert_eq!(branches.len(), 4);
+
+    let mut last_upd = None;
+    for b in &branches {
+        last_upd = Some(
+            session
+                .plot_single_separatrix(saddle.index, b.branch_index, None, None)
+                .unwrap(),
+        );
+    }
+    let upd = last_upd.unwrap();
+    assert_eq!(upd.separatrices.len(), 4);
+    assert!(
+        upd.connections.iter().any(|c| c.kind == "homoclinic"),
+        "expected homoclinic connection once all 4 Duffing branches are plotted"
+    );
+
+    // Plotting the same singularity twice replaces traces instead of duplicating
+    let first_call = session
+        .plot_singularity_separatrices(saddle.index, None)
+        .unwrap();
+    let second_call = session
+        .plot_singularity_separatrices(saddle.index, None)
+        .unwrap();
+    assert_eq!(first_call.len(), 4);
+    assert_eq!(second_call.len(), 4);
+    let full = session.project_full_scene(&session.project().view).unwrap();
+    assert_eq!(full.separatrices.len(), 4);
+
+    // Removing one branch clears the homoclinic connection
+    let after_rm = session
+        .remove_separatrix_branch(saddle.index, 0, None)
+        .unwrap();
+    assert_eq!(after_rm.separatrices.len(), 3);
+    assert_eq!(
+        after_rm.connections.len(),
+        0,
+        "expected homoclinic connection cleared when one forming branch is removed"
+    );
+}

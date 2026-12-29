@@ -30,6 +30,12 @@
     syncOnRemoveVf,
   } from './lib/piecewiseRegions';
   import { resolveShortcut } from './lib/shortcuts';
+  import {
+    findSelectedSeparatrixIndex,
+    formatEpsilonInput,
+    nextBranchIndex,
+    parseEpsilonInput,
+  } from './lib/separatrixInspector';
   import { decodeProjectFromHash, encodeProjectToHash } from './lib/urlState';
   import { sanitizeViewSettings } from './lib/viewBounds';
   import {
@@ -79,6 +85,8 @@
     type PolylineDto,
     type Project,
     type SaddleConnectionDto,
+    type SeparatrixBranchInfo,
+    type SeparatrixUpdateDto,
     type StudyResult,
     type ViewSettings,
   } from './lib/types';
@@ -179,7 +187,25 @@
   let dismissedUpdateVersion = $state<string | null>(null);
   let updateCheckTimer: ReturnType<typeof setTimeout> | null = null;
   let hoveredSingularityIndex = $state<number | null>(null);
+  let selectedSingIndex = $state<number | null>(null);
+  let selectedBranchIndex = $state<number | null>(null);
+  let selectedBranches = $state.raw<SeparatrixBranchInfo[]>([]);
+  let sepEpsilonInput = $state('0.01');
   let undoHistory: UndoKind[] = [];
+
+  const selectedSingularity = $derived(
+    selectedSingIndex === null
+      ? null
+      : (studyResult?.singularities.find((s) => s.index === selectedSingIndex) ?? null),
+  );
+  const selectedSeparatrixIndex = $derived(
+    findSelectedSeparatrixIndex(separatrices, selectedSingIndex, selectedBranchIndex),
+  );
+  const selectedSeparatrixTarget = $derived(
+    selectedSingIndex !== null && selectedBranchIndex !== null
+      ? { singIndex: selectedSingIndex, branchIndex: selectedBranchIndex }
+      : null,
+  );
 
   const visibleTopBarUpdate = $derived(
     updateResult?.status === 'update_available' &&
@@ -433,6 +459,10 @@
     lcDraftPoint = null;
     lcPendingR2 = null;
     hoveredSingularityIndex = null;
+    selectedSingIndex = null;
+    selectedBranchIndex = null;
+    selectedBranches = [];
+    sepEpsilonInput = formatEpsilonInput(project.study.epsilon);
     undoHistory = [];
     overlayKey += 1;
   }
@@ -661,6 +691,223 @@
     }
   }
 
+  async function refreshSelectedBranches(): Promise<void> {
+    if (!studyResult || selectedSingIndex === null) {
+      selectedBranches = [];
+      return;
+    }
+    try {
+      const branches = await engine.listSingularityBranches(selectedSingIndex);
+      selectedBranches = branches;
+      if (branches.length === 0) {
+        selectedBranchIndex = null;
+      } else if (
+        selectedBranchIndex === null ||
+        !branches.some((b) => b.branch_index === selectedBranchIndex)
+      ) {
+        selectedBranchIndex = branches[0].branch_index;
+        sepEpsilonInput = formatEpsilonInput(branches[0].active_epsilon);
+      }
+    } catch {
+      selectedBranches = [];
+    }
+  }
+
+  function applySeparatrixUpdate(upd: SeparatrixUpdateDto): void {
+    separatrices = upd.separatrices;
+    connections = upd.connections;
+    selectedBranches = upd.branches;
+    overlayKey += 1;
+  }
+
+  async function selectSingularityForSep(singIndex: number): Promise<void> {
+    if (!studyResult || busy) return;
+    errorMsg = null;
+    try {
+      const branches = await engine.listSingularityBranches(singIndex);
+      selectedSingIndex = singIndex;
+      selectedBranches = branches;
+      if (branches.length > 0) {
+        selectedBranchIndex = branches[0].branch_index;
+        sepEpsilonInput = formatEpsilonInput(branches[0].active_epsilon);
+      } else {
+        selectedBranchIndex = null;
+        sepEpsilonInput = formatEpsilonInput(project.study.epsilon);
+      }
+      sidebarTab = 'tools';
+      if (expandedPanel === 'output') {
+        expandedPanel = 'none';
+      }
+      statusMsg =
+        branches.length > 0
+          ? `Selected singularity #${singIndex} (${branches.length} branch${branches.length === 1 ? '' : 'es'})`
+          : `Singularity #${singIndex} has no separatrix branches`;
+    } catch (err) {
+      if (!(err instanceof CancelledError)) {
+        errorMsg = err instanceof Error ? err.message : String(err);
+      }
+    }
+  }
+
+  function closeSepInspector(): void {
+    selectedSingIndex = null;
+    selectedBranchIndex = null;
+    selectedBranches = [];
+  }
+
+  function selectBranch(branchIndex: number): void {
+    selectedBranchIndex = branchIndex;
+    const info = selectedBranches.find((b) => b.branch_index === branchIndex);
+    if (info) {
+      sepEpsilonInput = formatEpsilonInput(info.active_epsilon);
+    }
+  }
+
+  async function integrateSelectedBranch(targetBranchIndex?: number): Promise<void> {
+    if (!studyResult || busy || selectedSingIndex === null) return;
+    const bIdx = targetBranchIndex ?? selectedBranchIndex;
+    if (bIdx === null) return;
+    const eps = parseEpsilonInput(sepEpsilonInput);
+    if (eps === null) {
+      errorMsg = 'Separatrix epsilon must be a positive finite number.';
+      return;
+    }
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    statusMsg = `Integrating branch #${bIdx + 1} of singularity #${selectedSingIndex}...`;
+    try {
+      if (!(await syncIntegration())) {
+        statusMsg = 'Invalid integration parameters';
+        return;
+      }
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const upd = await engine.plotSingleSeparatrix(selectedSingIndex, bIdx, eps, view);
+      selectedBranchIndex = bIdx;
+      autoSepsActive = false;
+      autoPortraitActive = false;
+      applySeparatrixUpdate(upd);
+      const info = upd.branches.find((b) => b.branch_index === bIdx);
+      statusMsg = info
+        ? `Branch #${bIdx + 1} (#${selectedSingIndex}): ${info.point_count} pts (${info.stop_reason ?? 'done'})`
+        : `Plotted branch #${bIdx + 1} of singularity #${selectedSingIndex}`;
+    } catch (err) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function continueSelectedBranch(): Promise<void> {
+    if (!studyResult || busy || selectedSingIndex === null || selectedBranchIndex === null) return;
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    statusMsg = `Continuing branch #${selectedBranchIndex + 1} of singularity #${selectedSingIndex}...`;
+    try {
+      if (!(await syncIntegration())) {
+        statusMsg = 'Invalid integration parameters';
+        return;
+      }
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const upd = await engine.continueSeparatrixBranch(
+        selectedSingIndex,
+        selectedBranchIndex,
+        view,
+      );
+      applySeparatrixUpdate(upd);
+      const info = upd.branches.find((b) => b.branch_index === selectedBranchIndex);
+      statusMsg = info
+        ? `Continued branch #${selectedBranchIndex + 1} (#${selectedSingIndex}): ${info.point_count} pts (${info.stop_reason ?? 'done'})`
+        : `Continued branch #${selectedBranchIndex + 1}`;
+    } catch (err) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  function selectNextBranch(): void {
+    const nextIdx = nextBranchIndex(selectedBranchIndex, selectedBranches.length);
+    if (nextIdx === null) return;
+    selectBranch(nextIdx);
+  }
+
+  async function integrateNextBranch(): Promise<void> {
+    const nextIdx = nextBranchIndex(selectedBranchIndex, selectedBranches.length);
+    if (nextIdx === null) return;
+    await integrateSelectedBranch(nextIdx);
+  }
+
+  async function removeSelectedBranch(): Promise<void> {
+    if (!studyResult || busy || selectedSingIndex === null || selectedBranchIndex === null) return;
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    try {
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const upd = await engine.removeSeparatrixBranch(
+        selectedSingIndex,
+        selectedBranchIndex,
+        view,
+      );
+      applySeparatrixUpdate(upd);
+      statusMsg = `Removed branch #${selectedBranchIndex + 1} of singularity #${selectedSingIndex}`;
+    } catch (err) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function plotAllSepsForSelectedSingularity(): Promise<void> {
+    if (!studyResult || busy || selectedSingIndex === null) return;
+    busy = true;
+    progress = null;
+    errorMsg = null;
+    statusMsg = `Integrating all separatrices for singularity #${selectedSingIndex}...`;
+    try {
+      if (!(await syncIntegration())) {
+        statusMsg = 'Invalid integration parameters';
+        return;
+      }
+      const view = $state.snapshot(project.view) as ViewSettings;
+      const seps = await engine.plotSingularitySeparatrices(selectedSingIndex, view);
+      const snap = await engine.projectFullScene(view);
+      separatrices = snap.separatrices;
+      connections = snap.connections ?? [];
+      selectedBranches = await engine.listSingularityBranches(selectedSingIndex);
+      autoSepsActive = false;
+      autoPortraitActive = false;
+      overlayKey += 1;
+      statusMsg = `Plotted ${seps.length} separatrix branch(es) for singularity #${selectedSingIndex}`;
+    } catch (err) {
+      if (err instanceof CancelledError) {
+        statusMsg = 'Cancelled';
+      } else {
+        errorMsg = err instanceof Error ? err.message : String(err);
+        statusMsg = 'Error';
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
   async function plotAllSeps(): Promise<void> {
     if (!studyResult || busy) return;
     busy = true;
@@ -678,6 +925,7 @@
       autoSepsActive = true;
       const snap = await engine.projectFullScene(view);
       connections = snap.connections ?? [];
+      await refreshSelectedBranches();
       overlayKey += 1;
       statusMsg =
         connections.length > 0
@@ -715,6 +963,7 @@
       autoSepsActive = true;
       orbitSeeds = [];
       undoHistory = removeUndoEntriesByKind(undoHistory, 'orbit');
+      await refreshSelectedBranches();
       overlayKey += 1;
       statusMsg =
         connections.length > 0
@@ -889,25 +1138,16 @@
   async function onCanvasClick(pt: { u: number; v: number; r2: [number, number] | null }): Promise<void> {
     if (!studyResult || busy || toolMode === 'pan') return;
     if (toolMode === 'pick_sep') {
-      busy = true;
-      progress = null;
       errorMsg = null;
-      statusMsg = 'Integrating singularity separatrices...';
+      statusMsg = 'Selecting singularity...';
       try {
-        if (!(await syncIntegration())) {
-          statusMsg = 'Invalid integration parameters';
-          return;
-        }
         const view = $state.snapshot(project.view) as ViewSettings;
         const idx = await engine.findNearestSingularity(pt.u, pt.v, view);
         if (idx === null) {
           statusMsg = 'No singularity near click';
           return;
         }
-        const seps = await engine.plotSingularitySeparatrices(idx, view);
-        separatrices = [...separatrices, ...seps];
-        overlayKey += 1;
-        statusMsg = `Plotted ${seps.length} separatrix branch(es) for singularity #${idx}`;
+        await selectSingularityForSep(idx);
       } catch (err) {
         if (err instanceof CancelledError) {
           statusMsg = 'Cancelled';
@@ -915,8 +1155,6 @@
           errorMsg = err instanceof Error ? err.message : String(err);
           statusMsg = 'Error';
         }
-      } finally {
-        busy = false;
       }
       return;
     }
@@ -985,6 +1223,9 @@
       lcDraftPoint = null;
       lcPendingR2 = null;
       hoveredSingularityIndex = null;
+      selectedSingIndex = null;
+      selectedBranchIndex = null;
+      selectedBranches = [];
       const nextUndo: UndoKind[] = [];
       if (autoPortraitActive) {
         const ap = await engine.autoPortrait(undefined, view);
@@ -1360,6 +1601,7 @@
     showFlowArrows,
     connections,
     highlightedSingularityIndex: hoveredSingularityIndex,
+    selectedSeparatrixIndex,
   });
 </script>
 
@@ -1448,9 +1690,14 @@
             {busy}
             {integrationError}
             bind:integration={project.integration}
+            palette={project.colors}
             orbitsCount={orbits.length}
             separatricesCount={separatrices.length}
             {connections}
+            {selectedSingularity}
+            {selectedBranches}
+            {selectedBranchIndex}
+            bind:sepEpsilonInput
             {arbitraryCurveCount}
             {isoclineCount}
             {limitCycles}
@@ -1475,7 +1722,15 @@
             onclearorbits={async () => { await engine.clearOrbits(); orbits = []; orbitSeeds = []; autoPortraitActive = false; undoHistory = undoHistory.filter((k) => k !== 'orbit'); overlayKey += 1; }}
             onautoportrait={runAutoPortrait}
             onplotallseps={plotAllSeps}
-            onclearseps={async () => { await engine.clearSeparatrices(); separatrices = []; connections = []; autoSepsActive = false; autoPortraitActive = false; overlayKey += 1; }}
+            onclearseps={async () => { await engine.clearSeparatrices(); separatrices = []; connections = []; autoSepsActive = false; autoPortraitActive = false; await refreshSelectedBranches(); overlayKey += 1; }}
+            onclosesepsinspector={closeSepInspector}
+            onselectbranch={selectBranch}
+            onintegratebranch={() => integrateSelectedBranch()}
+            oncontinuebranch={continueSelectedBranch}
+            onselectnextbranch={selectNextBranch}
+            onintegratenextbranch={integrateNextBranch}
+            onremovebranch={removeSelectedBranch}
+            onplotallforpoint={plotAllSepsForSelectedSingularity}
             onplotcurve={plotCurve}
             onundocurve={undoArbitraryCurve}
             onclearcurves={async () => { await engine.clearArbitraryCurves(); arbitraryCurves = []; arbitraryCurveCount = 0; undoHistory = undoHistory.filter((k) => k !== 'curve'); overlayKey += 1; }}
@@ -1576,6 +1831,7 @@
               {overlayKey}
               {showFlowArrows}
               highlightedSingularityIndex={hoveredSingularityIndex}
+              {selectedSeparatrixTarget}
               onhoversingularity={(idx) => (hoveredSingularityIndex = idx)}
               onclose={(id) => (zoomWindows = zoomWindows.filter((z) => z.id !== id))}
               onupdateview={(id, view) => (zoomWindows = zoomWindows.map((z) => (z.id === id ? { ...z, view } : z)))}
@@ -1600,7 +1856,9 @@
           expanded={expandedPanel === 'output'}
           ontoggleexpand={toggleOutputExpanded}
           highlightedSingularityIndex={hoveredSingularityIndex}
+          selectedSingularityIndex={selectedSingIndex}
           onhoversingularity={(idx) => (hoveredSingularityIndex = idx)}
+          onselectsep={(idx) => void selectSingularityForSep(idx)}
         />
       </div>
     </section>

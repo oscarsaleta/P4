@@ -1,6 +1,7 @@
 <script lang="ts">
   import PlotCanvas from './PlotCanvas.svelte';
   import { CancelledError, type EngineClient } from '../lib/engineClient';
+  import { findSelectedSeparatrixIndex } from '../lib/separatrixInspector';
   import { parseBoundInput, sanitizeViewSettings } from '../lib/viewBounds';
   import type {
     ColorPalette,
@@ -18,6 +19,7 @@
     overlayKey: number;
     showFlowArrows?: boolean;
     highlightedSingularityIndex?: number | null;
+    selectedSeparatrixTarget?: { singIndex: number; branchIndex: number } | null;
     onhoversingularity?: (index: number | null) => void;
     onclose: (id: number) => void;
     onupdateview: (id: number, view: ViewSettings) => void;
@@ -32,6 +34,7 @@
     overlayKey,
     showFlowArrows = true,
     highlightedSingularityIndex = null,
+    selectedSeparatrixTarget = null,
     onhoversingularity,
     onclose,
     onupdateview,
@@ -92,6 +95,11 @@
     palette,
     showFlowArrows,
     highlightedSingularityIndex,
+    selectedSeparatrixIndex: findSelectedSeparatrixIndex(
+      localScene?.separatrices ?? [],
+      selectedSeparatrixTarget?.singIndex ?? null,
+      selectedSeparatrixTarget?.branchIndex ?? null,
+    ),
   });
 
   const kinds: { value: ViewKind; label: string }[] = [

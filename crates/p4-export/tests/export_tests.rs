@@ -230,6 +230,8 @@ fn png_handles_extreme_offscreen_coords_without_overflow_panic() {
         }],
         crossings: Vec::new(),
         stop_reason: "max_points".into(),
+        sing_index: None,
+        branch_index: None,
     });
     let opts = ExportOptions {
         width: 400,
@@ -650,6 +652,8 @@ fn degenerate_inf_and_center_separatrix_export_across_all_formats() {
         ],
         crossings: Vec::new(),
         stop_reason: "max_points".to_owned(),
+        sing_index: None,
+        branch_index: None,
     });
 
     let opts = ExportOptions {

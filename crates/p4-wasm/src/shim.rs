@@ -108,6 +108,56 @@ pub fn auto_portrait_json(
     serde_json::to_string(&dto).map_err(|e| e.to_string())
 }
 
+pub fn list_singularity_branches_json(
+    session: &Session,
+    sing_index: usize,
+) -> Result<String, String> {
+    let branches = session
+        .list_singularity_branches(sing_index)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&branches).map_err(|e| e.to_string())
+}
+
+pub fn plot_single_separatrix_json(
+    session: &mut Session,
+    sing_index: usize,
+    branch_index: usize,
+    epsilon_override: Option<f64>,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dto = session
+        .plot_single_separatrix(sing_index, branch_index, epsilon_override, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dto).map_err(|e| e.to_string())
+}
+
+pub fn continue_separatrix_branch_json(
+    session: &mut Session,
+    sing_index: usize,
+    branch_index: usize,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dto = session
+        .continue_separatrix_branch(sing_index, branch_index, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dto).map_err(|e| e.to_string())
+}
+
+pub fn remove_separatrix_branch_json(
+    session: &mut Session,
+    sing_index: usize,
+    branch_index: usize,
+    view_json: Option<&str>,
+) -> Result<String, String> {
+    let view = parse_opt_view(view_json)?;
+    let dto = session
+        .remove_separatrix_branch(sing_index, branch_index, view)
+        .map_err(|e| e.to_string())?;
+    serde_json::to_string(&dto).map_err(|e| e.to_string())
+}
+
 pub fn plot_singularity_separatrices_json(
     session: &mut Session,
     sing_index: usize,

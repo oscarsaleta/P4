@@ -202,12 +202,27 @@ pub struct CrossingDto {
     pub mode: String,
 }
 
+pub(crate) fn stop_reason_str(sr: StopReason) -> &'static str {
+    match sr {
+        StopReason::MaxPoints => "max_points",
+        StopReason::HitInfinity => "hit_infinity",
+        StopReason::HitSliding => "hit_sliding",
+        StopReason::HitEscaping => "hit_escaping",
+        StopReason::HitPseudoEquilibrium => "hit_pseudo_equilibrium",
+        StopReason::NonFinite => "non_finite",
+    }
+}
+
 /// Serializable orbit result DTO.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct OrbitDto {
     pub segments: Vec<PolylineDto>,
     pub crossings: Vec<CrossingDto>,
     pub stop_reason: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sing_index: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_index: Option<usize>,
 }
 
 impl OrbitDto {
@@ -304,19 +319,13 @@ impl OrbitDto {
                 .to_owned(),
             })
             .collect();
-        let stop_reason = match orbit.stop_reason {
-            StopReason::MaxPoints => "max_points",
-            StopReason::HitInfinity => "hit_infinity",
-            StopReason::HitSliding => "hit_sliding",
-            StopReason::HitEscaping => "hit_escaping",
-            StopReason::HitPseudoEquilibrium => "hit_pseudo_equilibrium",
-            StopReason::NonFinite => "non_finite",
-        }
-        .to_owned();
+        let stop_reason = stop_reason_str(orbit.stop_reason).to_owned();
         Self {
             segments,
             crossings,
             stop_reason,
+            sing_index: None,
+            branch_index: None,
         }
     }
 }
@@ -389,7 +398,32 @@ pub fn separatrix_to_dto(tr: &SeparatrixTrace, comp: Compactification, view: Vie
     for seg in &mut dto.segments {
         seg.sep_kind = Some(kind.clone());
     }
+    dto.sing_index = tr.sing_index;
+    dto.branch_index = tr.branch_index;
     dto
+}
+
+/// Serializable metadata and plotted status for one separatrix branch.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeparatrixBranchInfo {
+    pub sing_index: usize,
+    pub branch_index: usize,
+    pub kind: String,
+    pub source: String,
+    pub chart: String,
+    pub default_epsilon: f64,
+    pub active_epsilon: f64,
+    pub plotted: bool,
+    pub stop_reason: Option<String>,
+    pub point_count: usize,
+}
+
+/// Updated separatrix scene payload returned after per-branch operations.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeparatrixUpdateDto {
+    pub separatrices: Vec<OrbitDto>,
+    pub connections: Vec<SaddleConnectionDto>,
+    pub branches: Vec<SeparatrixBranchInfo>,
 }
 
 /// Project a chart trace polyline list into the target `ViewMode`,

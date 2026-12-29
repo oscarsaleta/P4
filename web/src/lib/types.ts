@@ -161,6 +161,27 @@ export interface OrbitDto {
   segments: PolylineDto[];
   crossings: CrossingDto[];
   stop_reason: string;
+  sing_index?: number | null;
+  branch_index?: number | null;
+}
+
+export interface SeparatrixBranchInfo {
+  sing_index: number;
+  branch_index: number;
+  kind: 'stable' | 'unstable' | 'center_stable' | 'center_unstable' | string;
+  source: 'hyperbolic' | 'center' | 'blowup' | string;
+  chart: string;
+  default_epsilon: number;
+  active_epsilon: number;
+  plotted: boolean;
+  stop_reason: string | null;
+  point_count: number;
+}
+
+export interface SeparatrixUpdateDto {
+  separatrices: OrbitDto[];
+  connections: SaddleConnectionDto[];
+  branches: SeparatrixBranchInfo[];
 }
 
 export interface LimitCycleDto {
@@ -371,6 +392,29 @@ export type WorkerRequest =
   | { id: number; op: 'plot_all_separatrices'; view?: ViewSettings }
   | { id: number; op: 'auto_portrait'; density?: number; view?: ViewSettings }
   | { id: number; op: 'plot_singularity_separatrices'; singIndex: number; view?: ViewSettings }
+  | { id: number; op: 'list_singularity_branches'; singIndex: number }
+  | {
+      id: number;
+      op: 'plot_single_separatrix';
+      singIndex: number;
+      branchIndex: number;
+      epsilonOverride?: number | null;
+      view?: ViewSettings;
+    }
+  | {
+      id: number;
+      op: 'continue_separatrix_branch';
+      singIndex: number;
+      branchIndex: number;
+      view?: ViewSettings;
+    }
+  | {
+      id: number;
+      op: 'remove_separatrix_branch';
+      singIndex: number;
+      branchIndex: number;
+      view?: ViewSettings;
+    }
   | {
       id: number;
       op: 'compute_arbitrary_curve';

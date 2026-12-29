@@ -183,6 +183,61 @@ impl Session {
         shim::auto_portrait_json(&mut self.inner, density, view_json.as_deref()).map_err(to_js_err)
     }
 
+    /// Enumerate all integrable separatrix branches for `sing_index` with live status.
+    pub fn list_singularity_branches(&self, sing_index: usize) -> Result<String, JsValue> {
+        shim::list_singularity_branches_json(&self.inner, sing_index).map_err(to_js_err)
+    }
+
+    /// Integrate a single separatrix branch of `sing_index`, replacing any prior trace.
+    pub fn plot_single_separatrix(
+        &mut self,
+        sing_index: usize,
+        branch_index: usize,
+        epsilon_override: Option<f64>,
+        view_json: Option<String>,
+    ) -> Result<String, JsValue> {
+        shim::plot_single_separatrix_json(
+            &mut self.inner,
+            sing_index,
+            branch_index,
+            epsilon_override,
+            view_json.as_deref(),
+        )
+        .map_err(to_js_err)
+    }
+
+    /// Continue an already-plotted separatrix branch using the current integration settings.
+    pub fn continue_separatrix_branch(
+        &mut self,
+        sing_index: usize,
+        branch_index: usize,
+        view_json: Option<String>,
+    ) -> Result<String, JsValue> {
+        shim::continue_separatrix_branch_json(
+            &mut self.inner,
+            sing_index,
+            branch_index,
+            view_json.as_deref(),
+        )
+        .map_err(to_js_err)
+    }
+
+    /// Remove a single plotted separatrix branch for `sing_index`.
+    pub fn remove_separatrix_branch(
+        &mut self,
+        sing_index: usize,
+        branch_index: usize,
+        view_json: Option<String>,
+    ) -> Result<String, JsValue> {
+        shim::remove_separatrix_branch_json(
+            &mut self.inner,
+            sing_index,
+            branch_index,
+            view_json.as_deref(),
+        )
+        .map_err(to_js_err)
+    }
+
     /// Compute and project separatrices for a single singularity index.
     pub fn plot_singularity_separatrices(
         &mut self,

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Per-singularity, one-by-one separatrix computation** (`p4-ode`, `p4-engine`, `p4-wasm`, `web`, `docs/user-guide.md`, `docs/file-formats-and-ipc.md`):
+  - Added `SeparatrixSource`, `SeparatrixBranchDesc`, `list_singularity_branches`, and `plot_single_separatrix` in `p4-ode` (recording `branch_index` and effective `epsilon` on `SeparatrixTrace`), relaxed `find_blowup_exit_parameter` bounds for large `epsilon` overrides on degenerate systems (e.g. `ex02.inp`), and deduplicated junction points when stitching/continuing traces.
+  - Added `SeparatrixBranchInfo`, `SeparatrixUpdateDto`, optional `OrbitDto::{sing_index, branch_index}`, and `Session::{list_singularity_branches, plot_single_separatrix, continue_separatrix_branch, remove_separatrix_branch}` in `p4-engine` and `p4-wasm`; updated `plot_singularity_separatrices` to replace existing traces per singularity and recompute saddle connections.
+  - Added a **Selected Singularity Separatrix Inspector** in `PlotToolsPanel` (opened via **Pick Sep.** on the canvas or a **Sep.** button in the Singularities table) with live branch status/stop-reason badges, gold `selected_sep` highlighting across main and Zoom Views, per-branch `Epsilon` input, quick RK7(8) overrides (`h_max`, `max pts`, `tol`), and **Start / Re-integrate**, **Continue**, **Select Next**, **Integrate Next**, **Remove**, and **Plot All for Point** actions.
+
 ### Changed
 - **Study zero-tolerance label and automatic working digits** (`p4-analysis`, `p4-engine`, `web`, `docs/user-guide.md`, `docs/file-formats-and-ipc.md`):
   - Renamed `Precision` in `StudySettingsPanel` to **Zero tol. (`10⁻ⁿ`)** with a descriptive tooltip (keeping default `study.precision = 8` and preserving the JSON schema key), and hid the `Precision0` / working digits input while always forcing automatic `MpFloat` working precision (`precision0 = 0`, i.e., `max(2 * precision + 20, 40)`) in `to_study_config`.

@@ -99,6 +99,34 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         reply({ type: 'result', id: req.id, data: JSON.parse(json) });
         break;
       }
+      case 'list_singularity_branches': {
+        if (!session) throw new Error('Run a study first.');
+        const json = session.list_singularity_branches(req.singIndex);
+        reply({ type: 'result', id: req.id, data: JSON.parse(json) });
+        break;
+      }
+      case 'plot_single_separatrix': {
+        if (!session) throw new Error('Run a study first.');
+        const viewJson = req.view ? JSON.stringify(req.view) : undefined;
+        const eps = req.epsilonOverride ?? undefined;
+        const json = session.plot_single_separatrix(req.singIndex, req.branchIndex, eps, viewJson);
+        reply({ type: 'result', id: req.id, data: JSON.parse(json) });
+        break;
+      }
+      case 'continue_separatrix_branch': {
+        if (!session) throw new Error('Run a study first.');
+        const viewJson = req.view ? JSON.stringify(req.view) : undefined;
+        const json = session.continue_separatrix_branch(req.singIndex, req.branchIndex, viewJson);
+        reply({ type: 'result', id: req.id, data: JSON.parse(json) });
+        break;
+      }
+      case 'remove_separatrix_branch': {
+        if (!session) throw new Error('Run a study first.');
+        const viewJson = req.view ? JSON.stringify(req.view) : undefined;
+        const json = session.remove_separatrix_branch(req.singIndex, req.branchIndex, viewJson);
+        reply({ type: 'result', id: req.id, data: JSON.parse(json) });
+        break;
+      }
       case 'compute_arbitrary_curve': {
         if (!session) throw new Error('Run a study first.');
         const viewJson = req.view ? JSON.stringify(req.view) : undefined;

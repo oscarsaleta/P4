@@ -1,10 +1,20 @@
 <script lang="ts">
   import ReturnMapPlot from './ReturnMapPlot.svelte';
+  import {
+    branchSwatchColor,
+    formatBranchKind,
+    formatEpsilonInput,
+    formatStopReason,
+    parseEpsilonInput,
+  } from '../lib/separatrixInspector';
   import type {
+    ColorPalette,
     IntegrationSettings,
     LimitCycleDto,
     LimitCycleSearchDto,
     SaddleConnectionDto,
+    SeparatrixBranchInfo,
+    SingularityDto,
     ViewKind,
   } from '../lib/types';
 
@@ -13,9 +23,14 @@
     busy: boolean;
     integrationError: string | null;
     integration: IntegrationSettings;
+    palette: ColorPalette;
     orbitsCount: number;
     separatricesCount: number;
     connections: SaddleConnectionDto[];
+    selectedSingularity: SingularityDto | null;
+    selectedBranches: SeparatrixBranchInfo[];
+    selectedBranchIndex: number | null;
+    sepEpsilonInput: string;
     arbitraryCurveCount: number;
     isoclineCount: number;
     limitCycles: LimitCycleDto[];
@@ -41,6 +56,14 @@
     onautoportrait: () => void;
     onplotallseps: () => void;
     onclearseps: () => void;
+    onclosesepsinspector: () => void;
+    onselectbranch: (branchIndex: number) => void;
+    onintegratebranch: () => void;
+    oncontinuebranch: () => void;
+    onselectnextbranch: () => void;
+    onintegratenextbranch: () => void;
+    onremovebranch: () => void;
+    onplotallforpoint: () => void;
     onplotcurve: () => void;
     onundocurve: () => void;
     onclearcurves: () => void;
@@ -58,9 +81,14 @@
     busy,
     integrationError,
     integration = $bindable(),
+    palette,
     orbitsCount,
     separatricesCount,
     connections,
+    selectedSingularity,
+    selectedBranches,
+    selectedBranchIndex,
+    sepEpsilonInput = $bindable(),
     arbitraryCurveCount,
     isoclineCount,
     limitCycles,
@@ -86,6 +114,14 @@
     onautoportrait,
     onplotallseps,
     onclearseps,
+    onclosesepsinspector,
+    onselectbranch,
+    onintegratebranch,
+    oncontinuebranch,
+    onselectnextbranch,
+    onintegratenextbranch,
+    onremovebranch,
+    onplotallforpoint,
     onplotcurve,
     onundocurve,
     onclearcurves,
@@ -97,6 +133,19 @@
     onclearlc,
     onsyncintegration,
   }: Props = $props();
+
+  const activeBranch = $derived(
+    selectedBranchIndex === null
+      ? null
+      : (selectedBranches.find((b) => b.branch_index === selectedBranchIndex) ?? null),
+  );
+  const parsedSepEpsilon = $derived(parseEpsilonInput(sepEpsilonInput));
+  const sepEpsilonDiffersFromDefault = $derived(
+    activeBranch !== null &&
+      parsedSepEpsilon !== null &&
+      Math.abs(parsedSepEpsilon - activeBranch.default_epsilon) >
+        1e-12 * Math.max(1, activeBranch.default_epsilon),
+  );
 </script>
 
 <section class="card">
@@ -122,6 +171,137 @@
     <button type="button" class="small" disabled={!hasStudy || busy || !!integrationError} onclick={onplotallseps}>Plot All Separatrices</button>
     <button type="button" class="small danger" disabled={busy || separatricesCount === 0} onclick={onclearseps}>Clear</button>
   </div>
+  {#if selectedSingularity}
+    <div class="sep-inspector" aria-label="Selected singularity separatrix inspector">
+      <div class="inspector-head">
+        <div class="inspector-title">
+          <strong>#{selectedSingularity.index} {selectedSingularity.chart}</strong>
+          <span class="mono">({selectedSingularity.x0.toFixed(3)}, {selectedSingularity.y0.toFixed(3)})</span>
+          <span class="inspector-kind">{selectedSingularity.kind.replace(/_/g, ' ')}</span>
+        </div>
+        <button
+          type="button"
+          class="small close-btn"
+          aria-label="Close separatrix inspector"
+          title="Close inspector"
+          onclick={onclosesepsinspector}
+        >×</button>
+      </div>
+
+      {#if selectedBranches.length === 0}
+        <p class="hint">This singularity has no separatrix branches to integrate.</p>
+      {:else}
+        <ul class="branch-list" aria-label="Separatrix branches">
+          {#each selectedBranches as b (b.branch_index)}
+            <li>
+              <button
+                type="button"
+                class={{ 'branch-item': true, active: selectedBranchIndex === b.branch_index }}
+                aria-pressed={selectedBranchIndex === b.branch_index}
+                onclick={() => onselectbranch(b.branch_index)}
+              >
+                <span
+                  class="swatch"
+                  style:background={branchSwatchColor(b.kind, palette, selectedBranchIndex === b.branch_index && b.plotted)}
+                  aria-hidden="true"
+                ></span>
+                <span class="branch-label">
+                  #{b.branch_index + 1} · {formatBranchKind(b.kind)} · {b.source}
+                </span>
+                <span class="branch-meta">
+                  {#if b.plotted}
+                    <span class="mono">{b.point_count} pts</span>
+                    {#if b.stop_reason}
+                      <span
+                        class={{
+                          'stop-pill': true,
+                          warn: b.stop_reason === 'max_points',
+                        }}
+                      >{formatStopReason(b.stop_reason)}</span>
+                    {/if}
+                  {:else}
+                    <span class="not-plotted">not plotted</span>
+                  {/if}
+                </span>
+              </button>
+            </li>
+          {/each}
+        </ul>
+
+        <div class="eps-row">
+          <label class="eps-label">
+            Epsilon (this branch)
+            <input
+              type="text"
+              inputmode="decimal"
+              class={{ mono: true, 'invalid-input': parsedSepEpsilon === null }}
+              bind:value={sepEpsilonInput}
+              placeholder={activeBranch ? formatEpsilonInput(activeBranch.default_epsilon) : '0.01'}
+              onkeydown={(e) => {
+                if (e.key === 'Enter' && activeBranch && parsedSepEpsilon !== null && !busy && !integrationError) {
+                  e.preventDefault();
+                  onintegratebranch();
+                }
+              }}
+            />
+          </label>
+          {#if activeBranch && sepEpsilonDiffersFromDefault}
+            <button
+              type="button"
+              class="small"
+              onclick={() => (sepEpsilonInput = formatEpsilonInput(activeBranch.default_epsilon))}
+              title="Reset epsilon to singularity default"
+            >Reset</button>
+          {/if}
+        </div>
+
+        <div class="quick-rk">
+          <label>h_max<input type="number" min="1e-12" step="0.01" class={{ 'invalid-input': !Number.isFinite(integration.h_max) || integration.h_max <= 0 || integration.h_min > integration.h_max }} bind:value={integration.h_max} onchange={onsyncintegration} /></label>
+          <label>max pts<input type="number" min="1" max="50000" step="100" class={{ 'invalid-input': !Number.isFinite(integration.max_points) || integration.max_points < 1 || integration.max_points > 50000 }} bind:value={integration.max_points} onchange={onsyncintegration} /></label>
+          <label>tol<input type="number" min="1e-14" step="1e-8" class={{ 'invalid-input': !Number.isFinite(integration.tolerance) || integration.tolerance <= 0 }} bind:value={integration.tolerance} onchange={onsyncintegration} /></label>
+        </div>
+
+        <div class="btn-row">
+          <button
+            type="button"
+            class="small primary"
+            disabled={!hasStudy || busy || !activeBranch || parsedSepEpsilon === null || !!integrationError}
+            onclick={onintegratebranch}
+          >{activeBranch?.plotted ? 'Re-integrate' : 'Start'}</button>
+          <button
+            type="button"
+            class="small"
+            disabled={!hasStudy || busy || !activeBranch?.plotted || !!integrationError}
+            onclick={oncontinuebranch}
+          >Continue</button>
+          <button
+            type="button"
+            class="small"
+            disabled={!hasStudy || busy || selectedBranches.length === 0}
+            onclick={onselectnextbranch}
+          >Select Next</button>
+          <button
+            type="button"
+            class="small"
+            disabled={!hasStudy || busy || selectedBranches.length === 0 || parsedSepEpsilon === null || !!integrationError}
+            onclick={onintegratenextbranch}
+          >Integrate Next</button>
+          <button
+            type="button"
+            class="small danger"
+            disabled={!hasStudy || busy || !activeBranch?.plotted}
+            onclick={onremovebranch}
+          >Remove</button>
+          <button
+            type="button"
+            class="small"
+            disabled={!hasStudy || busy || !!integrationError}
+            onclick={onplotallforpoint}
+          >Plot All for Point</button>
+        </div>
+      {/if}
+    </div>
+  {/if}
   {#if connections.length > 0}
     <ul class="lc-list">
       {#each connections as c}
@@ -215,5 +395,129 @@
     display: flex;
     flex-direction: column;
     gap: 0.15rem;
+  }
+
+  .sep-inspector {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface);
+  }
+
+  .inspector-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.35rem;
+  }
+
+  .inspector-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.35rem;
+    font-size: 0.76rem;
+    min-inline-size: 0;
+  }
+
+  .inspector-kind {
+    color: var(--muted);
+    font-size: 0.72rem;
+  }
+
+  .close-btn {
+    padding: 0.05rem 0.38rem;
+    line-height: 1.2;
+  }
+
+  .branch-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    max-block-size: 9.5rem;
+    overflow-y: auto;
+  }
+
+  .branch-item {
+    inline-size: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.4rem;
+    padding: 0.25rem 0.4rem;
+    font-size: 0.73rem;
+    text-align: start;
+    border-radius: 6px;
+  }
+
+  .branch-item.active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .swatch {
+    inline-size: 0.6rem;
+    block-size: 0.6rem;
+    border-radius: 999px;
+    flex: none;
+  }
+
+  .branch-label {
+    font-weight: 500;
+  }
+
+  .branch-meta {
+    margin-inline-start: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.69rem;
+    color: var(--muted);
+  }
+
+  .stop-pill {
+    padding: 0.02rem 0.3rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-alt);
+    color: var(--muted);
+  }
+
+  .stop-pill.warn {
+    color: #b45309;
+    border-color: color-mix(in srgb, #b45309 45%, transparent);
+    background: color-mix(in srgb, #b45309 12%, transparent);
+  }
+
+  .not-plotted {
+    font-style: italic;
+  }
+
+  .eps-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.35rem;
+  }
+
+  .eps-label {
+    flex: 1;
+    min-inline-size: 0;
+  }
+
+  .quick-rk {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.3rem;
+  }
+
+  .quick-rk input {
+    font-size: 0.73rem;
+    padding: 0.2rem 0.3rem;
   }
 </style>
