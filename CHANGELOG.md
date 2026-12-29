@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [9.3.0] - 2026-12-29
+
+Minor feature release introducing per-singularity, one-by-one separatrix stepping and inspection, along with clearer study zero-tolerance labeling and automatic multiprecision working digits.
+
 ### Added
 - **Per-singularity, one-by-one separatrix computation** (`p4-ode`, `p4-engine`, `p4-wasm`, `web`, `docs/user-guide.md`, `docs/file-formats-and-ipc.md`):
   - Added `SeparatrixSource`, `SeparatrixBranchDesc`, `list_singularity_branches`, and `plot_single_separatrix` in `p4-ode` (recording `branch_index` and effective `epsilon` on `SeparatrixTrace`), relaxed `find_blowup_exit_parameter` bounds for large `epsilon` overrides on degenerate systems (e.g. `ex02.inp`), and deduplicated junction points when stitching/continuing traces.
@@ -317,7 +321,8 @@ Pre-release merging P4 and P5 into a single program.
 ### Added
 - Initial 64-bit GitHub binary release (Linux Qt 5.7.0 / Windows mingw-qt5).
 
-[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.2.2...HEAD
+[Unreleased]: https://github.com/oscarsaleta/P4/compare/v9.3.0...HEAD
+[9.3.0]: https://github.com/oscarsaleta/P4/compare/v9.2.2...v9.3.0
 [9.2.2]: https://github.com/oscarsaleta/P4/compare/v9.2.1...v9.2.2
 [9.2.1]: https://github.com/oscarsaleta/P4/compare/v9.2.0...v9.2.1
 [9.2.0]: https://github.com/oscarsaleta/P4/compare/v9.1.0...v9.2.0
