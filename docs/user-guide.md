@@ -19,8 +19,7 @@ In the **Study** tab:
 
 - **Mode**: `All (Finite + Infinite)`, `Finite only`, `Infinite only`, or `One point`.
 - **Weights `(p, q)`**: `(1, 1)` selects the standard Poincaré sphere compactification. Other positive integers select Poincaré–Lyapunov compactification with inner annulus radius `0.25`.
-- **Zero tol. (`10⁻ⁿ`)** (JSON `precision`, legacy P4 *Accuracy*, default `15`): exponent $n$ such that values with $|v| < 10^{-n}$ are treated as zero during singularity classification, root verification, and Lyapunov constant checks. The default `15` matches IEEE-754 `float64` precision.
-- **Working digits (`0=auto`)** (JSON `precision0`, legacy P4 *Precision*, default `0`): working decimal digits for arbitrary-precision `MpFloat` arithmetic (`dashu-float`). Leaving this at `0` automatically uses $\max(2n + 20, 40)$ digits (`50` digits at the default `n = 15`); raise it manually for ill-conditioned systems or high-order weak foci.
+- **Zero tol. (`10⁻ⁿ`)** (JSON `precision`, legacy P4 *Accuracy*, default `8`): exponent $n$ such that values with $|v| < 10^{-n}$ are treated as zero during singularity classification, root verification, and Lyapunov constant checks. Arbitrary-precision `MpFloat` working digits (`dashu-float`) are sized automatically ($\max(2n + 20, 40)$ digits).
 - **Weakness level**: maximum Lyapunov constant order `V_k` for weak foci/centers.
 - **Max blow-up**: recursion limit for Newton-polygon quasi-homogeneous blow-up of non-elementary singularities.
 

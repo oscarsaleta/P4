@@ -115,7 +115,7 @@ impl Default for StudyConfig {
     fn default() -> Self {
         Self {
             numeric: true,
-            precision: 15,
+            precision: 8,
             precision0: 0,
             epsilon: 0.01,
             test_sep: false,
@@ -381,12 +381,12 @@ mod tests {
     use super::StudyConfig;
 
     #[test]
-    fn default_precision_is_15_and_working_digits_auto_scales() {
+    fn default_precision_is_8_and_working_digits_auto_scales() {
         let cfg = StudyConfig::default();
-        assert_eq!(cfg.precision, 15);
+        assert_eq!(cfg.precision, 8);
         assert_eq!(cfg.precision0, 0);
-        assert!((cfg.tol_f64() - 1e-15).abs() < 1e-30);
-        assert_eq!(cfg.working_digits(), 50);
+        assert!((cfg.tol_f64() - 1e-8).abs() < 1e-23);
+        assert_eq!(cfg.working_digits(), 40);
 
         let override_cfg = StudyConfig {
             precision0: 80,

@@ -8,9 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- **Study precision labels, tooltips, and default zero tolerance** (`p4-analysis`, `p4-engine`, `web`, `docs/user-guide.md`, `docs/file-formats-and-ipc.md`):
-  - Renamed `Precision` and `Precision0` in `StudySettingsPanel` to **Zero tol. (`10⁻ⁿ`)** and **Working digits (`0=auto`)** with descriptive tooltips (preserving underlying JSON keys `study.precision` and `study.precision0`) and documented both fields.
-  - Raised the default zero-test tolerance exponent `study.precision` from `8` (`1e-8`) to `15` (`1e-15`, matching IEEE-754 `f64` precision and raising automatic `MpFloat` working precision from `40` to `50` digits) in lockstep across `StudyConfig`, `StudySettings`, and `defaultProject()`.
+- **Study zero-tolerance label and automatic working digits** (`p4-analysis`, `p4-engine`, `web`, `docs/user-guide.md`, `docs/file-formats-and-ipc.md`):
+  - Renamed `Precision` in `StudySettingsPanel` to **Zero tol. (`10⁻ⁿ`)** with a descriptive tooltip (keeping default `study.precision = 8` and preserving the JSON schema key), and hid the `Precision0` / working digits input while always forcing automatic `MpFloat` working precision (`precision0 = 0`, i.e., `max(2 * precision + 20, 40)`) in `to_study_config`.
+  - Updated `docs/user-guide.md` and `docs/file-formats-and-ipc.md` to match.
 
 ## [9.2.2] - 2026-12-27
 

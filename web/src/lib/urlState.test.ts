@@ -90,17 +90,17 @@ describe('urlState', () => {
     expect(decoded?.colors.orbit).toBe('#123456');
   });
 
-  it('defaults study.precision to 15 and round-trips explicit overrides', async () => {
+  it('defaults study.precision to 8 and round-trips explicit overrides', async () => {
     const def = defaultProject();
-    expect(def.study.precision).toBe(15);
+    expect(def.study.precision).toBe(8);
     expect(compactProjectDelta(def).study).toBeUndefined();
 
     const overridden: Project = {
       ...def,
-      study: { ...def.study, precision: 8 },
+      study: { ...def.study, precision: 15 },
     };
     const hash = await encodeProjectToHash(overridden);
     const decoded = await decodeProjectFromHash(hash);
-    expect(decoded?.study.precision).toBe(8);
+    expect(decoded?.study.precision).toBe(15);
   });
 });
