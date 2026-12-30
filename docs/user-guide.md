@@ -38,7 +38,7 @@ Click **Run Study** to run the analysis in the background Web Worker. Use **Canc
 
 Orbits use forest green on light backgrounds and yellow on dark backgrounds so they never collide with royal-blue stable separatrices or crimson unstable separatrices; center-manifold separatrices use cyan (center-stable) and amber (center-unstable). When a system has a degenerate line of singularities at infinity (`sing_inf`), the Poincaré disc boundary is stroked in solid emerald (`degenerate_inf`) and noted in the legend.
 
-Use the **Singularities** (including each point's Poincaré index), **Finite Log**, and **Infinite Log** tabs below the plot for exact classification details and Poincaré–Bendixson indices. For smooth Poincaré studies, the diagnostics strip automatically reports:
+Use the **Singularities** (including each point's Poincaré index, color-coded `H`/`E`/`P` sector sequence badges for non-elementary points, and an expandable `▸`/`▾` extended-details row per singularity), **Finite Log**, and **Infinite Log** tabs below the plot for classification details and Poincaré–Bendixson indices. Toggle **Short / Extended** beside **Raw / Formatted** on the Finite and Infinite Log tabs to switch between compact summaries and extended analytical descriptions (Jacobian, eigenvalues, eigenvectors, normal forms, Taylor separatrices, step-by-step blow-up logs, ordered sectors, and counterclockwise ASCII sector diagrams). For smooth Poincaré studies, the diagnostics strip automatically reports:
 
 - **Poincaré–Hopf index sum** on $S^2$ (`Σ ind(p) = 2` for isolated singularities).
 - **Exact Hamiltonian** $H(x, y)$ when $\partial_x P + \partial_y Q \equiv 0$.

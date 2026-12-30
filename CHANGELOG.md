@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Extended singularity descriptions, blow-up transcripts, and sector diagrams** (`p4-poly`, `p4-analysis`, `p4-engine`, `web`, `docs/user-guide.md`, `docs/file-formats-and-ipc.md`, `docs/known-bugs-and-debt.md`):
+  - Added ascending-order Taylor formatter `format_poly1_f64` in `p4-poly`.
+  - Added `SingularityDetails` (attached to every `Singularity` variant) capturing Jacobians, eigenvalues, eigenvectors, translated/diagonalized/canonical vector fields, semi-elementary center-manifold reduced flow `u' = a_m u^m + ...`, arbitrary-precision `lyapunov_constants_exact` scientific strings (avoiding `f64` underflow), step-by-step `blowup_log` transcripts, and `full_blowup_trajectories` for infinite non-elementary singularities.
+  - Added `blow_down_trajectory` (degree-truncated, `NaN`-safe), `SectorKind::{label, short_code}`, `Singularity::format_log_short`, and `Singularity::format_log_extended` — including blown-down `[x(t), y(t)]` invariant separatrices, consecutive hyperbolic/elliptic/parabolic sector listings, Poincaré–Bendixson index formulas, and the classic counterclockwise 5-line ASCII sector diagram (`dl1..dl5`) preserving the `{13..16}` wrap-around elliptic-sector fix.
+  - Propagated `StudyResult::{fin_log_extended, inf_log_extended}` and `SingularityDto::{sectors, extended_details}` through `p4-engine` and `web/src/lib/types.ts`.
+  - Added a **Short / Extended** segmented toggle alongside **Raw / Formatted** in `OutputPanel.svelte` (preserving monospace alignment for ASCII sector diagrams via `parseFormattedLogLines`), color-coded `H`/`E`/`P` sector sequence badges, and expandable per-singularity extended detail rows in the Singularities table.
+
+### Fixed
+- **Full-neighborhood sectors on infinite non-elementary singularities** (`p4-analysis`): `classify_inf_point` now retains the full-neighborhood `sectors` slice (matching `pb_index`) and stores `full_blowup_trajectories` in `SingularityDetails` while keeping `trajectories` filtered to `z2 > 0` for plotting.
+
 ## [9.3.0] - 2026-12-29
 
 Minor feature release introducing per-singularity, one-by-one separatrix stepping and inspection, along with clearer study zero-tolerance labeling and automatic multiprecision working digits.

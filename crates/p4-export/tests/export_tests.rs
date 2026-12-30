@@ -485,6 +485,8 @@ fn singularity_and_separatrix_colors_cover_subtypes_and_center_branches() {
         is_infinite: false,
         is_virtual: false,
         poincare_index: 0,
+        sectors: None,
+        extended_details: None,
     };
     for st in [Some(1), Some(2), Some(3), Some(4), None] {
         let s = p4_engine::SingularityDto {

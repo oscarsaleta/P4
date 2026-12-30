@@ -156,6 +156,8 @@ pub struct VfStudyResult {
     pub bendixson_dulac: BendixsonDulacResult,
     pub fin_log: String,
     pub inf_log: String,
+    pub fin_log_extended: String,
+    pub inf_log_extended: String,
 }
 
 /// Run a full qualitative study on an exact rational vector field `(P, Q)`.
@@ -216,12 +218,16 @@ pub fn study_vector_field_rbig(
         ));
     }
     fin_log.push_str(&format!("Bendixson–Dulac: {}\n", bendixson_dulac.summary));
+    let mut fin_log_extended = fin_log.clone();
 
     let finite_singularities = match study_type {
         StudyType::All | StudyType::FiniteOnly => {
             let sings = analyze_finite_singularities_rbig(&p_red, &q_red, config, ChartKind::R2)?;
             for s in &sings {
                 fin_log.push_str(&s.format_log());
+                fin_log_extended.push_str(&s.format_log_extended());
+                fin_log_extended
+                    .push_str("------------------------------------------------------------\n");
             }
             sings
         }
@@ -233,18 +239,22 @@ pub fn study_vector_field_rbig(
             let pt = RealPoint::Exact { x: xr, y: yr };
             let s = classify_finite_singularity_rbig(&p_red, &q_red, &pt, config, ChartKind::R2)?;
             fin_log.push_str(&s.format_log());
+            fin_log_extended.push_str(&s.format_log_extended());
+            fin_log_extended
+                .push_str("------------------------------------------------------------\n");
             vec![s]
         }
         StudyType::InfiniteOnly => Vec::new(),
     };
 
-    let (infinite, poincare_charts, pl_charts, inf_log) = match study_type {
+    let (infinite, poincare_charts, pl_charts, inf_log, inf_log_extended) = match study_type {
         StudyType::All | StudyType::InfiniteOnly => {
             let inf = analyze_infinite_rbig(&p_red, &q_red, config)?;
             let pc = inf.poincare.clone();
             let pl = inf.pl.clone();
             let il = inf.log.clone();
-            (Some(inf), pc, pl, il)
+            let ile = inf.log_extended.clone();
+            (Some(inf), pc, pl, il, ile)
         }
         StudyType::FiniteOnly | StudyType::OnePoint { .. } => {
             let mut pc = None;
@@ -309,6 +319,7 @@ pub fn study_vector_field_rbig(
                 pc,
                 pl,
                 "Singularities at infinity are not determined.\n".to_owned(),
+                "Singularities at infinity are not determined.\n".to_owned(),
             )
         }
     };
@@ -316,7 +327,10 @@ pub fn study_vector_field_rbig(
     let poincare_hopf =
         PoincareHopfCheck::compute(study_type, config, &finite_singularities, infinite.as_ref());
     let mut inf_log = inf_log;
-    inf_log.push_str(&format!("\nPoincaré–Hopf check: {}\n", poincare_hopf.note));
+    let mut inf_log_extended = inf_log_extended;
+    let ph_line = format!("\nPoincaré–Hopf check: {}\n", poincare_hopf.note);
+    inf_log.push_str(&ph_line);
+    inf_log_extended.push_str(&ph_line);
 
     Ok(VfStudyResult {
         gcf: gcf_info,
@@ -329,6 +343,8 @@ pub fn study_vector_field_rbig(
         bendixson_dulac,
         fin_log,
         inf_log,
+        fin_log_extended,
+        inf_log_extended,
     })
 }
 
@@ -370,11 +386,15 @@ pub fn study_vector_field_mpf(
         ));
     }
     fin_log.push_str(&format!("Bendixson–Dulac: {}\n", bendixson_dulac.summary));
+    let mut fin_log_extended = fin_log.clone();
     let finite_singularities = match study_type {
         StudyType::All | StudyType::FiniteOnly => {
             let sings = analyze_finite_singularities_mpf(p, q, config, ChartKind::R2)?;
             for s in &sings {
                 fin_log.push_str(&s.format_log());
+                fin_log_extended.push_str(&s.format_log_extended());
+                fin_log_extended
+                    .push_str("------------------------------------------------------------\n");
             }
             sings
         }
@@ -390,18 +410,22 @@ pub fn study_vector_field_mpf(
                 ChartKind::R2,
             )?;
             fin_log.push_str(&s.format_log());
+            fin_log_extended.push_str(&s.format_log_extended());
+            fin_log_extended
+                .push_str("------------------------------------------------------------\n");
             vec![s]
         }
         StudyType::InfiniteOnly => Vec::new(),
     };
 
-    let (infinite, poincare_charts, pl_charts, inf_log) = match study_type {
+    let (infinite, poincare_charts, pl_charts, inf_log, inf_log_extended) = match study_type {
         StudyType::All | StudyType::InfiniteOnly => {
             let inf = analyze_infinite_mpf(p, q, config)?;
             let pc = inf.poincare.clone();
             let pl = inf.pl.clone();
             let il = inf.log.clone();
-            (Some(inf), pc, pl, il)
+            let ile = inf.log_extended.clone();
+            (Some(inf), pc, pl, il, ile)
         }
         StudyType::FiniteOnly | StudyType::OnePoint { .. } => {
             let mut pc = None;
@@ -477,6 +501,7 @@ pub fn study_vector_field_mpf(
                 pc,
                 pl,
                 "Singularities at infinity are not determined.\n".to_owned(),
+                "Singularities at infinity are not determined.\n".to_owned(),
             )
         }
     };
@@ -484,7 +509,10 @@ pub fn study_vector_field_mpf(
     let poincare_hopf =
         PoincareHopfCheck::compute(study_type, config, &finite_singularities, infinite.as_ref());
     let mut inf_log = inf_log;
-    inf_log.push_str(&format!("\nPoincaré–Hopf check: {}\n", poincare_hopf.note));
+    let mut inf_log_extended = inf_log_extended;
+    let ph_line = format!("\nPoincaré–Hopf check: {}\n", poincare_hopf.note);
+    inf_log.push_str(&ph_line);
+    inf_log_extended.push_str(&ph_line);
 
     Ok(VfStudyResult {
         gcf: gcf_info,
@@ -497,5 +525,7 @@ pub fn study_vector_field_mpf(
         bendixson_dulac,
         fin_log,
         inf_log,
+        fin_log_extended,
+        inf_log_extended,
     })
 }

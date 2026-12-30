@@ -1,8 +1,9 @@
 <script lang="ts">
   import ExpandIcon from './ExpandIcon.svelte';
   import MathFormula from './MathFormula.svelte';
-  import { exprToLatex, parseStudyLogLines } from '../lib/mathLatex';
+  import { exprToLatex, parseFormattedLogLines } from '../lib/mathLatex';
   import { hasSeparatrixBranchesKind } from '../lib/separatrixInspector';
+  import { formatSectorTooltip, sectorBadgeCode } from '../lib/singularityDetails';
   import type { SaddleConnectionDto, StudyResult } from '../lib/types';
 
   interface Props {
@@ -30,8 +31,34 @@
   }: Props = $props();
 
   let rawLogs = $state(false);
-  const finLogLines = $derived(parseStudyLogLines(studyResult?.fin_log ?? ''));
-  const infLogLines = $derived(parseStudyLogLines(studyResult?.inf_log ?? ''));
+  let extendedLogs = $state(false);
+  let expandedSingIndices = $state<number[]>([]);
+
+  $effect(() => {
+    void studyResult;
+    expandedSingIndices = [];
+  });
+
+  function toggleSingExpanded(index: number): void {
+    if (expandedSingIndices.includes(index)) {
+      expandedSingIndices = expandedSingIndices.filter((i) => i !== index);
+    } else {
+      expandedSingIndices = [...expandedSingIndices, index];
+    }
+  }
+
+  const activeFinLog = $derived(
+    extendedLogs
+      ? studyResult?.fin_log_extended || studyResult?.fin_log || ''
+      : studyResult?.fin_log ?? '',
+  );
+  const activeInfLog = $derived(
+    extendedLogs
+      ? studyResult?.inf_log_extended || studyResult?.inf_log || ''
+      : studyResult?.inf_log ?? '',
+  );
+  const finLogLines = $derived(parseFormattedLogLines(activeFinLog));
+  const infLogLines = $derived(parseFormattedLogLines(activeInfLog));
 </script>
 
 <section class={{ 'output-panel': true, expanded }}>
@@ -64,6 +91,22 @@
     >Infinite Log</button>
     <div class="tab-actions">
       {#if outputTab === 'fin' || outputTab === 'inf'}
+        <div class="seg-toggle" role="group" aria-label="Log detail level">
+          <button
+            type="button"
+            class={{ small: true, active: !extendedLogs }}
+            aria-pressed={!extendedLogs}
+            onclick={() => (extendedLogs = false)}
+            title="Show compact singularity summaries"
+          >Short</button>
+          <button
+            type="button"
+            class={{ small: true, active: extendedLogs }}
+            aria-pressed={extendedLogs}
+            onclick={() => (extendedLogs = true)}
+            title="Show extended eigenvalues, eigenvectors, normal forms, blow-ups, and sector diagrams"
+          >Extended</button>
+        </div>
         <button
           type="button"
           class="log-toggle small"
@@ -202,8 +245,43 @@
                     —
                   {/if}
                 </td>
-                <td class="detail">{s.label}</td>
+                <td class="detail">
+                  <div class="detail-line">
+                    {#if s.extended_details}
+                      <button
+                        type="button"
+                        class="detail-toggle"
+                        aria-expanded={expandedSingIndices.includes(s.index)}
+                        aria-label={expandedSingIndices.includes(s.index)
+                          ? `Collapse extended details for singularity ${s.index}`
+                          : `Expand extended details for singularity ${s.index}`}
+                        title="Toggle extended singularity description"
+                        onclick={(e) => {
+                          e.stopPropagation();
+                          toggleSingExpanded(s.index);
+                        }}
+                      >
+                        {expandedSingIndices.includes(s.index) ? '▾' : '▸'}
+                      </button>
+                    {/if}
+                    <span>{s.label}</span>
+                  </div>
+                  {#if s.sectors && s.sectors.length > 0}
+                    <div class="sector-badges" title={formatSectorTooltip(s.sectors)}>
+                      {#each s.sectors as sec}
+                        <span class={`sector-pill sector-${sectorBadgeCode(sec)}`}>{sectorBadgeCode(sec)}</span>
+                      {/each}
+                    </div>
+                  {/if}
+                </td>
               </tr>
+              {#if s.extended_details && expandedSingIndices.includes(s.index)}
+                <tr class="detail-row">
+                  <td colspan="8">
+                    <pre class="sing-ext-details">{s.extended_details}</pre>
+                  </td>
+                </tr>
+              {/if}
             {/each}
           </tbody>
         </table>
@@ -212,12 +290,36 @@
       {/if}
     {:else if outputTab === 'fin'}
       {#if rawLogs || finLogLines.length === 0}
-        <pre class="log">{studyResult?.fin_log || 'No finite study log.'}</pre>
+        <pre class="log">{activeFinLog || 'No finite study log.'}</pre>
       {:else}
         <div class="formatted-log">
-          {#each finLogLines as segments}
+          {#each finLogLines as line}
+            {#if line.mono}
+              <div class="log-line mono-diagram">{line.segments.map((seg) => (seg.kind === 'text' ? seg.value : seg.latex)).join('')}</div>
+            {:else}
+              <div class="log-line">
+                {#each line.segments as seg}
+                  {#if seg.kind === 'math'}
+                    <MathFormula latex={seg.latex} />
+                  {:else}
+                    <span>{seg.value}</span>
+                  {/if}
+                {/each}
+              </div>
+            {/if}
+          {/each}
+        </div>
+      {/if}
+    {:else if rawLogs || infLogLines.length === 0}
+      <pre class="log">{activeInfLog || 'No infinite study log.'}</pre>
+    {:else}
+      <div class="formatted-log">
+        {#each infLogLines as line}
+          {#if line.mono}
+            <div class="log-line mono-diagram">{line.segments.map((seg) => (seg.kind === 'text' ? seg.value : seg.latex)).join('')}</div>
+          {:else}
             <div class="log-line">
-              {#each segments as seg}
+              {#each line.segments as seg}
                 {#if seg.kind === 'math'}
                   <MathFormula latex={seg.latex} />
                 {:else}
@@ -225,23 +327,7 @@
                 {/if}
               {/each}
             </div>
-          {/each}
-        </div>
-      {/if}
-    {:else if rawLogs || infLogLines.length === 0}
-      <pre class="log">{studyResult?.inf_log || 'No infinite study log.'}</pre>
-    {:else}
-      <div class="formatted-log">
-        {#each infLogLines as segments}
-          <div class="log-line">
-            {#each segments as seg}
-              {#if seg.kind === 'math'}
-                <MathFormula latex={seg.latex} />
-              {:else}
-                <span>{seg.value}</span>
-              {/if}
-            {/each}
-          </div>
+          {/if}
         {/each}
       </div>
     {/if}
@@ -336,8 +422,122 @@
   }
 
   .detail {
-    max-inline-size: 28rem;
+    max-inline-size: 32rem;
     color: var(--muted);
+  }
+
+  .detail-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.25rem;
+  }
+
+  .detail-toggle {
+    flex: 0 0 auto;
+    inline-size: 1.15rem;
+    block-size: 1.15rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--surface-alt);
+    color: var(--text);
+    font-size: 0.7rem;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .detail-toggle:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .sector-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem;
+    margin-block-start: 0.2rem;
+    margin-inline-start: 1.4rem;
+  }
+
+  .sector-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 1.15rem;
+    padding: 0.02rem 0.28rem;
+    border-radius: 999px;
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+  }
+
+  .sector-H {
+    color: #b45309;
+    border-color: color-mix(in srgb, #d97706 45%, transparent);
+    background: color-mix(in srgb, #f59e0b 14%, transparent);
+  }
+
+  .sector-E {
+    color: #0369a1;
+    border-color: color-mix(in srgb, #0284c7 45%, transparent);
+    background: color-mix(in srgb, #0ea5e9 14%, transparent);
+  }
+
+  .sector-P {
+    color: #15803d;
+    border-color: color-mix(in srgb, #16a34a 45%, transparent);
+    background: color-mix(in srgb, #22c55e 14%, transparent);
+  }
+
+  .detail-row td {
+    padding: 0.35rem 0.6rem;
+    background: var(--surface-alt);
+  }
+
+  .sing-ext-details {
+    margin: 0;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    line-height: 1.3;
+    white-space: pre;
+    overflow-x: auto;
+    color: var(--text);
+  }
+
+  .seg-toggle {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .seg-toggle button {
+    border: 0;
+    border-radius: 0;
+    padding-inline: 0.45rem;
+    background: var(--surface-alt);
+    color: var(--muted);
+  }
+
+  .seg-toggle button + button {
+    border-inline-start: 1px solid var(--border);
+  }
+
+  .seg-toggle button.active {
+    background: var(--accent);
+    color: #ffffff;
+  }
+
+  .mono-diagram {
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    line-height: 1.25;
+    white-space: pre;
+    overflow-x: auto;
   }
 
   .sep-btn {

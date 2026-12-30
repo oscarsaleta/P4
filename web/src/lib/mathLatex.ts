@@ -193,14 +193,59 @@ export type LogSegment =
   | { kind: 'text'; value: string }
   | { kind: 'math'; latex: string };
 
+export interface FormattedLogLine {
+  segments: LogSegment[];
+  mono: boolean;
+}
+
 /**
- * Parse a study log (`fin_log` or `inf_log`) into lines composed of plain text
- * and LaTeX math segments for clean KaTeX rendering of equations, Lyapunov
- * constants, Hamiltonians, divergences, and chart expressions.
+ * Parse a study log (`fin_log`, `inf_log`, or extended variants) into lines
+ * composed of plain text and LaTeX math segments. Preserves monospace alignment
+ * for ASCII sector diagrams and horizontal divider rules.
  */
 export function parseStudyLogLines(log: string): LogSegment[][] {
   if (!log) return [];
   return log.split(/\r?\n/).map(parseStudyLogLine);
+}
+
+/**
+ * Parse a study log into formatted lines with a `mono` flag for ASCII sector
+ * representations and divider rules so KaTeX does not disturb spacing.
+ */
+export function parseFormattedLogLines(log: string): FormattedLogLine[] {
+  if (!log) return [];
+  const rawLines = log.split(/\r?\n/);
+  const out: FormattedLogLine[] = [];
+  let inDiagram = false;
+
+  for (const line of rawLines) {
+    const trimmed = line.trim();
+    if (inDiagram) {
+      if (!trimmed) {
+        inDiagram = false;
+        out.push({ segments: [{ kind: 'text', value: '' }], mono: false });
+        continue;
+      }
+      if (/^[-#]{8,}$/.test(trimmed)) {
+        inDiagram = false;
+        out.push({ segments: [{ kind: 'text', value: line }], mono: true });
+        continue;
+      }
+      out.push({ segments: [{ kind: 'text', value: line }], mono: true });
+      continue;
+    }
+    if (/^Sector representation\s*\(counterclockwise\):$/i.test(trimmed)) {
+      inDiagram = true;
+      out.push({ segments: [{ kind: 'text', value: line }], mono: false });
+      continue;
+    }
+    if (/^[-#]{8,}$/.test(trimmed)) {
+      out.push({ segments: [{ kind: 'text', value: line }], mono: true });
+      continue;
+    }
+    out.push({ segments: parseStudyLogLine(line), mono: false });
+  }
+  return out;
 }
 
 function parseStudyLogLine(line: string): LogSegment[] {

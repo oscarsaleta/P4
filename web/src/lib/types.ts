@@ -133,6 +133,8 @@ export interface SingularityDto {
   is_infinite: boolean;
   is_virtual?: boolean;
   poincare_index?: number;
+  sectors?: string[] | null;
+  extended_details?: string | null;
 }
 
 export interface PolylineDto {
@@ -233,6 +235,8 @@ export interface StudyResult {
   separating_curves: PolylineDto[];
   fin_log: string;
   inf_log: string;
+  fin_log_extended?: string;
+  inf_log_extended?: string;
   used_numeric_constants: boolean;
   sing_inf: boolean;
   p: number;
