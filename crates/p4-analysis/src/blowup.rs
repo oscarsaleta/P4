@@ -13,11 +13,14 @@ use std::collections::BTreeSet;
 
 use dashu_ratio::RBig;
 use p4_poly::parser::parse_decimal_exact;
-use p4_poly::{Poly1, Poly2, Vf2};
+use p4_poly::{format_poly1_f64, format_poly2_f64, Poly1, Poly2, Vf2};
 use p4_roots::{isolate_real_roots_rbig, real_roots_aberth_f64};
 
 use crate::classify::{prune_vf_f64, transform_vf, translate_vf};
-use crate::types::{BlowupStep, BlowupTrajectory, ChartKind, SectorKind, Singularity, StudyConfig};
+use crate::types::{
+    BlowupStep, BlowupTrajectory, ChartKind, SectorKind, Singularity, SingularityDetails,
+    StudyConfig,
+};
 use crate::AnalysisError;
 
 /// Quasi-homogeneous weights `(alpha, beta, d)` from a Newton polygon segment.
@@ -34,6 +37,7 @@ pub struct BlowupResult {
     pub trajectories: Vec<BlowupTrajectory>,
     pub sectors: Vec<SectorKind>,
     pub pb_index: i32,
+    pub blowup_log: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -67,6 +71,133 @@ struct BlowupState {
     man_y_pos: Option<RawSep>,
     man_y_neg: Option<RawSep>,
     star_like: bool,
+    log: Vec<String>,
+}
+
+fn format_blowup_vf(vf: &Vf2<f64>) -> String {
+    format!(
+        "x' = {}, y' = {}",
+        format_poly2_f64(&vf.p),
+        format_poly2_f64(&vf.q)
+    )
+}
+
+fn poly1_prune_trunc(coeffs: Vec<f64>, max_deg: usize) -> Poly1<f64> {
+    let take = coeffs.len().min(max_deg.saturating_add(1));
+    let mut out = Vec::with_capacity(take);
+    for c in coeffs.into_iter().take(take) {
+        if c.is_finite() && c.abs() > 1e-14 {
+            out.push(c);
+        } else {
+            out.push(0.0);
+        }
+    }
+    Poly1::from_dense(out)
+}
+
+fn poly1_mul_trunc(a: &Poly1<f64>, b: &Poly1<f64>, max_deg: usize) -> Poly1<f64> {
+    if a.is_zero() || b.is_zero() {
+        return Poly1::zero();
+    }
+    let out_len = (a.coeffs().len() + b.coeffs().len() - 1).min(max_deg.saturating_add(1));
+    let mut out = vec![0.0_f64; out_len];
+    for (i, &ca) in a.coeffs().iter().enumerate() {
+        if i >= out_len || ca == 0.0 || !ca.is_finite() {
+            continue;
+        }
+        for (j, &cb) in b.coeffs().iter().enumerate() {
+            if i + j >= out_len {
+                break;
+            }
+            if cb == 0.0 || !cb.is_finite() {
+                continue;
+            }
+            let prod = ca * cb;
+            if prod.is_finite() {
+                out[i + j] += prod;
+            }
+        }
+    }
+    poly1_prune_trunc(out, max_deg)
+}
+
+fn poly1_pow_trunc(base: &Poly1<f64>, exp: i32, max_deg: usize) -> Option<Poly1<f64>> {
+    if exp < 0 {
+        return None;
+    }
+    if exp == 0 {
+        return Some(Poly1::from_scalar(1.0));
+    }
+    let mut e = exp as usize;
+    let mut result = Poly1::from_scalar(1.0);
+    let mut cur = poly1_prune_trunc(base.coeffs().to_vec(), max_deg);
+    while e > 0 {
+        if e & 1 == 1 {
+            result = poly1_mul_trunc(&result, &cur, max_deg);
+        }
+        e >>= 1;
+        if e > 0 {
+            cur = poly1_mul_trunc(&cur, &cur, max_deg);
+        }
+    }
+    Some(result)
+}
+
+/// Blow down a desingularized separatrix trajectory back to `(x(t), y(t))`
+/// truncated to `max_deg` (capped at `16`), mirroring `make_transformation` in
+/// `v7.0.1:src-mpl/blowup.mpl:237-262`.
+pub fn blow_down_trajectory(traj: &BlowupTrajectory, max_deg: usize) -> (Poly1<f64>, Poly1<f64>) {
+    let cap = max_deg.min(16);
+    let t_poly = Poly1::from_dense(vec![0.0, 1.0]);
+    let s_poly = poly1_prune_trunc(traj.sep.coeffs().to_vec(), cap);
+    let mut x0 = Poly1::from_scalar(traj.point.0)
+        .add_ref(&t_poly.scale(&traj.matrix[0]))
+        .add_ref(&s_poly.scale(&traj.matrix[1]));
+    let mut y0 = Poly1::from_scalar(traj.point.1)
+        .add_ref(&t_poly.scale(&traj.matrix[2]))
+        .add_ref(&s_poly.scale(&traj.matrix[3]));
+    x0 = poly1_prune_trunc(x0.coeffs().to_vec(), cap);
+    y0 = poly1_prune_trunc(y0.coeffs().to_vec(), cap);
+
+    for step in traj.steps.iter().rev() {
+        let (Some(xd1), Some(yd2), Some(xd3), Some(yd4)) = (
+            poly1_pow_trunc(&x0, step.d1, cap),
+            poly1_pow_trunc(&y0, step.d2, cap),
+            poly1_pow_trunc(&x0, step.d3, cap),
+            poly1_pow_trunc(&y0, step.d4, cap),
+        ) else {
+            break;
+        };
+        let x1 =
+            Poly1::from_scalar(step.x0).add_ref(&poly1_mul_trunc(&xd1, &yd2, cap).scale(&step.c1));
+        let y1 =
+            Poly1::from_scalar(step.y0).add_ref(&poly1_mul_trunc(&xd3, &yd4, cap).scale(&step.c2));
+        x0 = poly1_prune_trunc(x1.coeffs().to_vec(), cap);
+        y0 = poly1_prune_trunc(y1.coeffs().to_vec(), cap);
+        if x0.is_zero() && y0.is_zero() {
+            break;
+        }
+    }
+    (x0, y0)
+}
+
+/// Determine the sign of `z2` (i.e. blown-down `y(t)`) along a blow-up trajectory.
+pub(crate) fn trajectory_z2_sign(traj: &BlowupTrajectory) -> i8 {
+    for &t in &[1e-4_f64, 1e-3, 1e-2] {
+        let s = traj.sep.eval(&t);
+        let mut x0 = traj.point.0 + traj.matrix[0] * t + traj.matrix[1] * s;
+        let mut y0 = traj.point.1 + traj.matrix[2] * t + traj.matrix[3] * s;
+        for step in traj.steps.iter().rev() {
+            let x1 = step.x0 + step.c1 * x0.powi(step.d1) * y0.powi(step.d2);
+            let y1 = step.y0 + step.c2 * x0.powi(step.d3) * y0.powi(step.d4);
+            x0 = x1;
+            y0 = y1;
+        }
+        if y0.is_finite() && y0.abs() > 1e-18 {
+            return if y0 > 0.0 { 1 } else { -1 };
+        }
+    }
+    0
 }
 
 impl BlowupState {
@@ -599,6 +730,11 @@ fn blowing_upy2(
         } else {
             15 - x_lead
         };
+        ctx.state.log.push(format!(
+            "{}  y-axis blow-up (dir={dir}): stype={stype}, sep=[t, {}]",
+            "  ".repeat(steps.len().saturating_sub(1)),
+            format_poly1_f64(&t_poly, "t")
+        ));
         ctx.state.push_x(
             xpos,
             RawSep {
@@ -627,6 +763,7 @@ fn blowing_up2(
         return Err(AnalysisError::BlowupDepthExceeded(ctx.config.max_level));
     }
     let tol = ctx.config.tol_f64().max(1e-10);
+    let indent = "  ".repeat(lvl.saturating_sub(1));
     let vf2 = if pt.abs() > tol {
         prune_vf_f64(&translate_vf(&vf.p, &vf.q, &0.0, &pt), tol)
     } else {
@@ -637,6 +774,10 @@ fn blowing_up2(
         return Ok(());
     };
     let q = quasi_degree(seg);
+    ctx.state.log.push(format!(
+        "{indent}Recursive blow-up level {lvl} at (0, {pt:.6}): Newton polygon={hull:?}, GAMMA_1={seg:?}, [alpha, beta, d]=[{}, {}, {}]",
+        q.alpha, q.beta, q.d
+    ));
 
     // Note: fixes legacy blowup.mpl:1070,1078 missing `trf :=` in `else` branch!
     let (y_dir_1, y_dir_2) = if xpos == 1 { (-1i8, 1i8) } else { (1i8, -1i8) };
@@ -698,13 +839,30 @@ fn sing_eigenv(
     }
     let tol = ctx.config.tol_f64().max(1e-10);
     let taylor_level = ctx.config.taylor_level;
+    let indent = "  ".repeat(lvl.saturating_sub(1));
 
     if z.tg.coeffs().iter().any(|c| c.abs() > tol) {
         let roots = real_roots_sorted_f64(&z.tg, tol, xpos, ctx.config)?;
+        if roots.is_empty() {
+            ctx.state
+                .log
+                .push(format!("{indent}Divisor roots (dir={dir}): none"));
+        } else {
+            ctx.state.log.push(format!(
+                "{indent}Divisor roots (dir={dir}): {:?}",
+                roots
+                    .iter()
+                    .map(|r| (r * 1e6).round() / 1e6)
+                    .collect::<Vec<_>>()
+            ));
+        }
         for pt in roots {
             let l1 = z.pg.eval(&pt);
             let l2 = z.tg.eval_deriv(&pt);
             if l1.abs() <= tol && l2.abs() <= tol {
+                ctx.state.log.push(format!(
+                    "{indent}  (0, {pt:.6}): l1={l1:.4e}, l2={l2:.4e} -> non-elementary, recursing"
+                ));
                 blowing_up2(&z.vf, pt, lvl + 1, steps.clone(), xpos, false, ctx)?;
             } else if l1.abs() <= tol || l2.abs() <= tol || l1 * l2 < 0.0 {
                 let vec = if (l1 - l2).abs() > tol {
@@ -746,6 +904,10 @@ fn sing_eigenv(
                     };
                     (st, s)
                 };
+                ctx.state.log.push(format!(
+                    "{indent}  (0, {pt:.6}): l1={l1:.4e}, l2={l2:.4e}, stype={stype}, sep={}",
+                    format_poly1_f64(&sep, "t")
+                ));
                 ctx.state.push_x(
                     xpos,
                     RawSep {
@@ -764,6 +926,10 @@ fn sing_eigenv(
                     let ff = translate_vf(&z.vf.p, &z.vf.q, &0.0, &pt);
                     let g = transform_vf(&ff, 1.0, 0.0, vec, 1.0)?;
                     let sep = manifold_blow_up(&g, taylor_level);
+                    ctx.state.log.push(format!(
+                        "{indent}  (0, {pt:.6}): l1={l1:.4e}, l2={l2:.4e}, stype={stype}, sep={}",
+                        format_poly1_f64(&sep, "t")
+                    ));
                     ctx.state.push_x(
                         xpos,
                         RawSep {
@@ -777,6 +943,9 @@ fn sing_eigenv(
                     );
                 } else {
                     let ff = translate_vf(&z.vf.p, &z.vf.q, &0.0, &pt);
+                    ctx.state.log.push(format!(
+                        "{indent}  (0, {pt:.6}): l1={l1:.4e}, l2={l2:.4e}, stype={stype}, sep=0"
+                    ));
                     ctx.state.push_x(
                         xpos,
                         RawSep {
@@ -795,6 +964,13 @@ fn sing_eigenv(
         // Line of singularities (star-like/dicritical point)
         ctx.state.star_like = true;
         let contact_roots = real_roots_sorted_f64(&z.pg, tol, xpos, ctx.config)?;
+        ctx.state.log.push(format!(
+            "{indent}Line of singularities (dicritical/star-like, dir={dir}); contact roots: {:?}",
+            contact_roots
+                .iter()
+                .map(|r| (r * 1e6).round() / 1e6)
+                .collect::<Vec<_>>()
+        ));
         for pt in contact_roots {
             blowing_up2(&z.vf, pt, lvl + 1, steps.clone(), xpos, true, ctx)?;
         }
@@ -863,13 +1039,28 @@ pub fn blow_up_singularity(
             trajectories: Vec::new(),
             sectors: Vec::new(),
             pb_index: 0,
+            blowup_log: vec!["Empty Newton polygon.".to_owned()],
         });
     };
     let q = quasi_degree(seg);
     let mut ctx = BlowupCtx::new(config);
+    if x0.abs() > tol || y0.abs() > tol {
+        ctx.state.log.push(format!(
+            "Translated ({x0:.6}, {y0:.6}) to origin: {}",
+            format_blowup_vf(&vf2)
+        ));
+    }
+    ctx.state.log.push(format!(
+        "Newton polygon: {hull:?}, GAMMA_1 = {seg:?}, [alpha, beta, d] = [{}, {}, {}]",
+        q.alpha, q.beta, q.d
+    ));
 
     // 1. Positive x-direction
     let z_pos = blow_upx(&vf2, q, 1);
+    ctx.state.log.push(format!(
+        "1. Positive x blow-up: {}",
+        format_blowup_vf(&z_pos.vf)
+    ));
     sing_eigenv(
         &z_pos,
         1,
@@ -891,6 +1082,10 @@ pub fn blow_up_singularity(
 
     // 2. Negative x-direction
     let z_neg = blow_upx(&vf2, q, -1);
+    ctx.state.log.push(format!(
+        "2. Negative x blow-up: {}",
+        format_blowup_vf(&z_neg.vf)
+    ));
     sing_eigenv(
         &z_neg,
         -1,
@@ -930,6 +1125,13 @@ pub fn blow_up_singularity(
             },
             config,
         )?;
+        if let Some(ref m) = state.man_y_pos {
+            state.log.push(format!(
+                "3. Positive y blow-up: stype={}, sep={}",
+                m.stype,
+                format_poly1_f64(&m.sep, "t")
+            ));
+        }
         state.man_y_neg = blowing_up_y_top(
             &vf2,
             q,
@@ -947,6 +1149,13 @@ pub fn blow_up_singularity(
             },
             config,
         )?;
+        if let Some(ref m) = state.man_y_neg {
+            state.log.push(format!(
+                "4. Negative y blow-up: stype={}, sep={}",
+                m.stype,
+                format_poly1_f64(&m.sep, "t")
+            ));
+        }
     }
 
     // Order counterclockwise matching append_trajectors in blowup.mpl:
@@ -983,6 +1192,7 @@ pub fn blow_up_singularity(
         trajectories,
         sectors,
         pb_index,
+        blowup_log: state.log,
     })
 }
 
@@ -1003,6 +1213,10 @@ pub fn analyze_non_elementary(
         sectors: res.sectors,
         pb_index: res.pb_index,
         chart,
+        details: Box::new(SingularityDetails {
+            blowup_log: res.blowup_log,
+            ..SingularityDetails::default()
+        }),
     })
 }
 

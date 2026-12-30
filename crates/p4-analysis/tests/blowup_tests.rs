@@ -193,3 +193,67 @@ impl IntoPoly2Zero for f64 {
         p4_poly::Poly2::zero()
     }
 }
+
+#[test]
+fn extended_log_for_cusp_and_wrap_around_elliptic_sectors() {
+    let cfg = StudyConfig::default();
+    let origin = RealPoint::Exact {
+        x: RBig::ZERO,
+        y: RBig::ZERO,
+    };
+    let cp = parse_poly2_exact("y").unwrap();
+    let cq = parse_poly2_exact("x^2").unwrap();
+    let cusp = classify_finite_singularity_rbig(&cp, &cq, &origin, &cfg, ChartKind::R2).unwrap();
+    let short = cusp.format_log_short();
+    assert!(short.contains("[2H, 0E, 0P]"), "short log: {short}");
+    let ext = cusp.format_log_extended();
+    for needle in [
+        "Newton polygon",
+        "GAMMA_1",
+        "[alpha, beta, d]",
+        "[01]:",
+        "[02]:",
+        "hyperbolic sector",
+        "Poincaré–Bendixson index: 1 + (0 - 2) / 2 = 0",
+        "Sector representation (counterclockwise):",
+        "HYP",
+        "01",
+        "02",
+    ] {
+        assert!(ext.contains(needle), "missing '{needle}' in:\n{ext}");
+    }
+
+    // Wrap-around elliptic sectors {13..16} appear as ELL in the ASCII diagram.
+    let mk = |stype: i8| BlowupTrajectory {
+        steps: Vec::new(),
+        point: (0.0, 0.0),
+        matrix: [1.0, 0.0, 0.0, 1.0],
+        local_vf: Vf2 {
+            p: p4_poly::Poly2::zero(),
+            q: p4_poly::Poly2::zero(),
+        },
+        sep: Poly1::zero(),
+        stype,
+    };
+    let trajs = vec![mk(15), mk(16), mk(13), mk(14)];
+    let (sectors, pb_index) = classify_sectors_and_index(&trajs);
+    let synth = Singularity::NonElementary {
+        x0: 0.0,
+        y0: 0.0,
+        epsilon: 0.01,
+        trajectories: trajs,
+        sectors,
+        pb_index,
+        chart: ChartKind::R2,
+        details: Box::default(),
+    };
+    let synth_ext = synth.format_log_extended();
+    assert!(
+        synth_ext.contains("ELL"),
+        "expected ELL in wrap-around diagram:\n{synth_ext}"
+    );
+    assert!(
+        synth_ext.contains("Poincaré–Bendixson index: 1 + (2 - 0) / 2 = 2"),
+        "expected PB index 2 formula in:\n{synth_ext}"
+    );
+}

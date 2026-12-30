@@ -289,6 +289,61 @@ impl<T: RealScalar> Poly1<T> {
     }
 }
 
+/// Format a floating-point univariate polynomial in ascending degree order
+/// (matching standard Taylor expansion form, e.g. `"t - 0.5*t^2 + 2*t^3"`).
+pub fn format_poly1_f64(poly: &Poly1<f64>, var: &str) -> String {
+    let mut out = String::new();
+    let mut first = true;
+    for (deg, &c) in poly.coeffs().iter().enumerate() {
+        if !c.is_finite() || c.abs() <= 1e-14 {
+            continue;
+        }
+        let neg = c < 0.0;
+        let a = c.abs();
+        let is_one = (a - 1.0).abs() <= 1e-12;
+        let mag_str = if (1e-4..1e6).contains(&a) {
+            let rounded = (a * 1e6).round() / 1e6;
+            format!("{rounded}")
+        } else {
+            format!("{a:.4e}")
+        };
+        if first {
+            if neg {
+                out.push('-');
+            }
+            first = false;
+        } else if neg {
+            out.push_str(" - ");
+        } else {
+            out.push_str(" + ");
+        }
+        match deg {
+            0 => out.push_str(&mag_str),
+            1 => {
+                if is_one {
+                    out.push_str(var);
+                } else {
+                    out.push_str(&mag_str);
+                    out.push('*');
+                    out.push_str(var);
+                }
+            }
+            k => {
+                if is_one {
+                    out.push_str(&format!("{var}^{k}"));
+                } else {
+                    out.push_str(&format!("{mag_str}*{var}^{k}"));
+                }
+            }
+        }
+    }
+    if first {
+        "0".to_owned()
+    } else {
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,5 +366,33 @@ mod tests {
         let xr = RBig::from(3);
         assert_eq!(pr.eval(&xr), RBig::from(3));
         assert_eq!(pr.eval_deriv(&xr), RBig::from(2));
+    }
+
+    #[test]
+    fn format_poly1_f64_formats_taylor_ascending() {
+        assert_eq!(format_poly1_f64(&Poly1::zero(), "t"), "0");
+        assert_eq!(
+            format_poly1_f64(
+                &Poly1::from_dense(vec![1e-16, f64::NAN, f64::INFINITY]),
+                "t"
+            ),
+            "0"
+        );
+        assert_eq!(
+            format_poly1_f64(&Poly1::from_dense(vec![-2.5]), "t"),
+            "-2.5"
+        );
+        assert_eq!(
+            format_poly1_f64(&Poly1::from_dense(vec![0.0, 1.0, -0.5, 2.0]), "t"),
+            "t - 0.5*t^2 + 2*t^3"
+        );
+        assert_eq!(
+            format_poly1_f64(&Poly1::from_dense(vec![0.0, -1.0, 1.0, -1.0]), "u"),
+            "-u + u^2 - u^3"
+        );
+        assert_eq!(
+            format_poly1_f64(&Poly1::from_dense(vec![0.0, 1e-8, -2e7]), "t"),
+            "1.0000e-8*t - 2.0000e7*t^2"
+        );
     }
 }

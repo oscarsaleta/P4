@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exprToLatex, parseStudyLogLines, renderLatex } from './mathLatex';
+import { exprToLatex, parseFormattedLogLines, parseStudyLogLines, renderLatex } from './mathLatex';
 
 describe('exprToLatex', () => {
   it('converts powers, Greek parameters, fractions, and functions', () => {
@@ -65,5 +65,34 @@ describe('parseStudyLogLines', () => {
     expect(exprToLatex('1/2 * x')).toBe('\\frac{1}{2} x');
     expect(exprToLatex('2 * alpha')).toBe('2 \\alpha');
     expect(exprToLatex('2 * sqrt(2)')).toBe('2 \\sqrt{2}');
+  });
+
+  it('marks ASCII sector diagrams and dividers as monospace in parseFormattedLogLines', () => {
+    const log = [
+      '  U1: z1\' = z2, z2\' = -z1',
+      '  Sector representation (counterclockwise):',
+      '     |       |    ',
+      '    ^  HYP  v  HYP',
+      '     |       |    ',
+      '  -<-*->- ->-*-<- ',
+      '    01      02    ',
+      '',
+      '------------------------------------------------------------',
+      'V(3) = -1.25e-6',
+    ].join('\n');
+
+    const lines = parseFormattedLogLines(log);
+    expect(lines).toHaveLength(10);
+    expect(lines[0].mono).toBe(false);
+    expect(lines[1].mono).toBe(false);
+    expect(lines[2].mono).toBe(true);
+    expect(lines[3].mono).toBe(true);
+    expect(lines[4].mono).toBe(true);
+    expect(lines[5].mono).toBe(true);
+    expect(lines[6].mono).toBe(true);
+    expect(lines[7].mono).toBe(false);
+    expect(lines[8].mono).toBe(true);
+    expect(lines[9].mono).toBe(false);
+    expect(lines[9].segments.some((s) => s.kind === 'math')).toBe(true);
   });
 });

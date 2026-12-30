@@ -483,3 +483,63 @@ fn hamiltonian_and_bendixson_dulac_diagnostics() {
     assert!(res_s.fin_log.contains("H(x, y) = x*y"));
     assert!(res_s.fin_log.contains("Bendixson–Dulac:"));
 }
+
+#[test]
+fn extended_logs_and_infinite_nonelem_full_sectors() {
+    let cfg = StudyConfig::default();
+    // Linear saddle produces finite saddle + infinite nodes with extended logs.
+    let p_s = parse_poly2_exact("x").unwrap();
+    let q_s = parse_poly2_exact("-y").unwrap();
+    let res_s = study_vector_field_rbig(&p_s, &q_s, None, &StudyType::All, &cfg).unwrap();
+    assert!(res_s.fin_log_extended.contains("Eigenvalues:"));
+    assert!(res_s.fin_log_extended.contains("Eigenvectors:"));
+    assert!(res_s.fin_log_extended.contains("Separatrix"));
+    assert!(res_s.inf_log_extended.contains("Eigenvalues:"));
+    assert!(res_s.inf_log_extended.contains("Poincaré–Hopf check:"));
+
+    // System with degenerate infinite point on U1/V1 (ex02.inp equations).
+    let p_ex = parse_poly2_exact("x^3 + 2*x^2*y - x*y^2 + y^4").unwrap();
+    let q_ex = parse_poly2_exact("x^2*y + 2*x*y^2 - y^3").unwrap();
+    let res_ex = study_vector_field_rbig(&p_ex, &q_ex, None, &StudyType::All, &cfg).unwrap();
+    let inf = res_ex.infinite.expect("expected infinite analysis");
+    let non_elem_inf: Vec<_> = inf
+        .u1_v1_sings
+        .iter()
+        .chain(&inf.u2_v2_sings)
+        .filter(|s| matches!(s, Singularity::NonElementary { .. }))
+        .collect();
+    assert!(
+        !non_elem_inf.is_empty(),
+        "expected non-elementary infinite singularities"
+    );
+    for s in non_elem_inf {
+        if let Singularity::NonElementary {
+            sectors,
+            pb_index,
+            trajectories,
+            details,
+            ..
+        } = s
+        {
+            let full = details
+                .full_blowup_trajectories
+                .as_deref()
+                .expect("expected full_blowup_trajectories on infinite point");
+            assert_eq!(
+                sectors.len(),
+                full.len(),
+                "full-neighborhood sectors must match full blow-up trajectories"
+            );
+            assert!(
+                full.len() >= trajectories.len(),
+                "plotted trajectories are filtered to z2 > 0"
+            );
+            let (_, recomputed_idx) = p4_analysis::classify_sectors_and_index(full);
+            assert_eq!(
+                *pb_index, recomputed_idx,
+                "stored pb_index must match full-neighborhood sectors"
+            );
+        }
+    }
+    assert!(res_ex.inf_log_extended.contains("Sector representation"));
+}

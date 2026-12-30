@@ -1558,3 +1558,119 @@ fn per_branch_duffing_updates_connections_and_avoids_duplicates() {
         "expected homoclinic connection cleared when one forming branch is removed"
     );
 }
+
+#[test]
+fn extended_descriptions_and_sectors_for_aa16_ex02_and_dipole() {
+    // 1. AA16.inp: semi-elementary saddle-nodes with center reduced flow and Taylor jets.
+    let aa16_inp = [
+        "0",
+        "1",
+        "8",
+        "0.00001",
+        "0",
+        "6",
+        "10",
+        "20",
+        "4",
+        "1",
+        "1",
+        "g*x^2+2*h*x*y+(n-g-2*h)*y^2",
+        "y+cl*x^2+(2*g+2*h-2*cl-n)*x*y+(2*h+cl+2*(n-g-2*h))*y^2+a*(g*x^2+2*h*x*y+(n-g-2*h)*y^2)",
+        "0",
+        "5",
+        "g",
+        "1",
+        "h",
+        "3",
+        "cl",
+        "11/5",
+        "n",
+        "(g+h)^2/g",
+        "a",
+        "0.001",
+    ]
+    .join("\r\n");
+    let mut aa16_sess = Session::new(import_inp(&aa16_inp).unwrap()).unwrap();
+    let aa16_res = aa16_sess.study(&mut |_, _| {}, &|| false).unwrap();
+    assert!(aa16_res
+        .fin_log_extended
+        .contains("Center manifold reduced flow:"));
+    assert!(aa16_res.fin_log_extended.contains("center separatrix:"));
+    assert!(aa16_res
+        .singularities
+        .iter()
+        .all(|s| s.extended_details.as_deref().is_some_and(|d| !d.is_empty())));
+
+    // 2. ex02.inp: non-elementary finite and infinite points with blow-up logs, sectors, and ASCII diagrams.
+    let ex02_inp = [
+        "0",
+        "1",
+        "2",
+        "0.01",
+        "0",
+        "6",
+        "10",
+        "20",
+        "4",
+        "1",
+        "1",
+        "a*x^3+b*x^2*y+c*x*y^2+y^4",
+        "a*x^2*y+b*x*y^2+c*y^3",
+        "0",
+        "3",
+        "a",
+        "1",
+        "b",
+        "2",
+        "c",
+        "-1",
+    ]
+    .join("\r\n");
+    let mut ex02_sess = Session::new(import_inp(&ex02_inp).unwrap()).unwrap();
+    let ex02_res = ex02_sess.study(&mut |_, _| {}, &|| false).unwrap();
+    assert!(ex02_res.fin_log_extended.contains("Blow-up log:"));
+    assert!(ex02_res
+        .fin_log_extended
+        .contains("Sector representation (counterclockwise):"));
+    assert!(ex02_res
+        .inf_log_extended
+        .contains("Sector representation (counterclockwise):"));
+    let ex02_origin = ex02_res
+        .singularities
+        .iter()
+        .find(|s| !s.is_infinite && s.x0.hypot(s.y0) < 1e-6)
+        .expect("ex02 origin");
+    assert!(ex02_origin
+        .sectors
+        .as_ref()
+        .is_some_and(|secs| !secs.is_empty()));
+    assert!(ex02_origin
+        .extended_details
+        .as_deref()
+        .is_some_and(|d| d.contains("Poincaré–Bendixson index:")));
+
+    // 3. Dipole x' = x^2 - y^2, y' = 2*x*y: index +2 with 2 elliptic sectors and ELL diagram.
+    let mut dipole = Project::default();
+    dipole.vector_fields[0].xdot = "x^2 - y^2".to_owned();
+    dipole.vector_fields[0].ydot = "2*x*y".to_owned();
+    let mut dipole_sess = Session::new(dipole).unwrap();
+    let dipole_res = dipole_sess.study(&mut |_, _| {}, &|| false).unwrap();
+    let dip_orig = dipole_res
+        .singularities
+        .iter()
+        .find(|s| !s.is_infinite && s.x0.hypot(s.y0) < 1e-6)
+        .expect("dipole origin");
+    assert_eq!(dip_orig.pb_index, Some(2));
+    assert_eq!(
+        dip_orig.sectors.as_deref(),
+        Some(&["elliptic".to_owned(), "elliptic".to_owned()][..])
+    );
+    assert!(
+        dip_orig
+            .extended_details
+            .as_deref()
+            .is_some_and(|d| d.contains("ELL")),
+        "expected ELL in dipole ASCII diagram: {:?}",
+        dip_orig.extended_details
+    );
+}

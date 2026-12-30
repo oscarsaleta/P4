@@ -300,6 +300,8 @@ pub struct Session {
     isoclines: Vec<CurveTraces>,
     fin_log: String,
     inf_log: String,
+    fin_log_extended: String,
+    inf_log_extended: String,
     sing_inf: bool,
     used_numeric_constants: bool,
     poincare_hopf: Option<PoincareHopfDto>,
@@ -338,6 +340,8 @@ impl Session {
             isoclines: Vec::new(),
             fin_log: String::new(),
             inf_log: String::new(),
+            fin_log_extended: String::new(),
+            inf_log_extended: String::new(),
             sing_inf: false,
             used_numeric_constants: false,
             poincare_hopf: None,
@@ -465,6 +469,8 @@ impl Session {
         let mut shared_params = BTreeMap::new();
         let mut fin_log = String::new();
         let mut inf_log = String::new();
+        let mut fin_log_extended = String::new();
+        let mut inf_log_extended = String::new();
         let mut used_num_any = false;
         let mut sing_inf_any = false;
         let mut poincare_hopf: Option<PoincareHopfDto> = None;
@@ -549,6 +555,8 @@ impl Session {
             if n_vf > 1 {
                 fin_log.push_str(&format!("=== Region VF #{i} ===\n"));
                 inf_log.push_str(&format!("=== Region VF #{i} ===\n"));
+                fin_log_extended.push_str(&format!("=== Region VF #{i} ===\n"));
+                inf_log_extended.push_str(&format!("=== Region VF #{i} ===\n"));
             } else if n_curves == 0 {
                 poincare_hopf = Some(PoincareHopfDto::from(&res.poincare_hopf));
                 hamiltonian = res.hamiltonian_expr.clone();
@@ -556,6 +564,8 @@ impl Session {
             }
             fin_log.push_str(&res.fin_log);
             inf_log.push_str(&res.inf_log);
+            fin_log_extended.push_str(&res.fin_log_extended);
+            inf_log_extended.push_str(&res.inf_log_extended);
 
             for s in res.finite_singularities {
                 all_sings.push((s, false, i, false));
@@ -665,9 +675,12 @@ impl Session {
             );
             if !pts.is_empty() {
                 fin_log.push_str("=== Filippov Switching Boundary ===\n");
+                fin_log_extended.push_str("=== Filippov Switching Boundary ===\n");
                 for fp in &pts {
                     fin_log.push_str(&fp.label);
                     fin_log.push('\n');
+                    fin_log_extended.push_str(&fp.label);
+                    fin_log_extended.push('\n');
                 }
             }
             pts
@@ -690,6 +703,8 @@ impl Session {
         self.isoclines.clear();
         self.fin_log = fin_log;
         self.inf_log = inf_log;
+        self.fin_log_extended = fin_log_extended;
+        self.inf_log_extended = inf_log_extended;
         self.sing_inf = sing_inf_any;
         self.used_numeric_constants = used_num_any;
         self.poincare_hopf = poincare_hopf;
@@ -747,6 +762,8 @@ impl Session {
             separating_curves,
             fin_log: self.fin_log.clone(),
             inf_log: self.inf_log.clone(),
+            fin_log_extended: self.fin_log_extended.clone(),
+            inf_log_extended: self.inf_log_extended.clone(),
             used_numeric_constants: self.used_numeric_constants,
             sing_inf: self.sing_inf,
             p: self.project.study.p,

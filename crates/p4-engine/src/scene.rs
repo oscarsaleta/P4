@@ -32,6 +32,10 @@ pub struct SingularityDto {
     pub is_virtual: bool,
     #[serde(default)]
     pub poincare_index: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sectors: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extended_details: Option<String>,
 }
 
 impl SingularityDto {
@@ -70,6 +74,8 @@ impl SingularityDto {
             is_infinite: false,
             is_virtual: false,
             poincare_index: 0,
+            sectors: None,
+            extended_details: None,
         }
     }
 
@@ -88,14 +94,15 @@ impl SingularityDto {
             .and_then(|p| project_to_view(p, comp, view))
             .filter(|uv| uv[0].is_finite() && uv[1].is_finite());
 
-        let (kind, stability, weakness_order, center_reason, pb_index, stype1) = match s {
-            Singularity::Saddle { .. } => ("saddle", None, None, None, None, None),
+        let (kind, stability, weakness_order, center_reason, pb_index, stype1, sectors) = match s {
+            Singularity::Saddle { .. } => ("saddle", None, None, None, None, None, None),
             Singularity::Node { stability, .. } => (
                 "node",
                 Some(match stability {
                     Stability::Stable => "stable".to_owned(),
                     Stability::Unstable => "unstable".to_owned(),
                 }),
+                None,
                 None,
                 None,
                 None,
@@ -107,6 +114,7 @@ impl SingularityDto {
                     Stability::Stable => "stable".to_owned(),
                     Stability::Unstable => "unstable".to_owned(),
                 }),
+                None,
                 None,
                 None,
                 None,
@@ -138,19 +146,34 @@ impl SingularityDto {
                 }),
                 None,
                 None,
+                None,
             ),
-            Singularity::SemiElementary { stype1, .. } => {
-                ("semi_elementary", None, None, None, None, Some(*stype1))
-            }
-            Singularity::NonElementary { pb_index, .. } => {
-                ("non_elementary", None, None, None, Some(*pb_index), None)
-            }
+            Singularity::SemiElementary { stype1, .. } => (
+                "semi_elementary",
+                None,
+                None,
+                None,
+                None,
+                Some(*stype1),
+                None,
+            ),
+            Singularity::NonElementary {
+                pb_index, sectors, ..
+            } => (
+                "non_elementary",
+                None,
+                None,
+                None,
+                Some(*pb_index),
+                None,
+                Some(sectors.iter().map(|sec| sec.label().to_owned()).collect()),
+            ),
         };
 
         Self {
             index,
             kind: kind.to_owned(),
-            label: s.format_log().trim().to_owned(),
+            label: s.format_log_short().trim().to_owned(),
             chart: chart.label().to_owned(),
             x0,
             y0,
@@ -163,6 +186,8 @@ impl SingularityDto {
             is_infinite,
             is_virtual,
             poincare_index: s.poincare_index(),
+            sectors,
+            extended_details: Some(s.format_log_extended().trim().to_owned()),
         }
     }
 }
@@ -882,6 +907,10 @@ pub struct StudyResult {
     pub separating_curves: Vec<PolylineDto>,
     pub fin_log: String,
     pub inf_log: String,
+    #[serde(default)]
+    pub fin_log_extended: String,
+    #[serde(default)]
+    pub inf_log_extended: String,
     pub used_numeric_constants: bool,
     pub sing_inf: bool,
     pub p: usize,

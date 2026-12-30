@@ -22,7 +22,10 @@ pub mod separatrice;
 pub mod study;
 pub mod types;
 
-pub use blowup::{blow_up_singularity, classify_sectors_and_index, newton_polygon, BlowupResult};
+pub use blowup::{
+    blow_down_trajectory, blow_up_singularity, classify_sectors_and_index, newton_polygon,
+    BlowupResult,
+};
 pub use diagnostics::{
     analyze_bendixson_dulac_f64, analyze_bendixson_dulac_rbig, BendixsonDulacResult, DivergenceSign,
 };
@@ -35,5 +38,5 @@ pub use study::{
 };
 pub use types::{
     BlowupStep, BlowupTrajectory, CenterReason, ChartKind, SectorKind, SeparatrixBranch,
-    Singularity, Stability, StudyConfig, WeakFocusKind,
+    Singularity, SingularityDetails, Stability, StudyConfig, WeakFocusKind,
 };

@@ -16,7 +16,8 @@ use p4_roots::{solve_bivariate_mpf, solve_bivariate_rbig, RealPoint};
 use crate::lyapunov::{compute_lyapunov_constants, real_canonical_to_complex, LyapunovConfig};
 use crate::separatrice::{validate_separatrix, SeparatrixInput};
 use crate::types::{
-    CenterReason, ChartKind, SeparatrixBranch, Singularity, Stability, StudyConfig, WeakFocusKind,
+    CenterReason, ChartKind, SeparatrixBranch, Singularity, SingularityDetails, Stability,
+    StudyConfig, WeakFocusKind,
 };
 use crate::AnalysisError;
 
@@ -412,14 +413,13 @@ pub(crate) fn compute_center_manifold_series(
     (Poly1::from_terms(&coeffs, &0.0), leading)
 }
 
-/// Compute the center manifold Taylor jet and classify semi-elementary `stype1` (`1..=8`).
-///
-/// Mirrors `center_manifold` in `src-mpl/type.mpl` with `y = 0` and `dir = -1` fixes.
-pub fn compute_center_manifold_jet(
+/// Compute the center manifold Taylor jet, semi-elementary `stype1` (`1..=8`),
+/// and first nonzero reduced leading term `(m, a_m)`.
+pub(crate) fn compute_center_manifold_jet_with_leading(
     g: &Vf2<f64>,
     config: &StudyConfig,
     stable: bool,
-) -> (Poly1<f64>, i8) {
+) -> (Poly1<f64>, i8, Option<(usize, f64)>) {
     let n_base = config.taylor_level.clamp(2, 24);
     let max_k = config.max_level.max(n_base).min(32);
     let rel_tol = config.tol_f64().clamp(1e-12, 1e-8);
@@ -450,6 +450,18 @@ pub fn compute_center_manifold_jet(
         8
     };
 
+    (sep, stype, leading)
+}
+
+/// Compute the center manifold Taylor jet and classify semi-elementary `stype1` (`1..=8`).
+///
+/// Mirrors `center_manifold` in `src-mpl/type.mpl` with `y = 0` and `dir = -1` fixes.
+pub fn compute_center_manifold_jet(
+    g: &Vf2<f64>,
+    config: &StudyConfig,
+    stable: bool,
+) -> (Poly1<f64>, i8) {
+    let (sep, stype, _) = compute_center_manifold_jet_with_leading(g, config, stable);
     (sep, stype)
 }
 
@@ -476,6 +488,22 @@ pub fn analyze_weak_focus_rbig(
 ) -> Result<Singularity, AnalysisError> {
     let x0_f = MpFloat::from_rbig(x0, 20).to_f64_lossy();
     let y0_f = MpFloat::from_rbig(y0, 20).to_f64_lossy();
+    let [ja, jb, jc, jd] = jacobian_at(p, q, x0, y0);
+    let jac_f = [
+        MpFloat::from_rbig(&ja, 20).to_f64_lossy(),
+        MpFloat::from_rbig(&jb, 20).to_f64_lossy(),
+        MpFloat::from_rbig(&jc, 20).to_f64_lossy(),
+        MpFloat::from_rbig(&jd, 20).to_f64_lossy(),
+    ];
+    let det_f = jac_f[0] * jac_f[3] - jac_f[1] * jac_f[2];
+    let omega_f = det_f.max(0.0).sqrt();
+    let base_details = || {
+        Box::new(SingularityDetails {
+            jacobian: Some(jac_f),
+            complex_eigenvalues: Some((0.0, omega_f)),
+            ..SingularityDetails::default()
+        })
+    };
     if Poly2::is_hamiltonian(p, q) {
         return Ok(Singularity::WeakFocus {
             x0: x0_f,
@@ -485,6 +513,7 @@ pub fn analyze_weak_focus_rbig(
             weakness_order: None,
             lyapunov_constants: Vec::new(),
             chart,
+            details: base_details(),
         });
     }
     if config.weakness_level == 0 {
@@ -496,6 +525,7 @@ pub fn analyze_weak_focus_rbig(
             weakness_order: None,
             lyapunov_constants: Vec::new(),
             chart,
+            details: base_details(),
         });
     }
 
@@ -518,6 +548,23 @@ pub fn analyze_weak_focus_mpf(
 ) -> Result<Singularity, AnalysisError> {
     let x0_f = x0.to_f64_lossy();
     let y0_f = y0.to_f64_lossy();
+    let [ja, jb, jc, jd] = jacobian_at(p, q, x0, y0);
+    let jac_f = [
+        ja.to_f64_lossy(),
+        jb.to_f64_lossy(),
+        jc.to_f64_lossy(),
+        jd.to_f64_lossy(),
+    ];
+    let det_f = jac_f[0] * jac_f[3] - jac_f[1] * jac_f[2];
+    let tr_f = jac_f[0] + jac_f[3];
+    let omega_f = (det_f - 0.25 * tr_f * tr_f).max(0.0).sqrt();
+    let base_details = || {
+        Box::new(SingularityDetails {
+            jacobian: Some(jac_f),
+            complex_eigenvalues: Some((0.0, omega_f)),
+            ..SingularityDetails::default()
+        })
+    };
     if Poly2::is_hamiltonian(p, q) {
         return Ok(Singularity::WeakFocus {
             x0: x0_f,
@@ -527,6 +574,7 @@ pub fn analyze_weak_focus_mpf(
             weakness_order: None,
             lyapunov_constants: Vec::new(),
             chart,
+            details: base_details(),
         });
     }
     if config.weakness_level == 0 {
@@ -538,6 +586,7 @@ pub fn analyze_weak_focus_mpf(
             weakness_order: None,
             lyapunov_constants: Vec::new(),
             chart,
+            details: base_details(),
         });
     }
 
@@ -565,6 +614,7 @@ pub fn analyze_weak_focus_mpf(
             weakness_order: None,
             lyapunov_constants: Vec::new(),
             chart,
+            details: base_details(),
         });
     }
 
@@ -628,6 +678,22 @@ pub fn analyze_weak_focus_mpf(
         .iter()
         .map(|(ord, v)| (*ord, v.to_f64_lossy()))
         .collect();
+    let sig_digits = config.precision.clamp(12, 24);
+    let constants_exact: Vec<(usize, String)> = res
+        .constants
+        .iter()
+        .map(|(ord, v)| (*ord, v.to_scientific_string_prec(sig_digits)))
+        .collect();
+    let details = Box::new(SingularityDetails {
+        jacobian: Some(jac_f),
+        complex_eigenvalues: Some((0.0, s.to_f64_lossy())),
+        diagonalized_vf: Some(Vf2 {
+            p: g1.to_f64(),
+            q: g2.to_f64(),
+        }),
+        lyapunov_constants_exact: constants_exact,
+        ..SingularityDetails::default()
+    });
 
     if let Some((k, ref v)) = res.first_nonzero {
         let kind = if v < &MpFloat::zero(work) {
@@ -643,6 +709,7 @@ pub fn analyze_weak_focus_mpf(
             weakness_order: Some(k),
             lyapunov_constants: constants_f64,
             chart,
+            details,
         })
     } else if is_quadratic && eff_level >= 3 {
         Ok(Singularity::WeakFocus {
@@ -653,6 +720,7 @@ pub fn analyze_weak_focus_mpf(
             weakness_order: None,
             lyapunov_constants: constants_f64,
             chart,
+            details,
         })
     } else if is_linear_plus_cubic && eff_level >= 5 {
         Ok(Singularity::WeakFocus {
@@ -663,6 +731,7 @@ pub fn analyze_weak_focus_mpf(
             weakness_order: None,
             lyapunov_constants: constants_f64,
             chart,
+            details,
         })
     } else {
         Ok(Singularity::WeakFocus {
@@ -673,6 +742,7 @@ pub fn analyze_weak_focus_mpf(
             weakness_order: None,
             lyapunov_constants: constants_f64,
             chart,
+            details,
         })
     }
 }
@@ -694,6 +764,7 @@ fn build_saddle_f64(
     let v1 = eigenvector_2x2(a - l1, b, c, d - l1, eig_tol);
     let v2 = eigenvector_2x2(a - l2, b, c, d - l2, eig_tol);
     let ff = translate_vf(&vf_f64.p, &vf_f64.q, &x0, &y0);
+    let translated_vf = (x0 != 0.0 || y0 != 0.0).then(|| ff.clone());
     let g1 = transform_vf(&ff, v1[0], v2[0], v1[1], v2[1])?;
     let g = normalize_1000(&g1);
     let (sep1, val1, eps1) = compute_manifold_jet_with_eps(&g, config, l1 < 0.0);
@@ -719,6 +790,14 @@ fn build_saddle_f64(
         epsilon: eps1.min(eps2),
         chart,
         eigenvalue_ratio: eigenvalue_ratio(l1, l2),
+        details: Box::new(SingularityDetails {
+            jacobian: Some(jac),
+            real_eigenvalues: Some((l1, l2)),
+            eigenvectors: Some((v1, v2)),
+            translated_vf,
+            diagonalized_vf: Some(g1),
+            ..SingularityDetails::default()
+        }),
     })
 }
 
@@ -739,9 +818,11 @@ fn build_semi_elementary_f64(
     let v1 = eigenvector_2x2(a, b, c, d, eig_tol);
     let v2 = eigenvector_2x2(a - rho, b, c, d - rho, eig_tol);
     let ff = translate_vf(&vf_f64.p, &vf_f64.q, &x0, &y0);
+    let translated_vf = (x0 != 0.0 || y0 != 0.0).then(|| ff.clone());
     let g1 = transform_vf(&ff, v1[0], v2[0], v1[1], v2[1])?;
     let g = normalize_1000(&g1);
-    let (center_sep, stype1) = compute_center_manifold_jet(&g, config, stable);
+    let (center_sep, stype1, center_leading_term) =
+        compute_center_manifold_jet_with_leading(&g, config, stable);
     let g_swap = transform_vf(&g, 0.0, 1.0, 1.0, 0.0)?;
     let (hyperbolic_sep, _) = compute_manifold_jet(&g_swap, config, stable);
     Ok(Singularity::SemiElementary {
@@ -755,6 +836,15 @@ fn build_semi_elementary_f64(
         hyperbolic_sep,
         epsilon: config.epsilon,
         chart,
+        details: Box::new(SingularityDetails {
+            jacobian: Some(jac),
+            real_eigenvalues: Some((0.0, rho)),
+            eigenvectors: Some((v1, v2)),
+            translated_vf,
+            diagonalized_vf: Some(g1),
+            center_leading_term,
+            ..SingularityDetails::default()
+        }),
     })
 }
 
@@ -811,6 +901,9 @@ pub fn classify_from_jacobian_f64(
             let s = sigma.max(0.0).sqrt();
             let l1 = (rho - s) * 0.5;
             let l2 = (rho + s) * 0.5;
+            let eig_tol = rho_tol.max(1e-30);
+            let v1 = eigenvector_2x2(a - l1, b, c, d - l1, eig_tol);
+            let v2 = eigenvector_2x2(a - l2, b, c, d - l2, eig_tol);
             Ok(Singularity::Node {
                 x0,
                 y0,
@@ -821,8 +914,15 @@ pub fn classify_from_jacobian_f64(
                 },
                 chart,
                 eigenvalue_ratio: eigenvalue_ratio(l1, l2),
+                details: Box::new(SingularityDetails {
+                    jacobian: Some(jac),
+                    real_eigenvalues: Some((l1, l2)),
+                    eigenvectors: Some((v1, v2)),
+                    ..SingularityDetails::default()
+                }),
             })
         } else if rho.abs() <= rho_tol {
+            let omega = (-sigma).max(0.0).sqrt() * 0.5;
             Ok(Singularity::WeakFocus {
                 x0,
                 y0,
@@ -831,8 +931,14 @@ pub fn classify_from_jacobian_f64(
                 weakness_order: None,
                 lyapunov_constants: Vec::new(),
                 chart,
+                details: Box::new(SingularityDetails {
+                    jacobian: Some(jac),
+                    complex_eigenvalues: Some((0.0, omega)),
+                    ..SingularityDetails::default()
+                }),
             })
         } else {
+            let omega = (-sigma).max(0.0).sqrt() * 0.5;
             Ok(Singularity::StrongFocus {
                 x0,
                 y0,
@@ -842,6 +948,11 @@ pub fn classify_from_jacobian_f64(
                     Stability::Unstable
                 },
                 chart,
+                details: Box::new(SingularityDetails {
+                    jacobian: Some(jac),
+                    complex_eigenvalues: Some((rho * 0.5, omega)),
+                    ..SingularityDetails::default()
+                }),
             })
         }
     } else if rho.abs() <= rho_tol {
@@ -900,6 +1011,9 @@ pub fn classify_finite_singularity_rbig(
             return build_saddle_f64(&vf_f64, x0_f, y0_f, jac_f, l1, l2, config, chart);
         }
         if delta > zero && sigma < zero {
+            let d_f = jac_f[0] * jac_f[3] - jac_f[1] * jac_f[2];
+            let r_f = jac_f[0] + jac_f[3];
+            let omega = (d_f - 0.25 * r_f * r_f).max(0.0).sqrt();
             return Ok(Singularity::StrongFocus {
                 x0: x0_f,
                 y0: y0_f,
@@ -909,6 +1023,11 @@ pub fn classify_finite_singularity_rbig(
                     Stability::Unstable
                 },
                 chart,
+                details: Box::new(SingularityDetails {
+                    jacobian: Some(jac_f),
+                    complex_eigenvalues: Some((r_f * 0.5, omega)),
+                    ..SingularityDetails::default()
+                }),
             });
         }
         if delta > zero && sigma >= zero {
@@ -918,6 +1037,14 @@ pub fn classify_finite_singularity_rbig(
                 .unwrap_or_else(|_| MpFloat::zero(30));
             let l1 = rm.sub_ref(&sm).half().to_f64_lossy();
             let l2 = rm.add_ref(&sm).half().to_f64_lossy();
+            let scale = jac_f[0]
+                .abs()
+                .max(jac_f[1].abs())
+                .max(jac_f[2].abs())
+                .max(jac_f[3].abs());
+            let eig_tol = config.tol_f64() * scale.max(1e-30);
+            let v1 = eigenvector_2x2(jac_f[0] - l1, jac_f[1], jac_f[2], jac_f[3] - l1, eig_tol);
+            let v2 = eigenvector_2x2(jac_f[0] - l2, jac_f[1], jac_f[2], jac_f[3] - l2, eig_tol);
             return Ok(Singularity::Node {
                 x0: x0_f,
                 y0: y0_f,
@@ -928,6 +1055,12 @@ pub fn classify_finite_singularity_rbig(
                 },
                 chart,
                 eigenvalue_ratio: eigenvalue_ratio(l1, l2),
+                details: Box::new(SingularityDetails {
+                    jacobian: Some(jac_f),
+                    real_eigenvalues: Some((l1, l2)),
+                    eigenvectors: Some((v1, v2)),
+                    ..SingularityDetails::default()
+                }),
             });
         }
         if rho.is_zero() {
@@ -1017,6 +1150,9 @@ pub fn classify_finite_singularity_mpf(
             };
             let l1 = rho.sub_ref(&s).half().to_f64_lossy();
             let l2 = rho.add_ref(&s).half().to_f64_lossy();
+            let eig_tol = rho_tol.to_f64_lossy().max(1e-30);
+            let v1 = eigenvector_2x2(jac_f[0] - l1, jac_f[1], jac_f[2], jac_f[3] - l1, eig_tol);
+            let v2 = eigenvector_2x2(jac_f[0] - l2, jac_f[1], jac_f[2], jac_f[3] - l2, eig_tol);
             Ok(Singularity::Node {
                 x0: x0_f,
                 y0: y0_f,
@@ -1027,10 +1163,19 @@ pub fn classify_finite_singularity_mpf(
                 },
                 chart,
                 eigenvalue_ratio: eigenvalue_ratio(l1, l2),
+                details: Box::new(SingularityDetails {
+                    jacobian: Some(jac_f),
+                    real_eigenvalues: Some((l1, l2)),
+                    eigenvectors: Some((v1, v2)),
+                    ..SingularityDetails::default()
+                }),
             })
         } else if rho.abs() <= rho_tol {
             analyze_weak_focus_mpf(p, q, x0, y0, config, chart)
         } else {
+            let r_f = rho.to_f64_lossy();
+            let d_f = delta.to_f64_lossy();
+            let omega = (d_f - 0.25 * r_f * r_f).max(0.0).sqrt();
             Ok(Singularity::StrongFocus {
                 x0: x0_f,
                 y0: y0_f,
@@ -1040,6 +1185,11 @@ pub fn classify_finite_singularity_mpf(
                     Stability::Unstable
                 },
                 chart,
+                details: Box::new(SingularityDetails {
+                    jacobian: Some(jac_f),
+                    complex_eigenvalues: Some((r_f * 0.5, omega)),
+                    ..SingularityDetails::default()
+                }),
             })
         }
     } else if rho.abs() <= rho_tol {

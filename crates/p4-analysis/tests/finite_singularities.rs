@@ -397,3 +397,73 @@ fn eigenvector_2x2_selects_better_conditioned_row() {
 
     assert_eq!(eigenvector_2x2(2.0, 0.0, 0.0, 0.0, 1e-8), [0.0, 1.0]);
 }
+
+#[test]
+fn extended_logs_for_elementary_and_semi_elementary_points() {
+    let cfg = StudyConfig {
+        weakness_level: 5,
+        ..StudyConfig::default()
+    };
+    let origin = RealPoint::Exact {
+        x: RBig::ZERO,
+        y: RBig::ZERO,
+    };
+
+    // Saddle
+    let ps = parse_poly2_exact("x + x*y").unwrap();
+    let qs = parse_poly2_exact("-y + x^2").unwrap();
+    let saddle = classify_finite_singularity_rbig(&ps, &qs, &origin, &cfg, ChartKind::R2).unwrap();
+    let saddle_ext = saddle.format_log_extended();
+    for needle in [
+        "Jacobian =",
+        "Delta =",
+        "Eigenvalues:",
+        "Eigenvectors:",
+        "Diagonalized VF:",
+        "1000-normalized VF:",
+        "Separatrix (unstable):",
+        "Separatrix (stable):",
+    ] {
+        assert!(
+            saddle_ext.contains(needle),
+            "saddle extended log missing '{needle}':\n{saddle_ext}"
+        );
+    }
+
+    // Node
+    let pn = parse_poly2_exact("-x").unwrap();
+    let qn = parse_poly2_exact("-2*y").unwrap();
+    let node = classify_finite_singularity_rbig(&pn, &qn, &origin, &cfg, ChartKind::R2).unwrap();
+    let node_ext = node.format_log_extended();
+    assert!(node_ext.contains("Eigenvalues: {-2, -1}"));
+    assert!(node_ext.contains("Eigenvectors:"));
+
+    // Strong focus
+    let pf = parse_poly2_exact("x - y").unwrap();
+    let qf = parse_poly2_exact("x + y").unwrap();
+    let focus = classify_finite_singularity_rbig(&pf, &qf, &origin, &cfg, ChartKind::R2).unwrap();
+    let focus_ext = focus.format_log_extended();
+    assert!(focus_ext.contains("Eigenvalues: 1 ± 1*i"));
+
+    // Weak focus with high-precision Lyapunov constant string (Bautin order 3).
+    let pw = parse_poly2_exact("-y - 2*x^2 + 2*x*y + y^2").unwrap();
+    let qw = parse_poly2_exact("x + x^2 - x*y - y^2").unwrap();
+    let weak = classify_finite_singularity_rbig(&pw, &qw, &origin, &cfg, ChartKind::R2).unwrap();
+    assert!(
+        !weak.details().lyapunov_constants_exact.is_empty(),
+        "expected exact Lyapunov constant strings"
+    );
+    let weak_ext = weak.format_log_extended();
+    assert!(weak_ext.contains("Eigenvalues: ± 1*i"));
+    assert!(weak_ext.contains("Canonical normal form:"));
+    assert!(weak_ext.contains("V(3) ="));
+
+    // Semi-elementary saddle-node
+    let pse = parse_poly2_exact("x^2").unwrap();
+    let qse = parse_poly2_exact("-y + x^2").unwrap();
+    let se = classify_finite_singularity_rbig(&pse, &qse, &origin, &cfg, ChartKind::R2).unwrap();
+    let se_ext = se.format_log_extended();
+    assert!(se_ext.contains("Center manifold reduced flow: u' ="));
+    assert!(se_ext.contains("center separatrix: [t,"));
+    assert!(se_ext.contains("stable separatrix: ["));
+}
